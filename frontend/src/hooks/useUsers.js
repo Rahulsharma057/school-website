@@ -75,14 +75,20 @@ export function useChangeUserStatus() {
 }
 
 // UPDATE CORE INFO
+// UPDATE USER CORE INFO
+// name + email + phone + password
 export function useUpdateUserCoreInfo() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, data }) => updateUserCoreInfo(id, data),
+    mutationFn: ({ id, data }) =>
+      updateUserCoreInfo(id, data),
 
-    onSuccess: () => {
-      toast.success("User info updated successfully");
+    onSuccess: (res) => {
+      toast.success(
+        res?.data?.message ||
+          "User information updated successfully"
+      );
 
       queryClient.invalidateQueries({
         queryKey: ["users"],
@@ -91,7 +97,8 @@ export function useUpdateUserCoreInfo() {
 
     onError: (error) => {
       toast.error(
-        error.response?.data?.message || "Failed to update user info",
+        error.response?.data?.message ||
+          "Failed to update user information"
       );
     },
   });

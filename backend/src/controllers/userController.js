@@ -18,7 +18,7 @@ exports.getProfile = asyncHandler(async (req, res) => {
 // ================= UPDATE USER CORE INFO (name/email/phone) =================
 // Access: SUPER_ADMIN, ADMIN, PRINCIPAL
 // NOTE: role User.role se change nahi hoti yahan (wo alag route — changeRole — se hoti hai)
-
+/* 
 exports.updateUserCoreInfo = asyncHandler(async (req, res) => {
   const { name, email, phone } = req.body;
 
@@ -89,4 +89,4 @@ exports.updateUserCoreInfo = asyncHandler(async (req, res) => {
       "User info updated successfully",
     ),
   );
-});
+}); */

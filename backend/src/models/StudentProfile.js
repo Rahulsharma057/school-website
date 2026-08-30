@@ -14,6 +14,11 @@ const documentSchema = new mongoose.Schema(
     type: { type: String, enum: DOCUMENT_TYPES, default: "OTHER" },
     label: { type: String, trim: true, default: "", maxlength: 100 },
     url: { type: String, required: true, trim: true },
+    publicId: {
+      type: String,
+      default: "",
+      trim: true,
+    },
     originalName: { type: String, default: "", trim: true },
     uploadedBy: {
       type: mongoose.Schema.Types.ObjectId,
@@ -72,7 +77,12 @@ const studentProfileSchema = new mongoose.Schema(
     currentSemester: { type: Number, default: null, min: 1 },
 
     rollNumber: { type: String, required: true, trim: true },
-
+    academicYear: {
+      type: String,
+      required: true,
+      trim: true,
+      index: true,
+    },
     address: {
       street: { type: String, default: "", trim: true },
       city: { type: String, default: "", trim: true },
@@ -110,6 +120,29 @@ const studentProfileSchema = new mongoose.Schema(
       default: "ACTIVE",
       index: true,
     },
+    profileStatus: {
+      type: String,
+      enum: ["PENDING", "SUBMITTED", "VERIFIED", "REJECTED"],
+      default: "PENDING",
+      index: true,
+    },
+    verifiedAt: {
+      type: Date,
+      default: null,
+    },
+
+    verifiedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    rejectionReason: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 500,
+    },
     leftReason: { type: String, default: "", trim: true, maxlength: 300 },
     leftDate: { type: Date, default: null },
 
@@ -119,6 +152,7 @@ const studentProfileSchema = new mongoose.Schema(
       default: "",
     },
     profilePhoto: { type: String, default: "", trim: true },
+    profilePhotoPublicId: { type: String, default: "", trim: true },
     bio: { type: String, default: "", trim: true, maxlength: 300 },
 
     phone: {
@@ -175,8 +209,10 @@ const studentProfileSchema = new mongoose.Schema(
       },
     },
     aadharFrontUrl: { type: String, default: "", trim: true },
-    aadharBackUrl: { type: String, default: "", trim: true },
+    aadharFrontPublicId: { type: String, default: "", trim: true },
 
+    aadharBackUrl: { type: String, default: "", trim: true },
+    aadharBackPublicId: { type: String, default: "", trim: true },
     documents: { type: [documentSchema], default: [] },
 
     fatherName: { type: String, default: "", trim: true },
@@ -196,9 +232,13 @@ const studentProfileSchema = new mongoose.Schema(
 
 // NEW — institutionType ke hisaab se class/program required karta hai
 studentProfileSchema.pre("validate", function () {
+  // Existing records ko break nahi karna.
+  // New/updated SCHOOL profile me class required hai.
   if (this.institutionType === "SCHOOL" && !this.class) {
     throw new Error("Class is required for a school student");
   }
+
+  // College validation
   if (
     this.institutionType === "COLLEGE" &&
     (!this.program || !this.currentSemester)
@@ -210,20 +250,46 @@ studentProfileSchema.pre("validate", function () {
 });
 
 studentProfileSchema.index(
-  { class: 1, rollNumber: 1 },
-  { unique: true, partialFilterExpression: { class: { $type: "objectId" } } },
+  { academicYear: 1, class: 1, rollNumber: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      class: { $type: "objectId" },
+    },
+  },
 );
 studentProfileSchema.index(
-  { program: 1, rollNumber: 1 },
-  { unique: true, partialFilterExpression: { program: { $type: "objectId" } } },
+  { academicYear: 1, program: 1, rollNumber: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      program: { $type: "objectId" },
+    },
+  },
 );
 studentProfileSchema.index({ class: 1, status: 1, rollNumber: 1 });
 studentProfileSchema.index({ program: 1, currentSemester: 1, status: 1 });
 
 studentProfileSchema.statics.SELF_EDITABLE_FIELDS = [
+  "dateOfBirth",
+  "phone",
+  "address",
   "bloodGroup",
   "profilePhoto",
   "bio",
+  "emergencyContact",
+  "previousSchool",
+  "transportMode",
+  "busRoute",
+  "medicalConditions",
+  "aadharNumber",
+  "fatherName",
+  "motherName",
+  "guardianOccupation",
+  "category",
+  "religion",
+  "nationality",
+  
 ];
 
 studentProfileSchema.statics.ADMIN_ONLY_FIELDS = [
@@ -235,6 +301,7 @@ studentProfileSchema.statics.ADMIN_ONLY_FIELDS = [
   "leftReason",
   "leftDate",
   "dateOfBirth",
+  "academicYear",
   "admissionNumber",
   "admissionDate",
   "previousSchool",
@@ -253,6 +320,8 @@ studentProfileSchema.statics.ADMIN_ONLY_FIELDS = [
   "transportMode",
   "busRoute",
   "medicalConditions",
+  "bloodGroup",   // ADD — was missing
+  "bio",          // ADD — was missing
 ];
 
 studentProfileSchema.statics.DOCUMENT_TYPES = DOCUMENT_TYPES;

@@ -15,15 +15,23 @@ const isValidObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
 // COMMON ERROR
 // =====================================================
 
-const createValidationError = (message) => {
+const createValidationError = (message, statusCode = 400) => {
   return Object.assign(new Error(message), {
-    statusCode: 400,
+    statusCode,
   });
 };
 
 // =====================================================
 // AUTHORIZATION
 // =====================================================
+
+// FIX: naya — roles jo kabhi bhi marks entry/authorize nahi kar sakte,
+// chahe wo kisi bhi class se "assigned" hi kyun na hon. Pehle
+// authorizeExam sirf TEACHER role ko specially handle karta tha aur
+// baaki HAR role (STUDENT/PARENT included) ko silently `true` de deta
+// tha — matlab ek STUDENT khud apne (ya kisi aur ke) marks enterResult/
+// bulkEnterResults se submit kar sakta tha. Ab explicitly block hai.
+const RESULT_ENTRY_BLOCKED_ROLES = new Set(["STUDENT", "PARENT"]);
 
 const isTeacherAssignedToClass = async (teacherId, classId) => {
   if (!teacherId || !classId) {
@@ -40,7 +48,14 @@ const isTeacherAssignedToClass = async (teacherId, classId) => {
 };
 
 const authorizeExam = async (req, exam) => {
-  // Admin / other authorized roles
+  // FIX: STUDENT/PARENT jaise roles ko yahin explicitly deny — ye kabhi
+  // results write/read (class-level) nahi kar sakte, chahe TEACHER na
+  // hon isliye pehle wale generic `true` fallback mein aa jaate the.
+  if (RESULT_ENTRY_BLOCKED_ROLES.has(req.user.role)) {
+    return false;
+  }
+
+  // Admin / principal / other authorized staff roles
   if (req.user.role !== "TEACHER") {
     return true;
   }
@@ -56,6 +71,30 @@ const assertSchoolExam = (exam) => {
   if (exam.institutionType !== "SCHOOL" || !exam.class) {
     throw createValidationError(
       "This operation is only available for school class exams",
+    );
+  }
+};
+
+// =====================================================
+// EXAM STATUS GUARD (RESULT ENTRY)
+// =====================================================
+
+// FIX: naya — pehle sirf status === "LOCKED" check hota tha, jiska
+// matlab DRAFT exam (jiske subjects/marks scheme abhi finalize hi
+// nahi hue, ya jo abhi students ke liye open hi nahi hua) mein bhi
+// marks enter ho sakte the. Ab sirf OPEN aur PUBLISHED status mein
+// hi result entry allowed hai — DRAFT (abhi shuru nahi hua) aur
+// LOCKED (final, frozen) dono explicitly block.
+const assertExamOpenForResultEntry = (exam) => {
+  if (exam.status === "LOCKED") {
+    throw createValidationError(
+      "Exam is locked — results cannot be modified",
+    );
+  }
+
+  if (exam.status === "DRAFT") {
+    throw createValidationError(
+      "Exam is still in draft — open it before entering results",
     );
   }
 };
@@ -364,9 +403,9 @@ const validateOptionalSubjects = (exam, selectedOptionalSubjects = []) => {
 // =====================================================
 // INPUT MARK VALIDATION
 // =====================================================
-// =====================================================
-// INPUT MARK VALIDATION
-// =====================================================
+// FIX: duplicate "INPUT MARK VALIDATION" header comment block hata diya
+// (pehle ye do baar likha hua tha, koi functional impact nahi tha lekin
+// confusing tha).
 
 const validateInputMarks = (exam, inputMarks = []) => {
   if (!Array.isArray(inputMarks)) {
@@ -411,13 +450,17 @@ const validateInputMarks = (exam, inputMarks = []) => {
     // STATUS
     // =================================================
 
-    // Status optional hai.
-    // Agar marks diye hain -> PRESENT
-    // Agar explicitly ABSENT hai -> ABSENT
-    const status =
-      String(mark.status || "").toUpperCase() === "ABSENT"
-        ? "ABSENT"
-        : "PRESENT";
+    // FIX: agar status diya gaya hai to sirf "PRESENT"/"ABSENT" hi
+    // valid hai — pehle koi bhi garbage string (e.g. "FOO") silently
+    // PRESENT treat ho jaata tha yahan, aur error sirf baad mein
+    // calculateResult ke dusre pass mein aata tha. Ab yahin fail-fast.
+    const rawStatus = mark.status ? String(mark.status).toUpperCase() : "PRESENT";
+    if (!["PRESENT", "ABSENT"].includes(rawStatus)) {
+      throw createValidationError(
+        `Invalid status "${mark.status}" for subject "${subjectDef.subjectName}"`,
+      );
+    }
+    const status = rawStatus;
 
     // =================================================
     // SIMPLE SUBJECT
@@ -539,7 +582,10 @@ const validateInputMarks = (exam, inputMarks = []) => {
         marks > maxMarks
       ) {
         throw createValidationError(
-          `Invalid marks for component "${componentName}" in "${subjectDef.subjectName}" (max ${maxMarks})`,
+          `Invalid marks for component "${componentName}" in "${subjectName}" (max ${maxMarks})`.replace(
+            "${subjectName}",
+            subjectDef.subjectName,
+          ),
         );
       }
     }
@@ -916,7 +962,22 @@ const calculateResult = (
     .filter((mark) => mark.status === "FAIL" || mark.status === "ABSENT")
     .map((mark) => mark.subject);
 
-  const overallStatus = failedSubjects.length > 0 ? "FAIL" : "PASS";
+  let overallStatus = failedSubjects.length > 0 ? "FAIL" : "PASS";
+
+  // FIX: naya — exam ke apne passingType/passingPercentage (Exam model
+  // mein defined hain) pehle kahin use hi nahi ho rahe the. Isse ek
+  // student jiska koi individual subject fail nahi hua tha lekin
+  // overall percentage exam ke required threshold se kam tha, wo bhi
+  // "PASS" ho jaata tha. Ab PERCENTAGE passingType ke liye ye threshold
+  // bhi honour hota hai. (passingType "MARKS" already per-subject
+  // passingMarks se cover ho raha hai, "NONE" mein koi extra check nahi.)
+  if (overallStatus === "PASS" && exam.passingType === "PERCENTAGE") {
+    const requiredPercentage = Number(exam.passingPercentage || 0);
+
+    if (requiredPercentage > 0 && percentage < requiredPercentage) {
+      overallStatus = "FAIL";
+    }
+  }
 
   return {
     marks: finalMarks,
@@ -974,11 +1035,32 @@ exports.enterResult = asyncHandler(async (req, res) => {
   }
 
   // -------------------------------------------------
+  // AUTHORIZATION
+  // -------------------------------------------------
+  // FIX: ab exam-config/student-membership validation se PEHLE check
+  // hoti hai. Pehle order ulta tha — ek unauthorized teacher (jiska
+  // us class se assignment hi nahi tha) bhi assertStudentBelongsToClass
+  // tak pahunch jaata tha aur "student belongs to class or not" ye
+  // info leak ho sakti thi 403 se pehle. Ab authorization sabse pehli
+  // gate hai.
+
+  const authorized = await authorizeExam(req, exam);
+
+  if (!authorized) {
+    return res
+      .status(403)
+      .json(new ApiResponse(403, null, "You are not authorized to enter results for this class"));
+  }
+
+  // -------------------------------------------------
   // EXAM VALIDATION
   // -------------------------------------------------
 
   try {
     assertSchoolExam(exam);
+
+    // FIX: LOCKED-only check ki jagah ab DRAFT bhi block hota hai.
+    assertExamOpenForResultEntry(exam);
 
     validateExamConfiguration(exam);
 
@@ -987,34 +1069,6 @@ exports.enterResult = asyncHandler(async (req, res) => {
     return res
       .status(err.statusCode || 400)
       .json(new ApiResponse(err.statusCode || 400, null, err.message));
-  }
-
-  // -------------------------------------------------
-  // LOCKED EXAM
-  // -------------------------------------------------
-
-  if (exam.status === "LOCKED") {
-    return res
-      .status(400)
-      .json(
-        new ApiResponse(
-          400,
-          null,
-          "Exam is locked — results cannot be modified",
-        ),
-      );
-  }
-
-  // -------------------------------------------------
-  // AUTHORIZATION
-  // -------------------------------------------------
-
-  const authorized = await authorizeExam(req, exam);
-
-  if (!authorized) {
-    return res
-      .status(403)
-      .json(new ApiResponse(403, null, "You are not assigned to this class"));
   }
 
   // -------------------------------------------------
@@ -1158,7 +1212,7 @@ exports.getClassResults = asyncHandler(async (req, res) => {
   if (!authorized) {
     return res
       .status(403)
-      .json(new ApiResponse(403, null, "You are not assigned to this class"));
+      .json(new ApiResponse(403, null, "You are not authorized to view results for this class"));
   }
 
   try {
@@ -1273,6 +1327,37 @@ exports.getStudentAcademicResult = asyncHandler(async (req, res) => {
       .json(new ApiResponse(404, null, "Student class not found"));
   }
 
+  // FIX: naya — pehle sirf STUDENT role handle ho raha tha (khud ka
+  // record dekh sakta hai). Koi bhi TEACHER, chahe wo us student ke
+  // class se assigned ho ya na ho, kisi bhi studentId + academicYear
+  // ke against pura academic result nikal sakta tha. Ab TEACHER role
+  // ke liye class-assignment verify hota hai; STUDENT already apna
+  // hi id use karta hai (upar), aur baaki staff roles pehle ki tarah
+  // allowed rehte hain.
+  if (req.user.role === "TEACHER") {
+    const assigned = await isTeacherAssignedToClass(
+      req.user._id,
+      studentProfile.class,
+    );
+
+    if (!assigned) {
+      return res
+        .status(403)
+        .json(
+          new ApiResponse(
+            403,
+            null,
+            "You are not assigned to this student's class",
+          ),
+        );
+    }
+  } else if (RESULT_ENTRY_BLOCKED_ROLES.has(req.user.role) && String(req.user._id) !== String(targetStudent)) {
+    // e.g. a PARENT/STUDENT trying to view someone else's result
+    return res
+      .status(403)
+      .json(new ApiResponse(403, null, "You are not authorized to view this result"));
+  }
+
   const exams = await Exam.find({
     academicYear,
     institutionType: "SCHOOL",
@@ -1380,7 +1465,7 @@ exports.downloadResultTemplate = asyncHandler(async (req, res) => {
   if (!authorized) {
     return res
       .status(403)
-      .json(new ApiResponse(403, null, "You are not assigned to this class"));
+      .json(new ApiResponse(403, null, "You are not authorized to download this template"));
   }
 
   // -------------------------------------------------
@@ -1664,45 +1749,33 @@ exports.bulkEnterResults = asyncHandler(async (req, res) => {
   }
 
   // -------------------------------------------------
-  // VALIDATE EXAM
-  // -------------------------------------------------
-
-  try {
-    assertSchoolExam(exam);
-
-    validateExamConfiguration(exam);
-  } catch (err) {
-    return res
-      .status(err.statusCode || 400)
-      .json(new ApiResponse(err.statusCode || 400, null, err.message));
-  }
-
-  // -------------------------------------------------
-  // LOCKED EXAM
-  // -------------------------------------------------
-
-  if (exam.status === "LOCKED") {
-    return res
-      .status(400)
-      .json(
-        new ApiResponse(
-          400,
-          null,
-          "Exam is locked — results cannot be modified",
-        ),
-      );
-  }
-
-  // -------------------------------------------------
   // AUTHORIZATION
   // -------------------------------------------------
+  // FIX: yahan bhi authorization ab exam-config validation se pehle.
 
   const authorized = await authorizeExam(req, exam);
 
   if (!authorized) {
     return res
       .status(403)
-      .json(new ApiResponse(403, null, "You are not assigned to this class"));
+      .json(new ApiResponse(403, null, "You are not authorized to enter results for this class"));
+  }
+
+  // -------------------------------------------------
+  // VALIDATE EXAM
+  // -------------------------------------------------
+
+  try {
+    assertSchoolExam(exam);
+
+    // FIX: DRAFT exams ke liye bhi bulk import block.
+    assertExamOpenForResultEntry(exam);
+
+    validateExamConfiguration(exam);
+  } catch (err) {
+    return res
+      .status(err.statusCode || 400)
+      .json(new ApiResponse(err.statusCode || 400, null, err.message));
   }
 
   // -------------------------------------------------

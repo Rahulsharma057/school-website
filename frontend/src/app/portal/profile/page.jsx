@@ -24,6 +24,7 @@ import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import CloseIcon from "@mui/icons-material/Close";
 import SaveOutlinedIcon from "@mui/icons-material/SaveOutlined";
 import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
+import VerifiedOutlinedIcon from "@mui/icons-material/VerifiedOutlined";
 import SchoolOutlinedIcon from "@mui/icons-material/SchoolOutlined";
 import EmailOutlinedIcon from "@mui/icons-material/EmailOutlined";
 import PersonOutlineOutlinedIcon from "@mui/icons-material/PersonOutlineOutlined";
@@ -40,6 +41,7 @@ import {
   useMyStudentProfile,
   useUpdateMyStudentProfile,
   useUploadMyStudentProfilePhoto,
+  useUploadMyStudentAadhar,
   useDownloadMyStudentProfile,
   useUploadMyStudentDocument,
 } from "@/hooks/useStudent";
@@ -51,9 +53,63 @@ import {
   useUploadMyTeacherDocument,
 } from "@/hooks/useTeacher";
 
+import { downloadFile, isImageUrl } from "@/utils/downloadFile";
+
 // ======================================================
-// HELPERS
+// THEME TOKENS — same purple scale used on the admin
+// Students page, so the self-service profile matches it.
 // ======================================================
+
+const PURPLE = {
+  50: "#F5F3FF",
+  100: "#EDE9FE",
+  200: "#DDD6FE",
+  500: "#8B5CF6",
+  600: "#7C3AED",
+  700: "#6D28D9",
+  800: "#5B21B6",
+  ink: "#1F1530",
+  muted: "#6B7280",
+  border: "#E5E7EB",
+  bg: "#F8F7FC",
+};
+
+const SEMANTIC = {
+  success: "#059669",
+  successBg: "#ECFDF5",
+  warning: "#D97706",
+  warningBg: "#FFFBEB",
+  danger: "#DC2626",
+  dangerBg: "#FEF2F2",
+  info: "#2563EB",
+  infoBg: "#EFF6FF",
+};
+
+const PROFILE_STATUS_STYLE = {
+  PENDING: {
+    color: SEMANTIC.warning,
+    bg: SEMANTIC.warningBg,
+    label: "Pending review",
+  },
+  SUBMITTED: { color: SEMANTIC.info, bg: SEMANTIC.infoBg, label: "Submitted" },
+  VERIFIED: {
+    color: SEMANTIC.success,
+    bg: SEMANTIC.successBg,
+    label: "Verified",
+  },
+  REJECTED: {
+    color: SEMANTIC.danger,
+    bg: SEMANTIC.dangerBg,
+    label: "Rejected",
+  },
+};
+
+// Shared validation, mirrors the backend regexes exactly
+// (StudentProfile / models) so the client rejects the same
+// values the server would.
+const PHONE_REGEX = /^[6-9]\d{9}$/;
+const AADHAR_REGEX = /^\d{12}$/;
+const PINCODE_REGEX = /^[1-9]\d{5}$/;
 
 const getInitials = (name = "") => {
   return (
@@ -69,13 +125,8 @@ const getInitials = (name = "") => {
 
 const formatDate = (date) => {
   if (!date) return "—";
-
   const parsed = new Date(date);
-
-  if (Number.isNaN(parsed.getTime())) {
-    return "—";
-  }
-
+  if (Number.isNaN(parsed.getTime())) return "—";
   return parsed.toLocaleDateString("en-IN", {
     day: "2-digit",
     month: "short",
@@ -83,35 +134,35 @@ const formatDate = (date) => {
   });
 };
 
-const safeValue = (value) => {
-  if (value === null || value === undefined || value === "") {
-    return "—";
-  }
+const toDateInput = (value) => {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toISOString().slice(0, 10);
+};
 
+const safeValue = (value) => {
+  if (value === null || value === undefined || value === "") return "—";
   return String(value);
 };
 
-const MAX_PHOTO_SIZE_MB = 5;
+const safeFileName = (name, suffix) => {
+  return `${(name || "profile").replace(/[^a-z0-9]/gi, "_")}_${suffix}`;
+};
 
+const MAX_PHOTO_SIZE_MB = 5;
 const ALLOWED_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 const validatePhotoFile = (file) => {
   if (!file) return "";
-
   if (!ALLOWED_PHOTO_TYPES.includes(file.type)) {
     return "Only JPG, PNG or WEBP images are allowed.";
   }
-
   if (file.size > MAX_PHOTO_SIZE_MB * 1024 * 1024) {
     return "Image must be smaller than 5MB.";
   }
-
   return "";
 };
-
-// ======================================================
-// DOCUMENT VALIDATION
-// ======================================================
 
 const ALLOWED_DOCUMENT_TYPES = [
   "application/pdf",
@@ -119,35 +170,18 @@ const ALLOWED_DOCUMENT_TYPES = [
   "image/png",
   "image/jpg",
 ];
-
 const MAX_DOCUMENT_SIZE_MB = 5;
 
 const validateDocumentFile = (file) => {
   if (!file) return "";
-
   if (!ALLOWED_DOCUMENT_TYPES.includes(file.type)) {
     return "Only PDF, JPG or PNG files are allowed.";
   }
-
   if (file.size > MAX_DOCUMENT_SIZE_MB * 1024 * 1024) {
     return "Document must be smaller than 5MB.";
   }
-
   return "";
 };
-
-// ======================================================
-// TEACHER DOCUMENT FLATTENING
-// FIX: new. TeacherProfile.documents is an OBJECT with named slots
-// (aadharCard, panCard, resume, offerLetter, joiningLetter,
-// appointmentLetter — each a single sub-document — plus
-// degreeCertificates[], experienceCertificates[] and otherDocuments[]
-// arrays). The old code did `Array.isArray(profile.documents) &&
-// profile.documents.map(...)`, which is always false for an object, so
-// none of a teacher's uploaded documents ever rendered here. It also
-// read a top-level `profile.aadharCardUrl` field that doesn't exist on
-// the schema at all (the real path is `profile.documents.aadharCard.url`).
-// ======================================================
 
 const SINGLE_TEACHER_DOC_LABELS = {
   aadharCard: "Aadhar Card",
@@ -212,37 +246,18 @@ function SectionCard({ icon, title, subtitle, action, children }) {
     <Paper
       elevation={0}
       sx={{
-        p: {
-          xs: 1.75,
-          sm: 2.5,
-          md: 3,
-        },
-        borderRadius: {
-          xs: 2.5,
-          md: 3,
-        },
-        border: "1px solid #e5e7eb",
+        p: { xs: 1.75, sm: 2.5, md: 3 },
+        borderRadius: { xs: 2.5, md: 3 },
+        border: `1px solid ${PURPLE.border}`,
         backgroundColor: "#fff",
-        mb: {
-          xs: 2,
-          md: 2.5,
-        },
-        boxShadow: "0 2px 10px rgba(15,23,42,0.03)",
+        mb: { xs: 2, md: 2.5 },
+        boxShadow: "0 2px 10px rgba(31,21,48,0.03)",
       }}
     >
       <Stack
-        direction={{
-          xs: "column",
-          sm: "row",
-        }}
-        spacing={{
-          xs: 1.5,
-          sm: 2,
-        }}
-        alignItems={{
-          xs: "stretch",
-          sm: "center",
-        }}
+        direction={{ xs: "column", sm: "row" }}
+        spacing={{ xs: 1.5, sm: 2 }}
+        alignItems={{ xs: "stretch", sm: "center" }}
         justifyContent="space-between"
         sx={{ mb: 2 }}
       >
@@ -261,8 +276,8 @@ function SectionCard({ icon, title, subtitle, action, children }) {
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              backgroundColor: "#eef2ff",
-              color: "#3150fd",
+              backgroundColor: PURPLE[100],
+              color: PURPLE[700],
             }}
           >
             {icon}
@@ -271,12 +286,9 @@ function SectionCard({ icon, title, subtitle, action, children }) {
           <Box sx={{ minWidth: 0 }}>
             <Typography
               sx={{
-                fontSize: {
-                  xs: 15,
-                  sm: 16,
-                },
+                fontSize: { xs: 15, sm: 16 },
                 fontWeight: 700,
-                color: "#111827",
+                color: PURPLE.ink,
               }}
             >
               {title}
@@ -286,7 +298,7 @@ function SectionCard({ icon, title, subtitle, action, children }) {
               <Typography
                 sx={{
                   fontSize: 12.5,
-                  color: "#6b7280",
+                  color: PURPLE.muted,
                   mt: 0.25,
                   lineHeight: 1.4,
                 }}
@@ -300,14 +312,8 @@ function SectionCard({ icon, title, subtitle, action, children }) {
         {action && (
           <Box
             sx={{
-              alignSelf: {
-                xs: "flex-start",
-                sm: "center",
-              },
-              width: {
-                xs: "100%",
-                sm: "auto",
-              },
+              alignSelf: { xs: "flex-start", sm: "center" },
+              width: { xs: "100%", sm: "auto" },
             }}
           >
             {action}
@@ -315,16 +321,12 @@ function SectionCard({ icon, title, subtitle, action, children }) {
         )}
       </Stack>
 
-      <Divider sx={{ mb: 2.5 }} />
+      <Divider sx={{ mb: 2.5, borderColor: PURPLE.border }} />
 
       {children}
     </Paper>
   );
 }
-
-// ======================================================
-// READ FIELD
-// ======================================================
 
 function ReadField({ label, value, icon }) {
   const displayValue = safeValue(value);
@@ -332,37 +334,23 @@ function ReadField({ label, value, icon }) {
   return (
     <Box
       sx={{
-        p: {
-          xs: 1.25,
-          sm: 1.5,
-        },
+        p: { xs: 1.25, sm: 1.5 },
         borderRadius: 2,
-        backgroundColor: "#f8fafc",
-        border: "1px solid #eef0f3",
+        backgroundColor: "#FAFAFC",
+        border: `1px solid ${PURPLE.border}`,
         minHeight: 66,
         transition: "all .2s ease",
-        "&:hover": {
-          borderColor: "#dbe1ea",
-          backgroundColor: "#f6f8fb",
-        },
+        "&:hover": { borderColor: PURPLE[200], backgroundColor: PURPLE[50] },
       }}
     >
       <Stack direction="row" spacing={0.6} alignItems="center" sx={{ mb: 0.5 }}>
         {icon && (
-          <Box
-            sx={{
-              display: "flex",
-              color: "#64748b",
-            }}
-          >
-            {icon}
-          </Box>
+          <Box sx={{ display: "flex", color: PURPLE.muted }}>{icon}</Box>
         )}
-
         <Typography
           sx={{
             fontSize: 11.5,
-            color: "#6b7280",
+            color: PURPLE.muted,
             fontWeight: 600,
             textTransform: "uppercase",
             letterSpacing: 0.25,
@@ -387,125 +375,112 @@ function ReadField({ label, value, icon }) {
   );
 }
 
+function SubHeading({ children }) {
+  return (
+    <Typography
+      sx={{
+        fontSize: 12.5,
+        fontWeight: 800,
+        color: PURPLE[700],
+        mb: 1,
+        mt: 0.5,
+      }}
+    >
+      {children}
+    </Typography>
+  );
+}
+
 // ======================================================
-// PROFILE HEADER
+// LOCKED CHIP — replaces the Edit button once a profile
+// is VERIFIED. There's no "unverify" action here on
+// purpose — that's an admin-only action, a student can't
+// self-unverify, so all this can do is explain why editing
+// is off and point them at the school office.
 // ======================================================
+
+function VerifiedLockChip() {
+  return (
+    <Tooltip title="Your profile has been verified by the school. Contact the school office to request changes.">
+      <Chip
+        size="small"
+        icon={<LockOutlinedIcon sx={{ fontSize: "15px !important" }} />}
+        label="Verified — locked"
+        sx={{
+          height: 30,
+          fontWeight: 700,
+          fontSize: 12,
+          bgcolor: SEMANTIC.successBg,
+          color: SEMANTIC.success,
+          "& .MuiChip-icon": { color: SEMANTIC.success },
+        }}
+      />
+    </Tooltip>
+  );
+}
 
 function ProfileHeader({ profile, type }) {
   const name = profile?.user?.name || "User";
-
   const email = profile?.user?.email || "";
-
   const isStudent = type === "student";
+  const verification = PROFILE_STATUS_STYLE[profile?.profileStatus];
 
   return (
     <Paper
       elevation={0}
       sx={{
-        p: {
-          xs: 1.75,
-          sm: 2.5,
-          md: 3,
-        },
-        borderRadius: {
-          xs: 2.5,
-          md: 3,
-        },
-        border: "1px solid #e5e7eb",
-        mb: {
-          xs: 2,
-          md: 2.5,
-        },
+        p: { xs: 1.75, sm: 2.5, md: 3 },
+        borderRadius: { xs: 2.5, md: 3 },
+        border: `1px solid ${PURPLE.border}`,
+        mb: { xs: 2, md: 2.5 },
         overflow: "hidden",
         position: "relative",
-        background: "linear-gradient(135deg,#fff 0%,#f5f7ff 100%)",
+        background: `linear-gradient(135deg,#fff 0%,${PURPLE[50]} 100%)`,
       }}
     >
       <Box
         sx={{
           position: "absolute",
-          width: {
-            xs: 130,
-            sm: 180,
-          },
-          height: {
-            xs: 130,
-            sm: 180,
-          },
+          width: { xs: 130, sm: 180 },
+          height: { xs: 130, sm: 180 },
           borderRadius: "50%",
-          backgroundColor: "#3150fd",
-          opacity: 0.035,
-          right: {
-            xs: -60,
-            sm: -70,
-          },
-          top: {
-            xs: -60,
-            sm: -80,
-          },
+          backgroundColor: PURPLE[700],
+          opacity: 0.05,
+          right: { xs: -60, sm: -70 },
+          top: { xs: -60, sm: -80 },
         }}
       />
 
       <Stack
-        direction={{
-          xs: "column",
-          sm: "row",
-        }}
-        spacing={{
-          xs: 2,
-          sm: 2.5,
-        }}
-        alignItems={{
-          xs: "flex-start",
-          sm: "center",
-        }}
-        sx={{
-          position: "relative",
-        }}
+        direction={{ xs: "column", sm: "row" }}
+        spacing={{ xs: 2, sm: 2.5 }}
+        alignItems={{ xs: "flex-start", sm: "center" }}
+        sx={{ position: "relative" }}
       >
         <Avatar
           src={profile?.profilePhoto || undefined}
           alt={name}
           sx={{
-            width: {
-              xs: 72,
-              sm: 82,
-            },
-            height: {
-              xs: 72,
-              sm: 82,
-            },
-            fontSize: {
-              xs: 24,
-              sm: 28,
-            },
+            width: { xs: 72, sm: 82 },
+            height: { xs: 72, sm: 82 },
+            fontSize: { xs: 24, sm: 28 },
             fontWeight: 700,
-            bgcolor: "#3150fd",
+            bgcolor: PURPLE[700],
             border: "4px solid #fff",
-            boxShadow: "0 4px 15px rgba(49,80,253,.18)",
+            boxShadow: "0 4px 15px rgba(109,40,217,.22)",
             flexShrink: 0,
           }}
         >
           {getInitials(name)}
         </Avatar>
 
-        <Box
-          sx={{
-            minWidth: 0,
-            flex: 1,
-            width: "100%",
-          }}
-        >
+        <Box sx={{ minWidth: 0, flex: 1, width: "100%" }}>
           <Typography
             sx={{
-              fontSize: {
-                xs: 21,
-                sm: 24,
-                md: 26,
-              },
+              fontSize: { xs: 21, sm: 24, md: 26 },
               lineHeight: 1.2,
               fontWeight: 750,
-              color: "#111827",
+              color: PURPLE.ink,
               wordBreak: "break-word",
             }}
           >
@@ -516,23 +491,13 @@ function ProfileHeader({ profile, type }) {
             direction="row"
             spacing={0.75}
             alignItems="center"
-            sx={{
-              mt: 0.75,
-              color: "#6b7280",
-              minWidth: 0,
-            }}
+            sx={{ mt: 0.75, color: PURPLE.muted, minWidth: 0 }}
           >
-            <EmailOutlinedIcon
-              sx={{
-                fontSize: 16,
-                flexShrink: 0,
-              }}
-            />
-
+            <EmailOutlinedIcon sx={{ fontSize: 16, flexShrink: 0 }} />
             <Typography
               sx={{
                 fontSize: 13,
-                color: "#6b7280",
+                color: PURPLE.muted,
                 overflow: "hidden",
                 textOverflow: "ellipsis",
                 wordBreak: "break-word",
@@ -556,12 +521,9 @@ function ProfileHeader({ profile, type }) {
               sx={{
                 height: 28,
                 fontWeight: 600,
-                backgroundColor: "#eef2ff",
-                color: "#3150fd",
-                "& .MuiChip-icon": {
-                  color: "#3150fd",
-                  fontSize: 17,
-                },
+                backgroundColor: PURPLE[100],
+                color: PURPLE[700],
+                "& .MuiChip-icon": { color: PURPLE[700], fontSize: 17 },
               }}
             />
 
@@ -569,24 +531,16 @@ function ProfileHeader({ profile, type }) {
               <>
                 <Chip
                   size="small"
-                  label={`${safeValue(profile?.class?.className)} - ${safeValue(
-                    profile?.class?.section,
-                  )}`}
+                  label={`${safeValue(profile?.class?.className)} - ${safeValue(profile?.class?.section)}`}
                   variant="outlined"
-                  sx={{
-                    height: 28,
-                    fontWeight: 600,
-                  }}
+                  sx={{ height: 28, fontWeight: 600, borderColor: PURPLE[200] }}
                 />
 
                 <Chip
                   size="small"
                   label={`Roll No. ${safeValue(profile?.rollNumber)}`}
                   variant="outlined"
-                  sx={{
-                    height: 28,
-                    fontWeight: 600,
-                  }}
+                  sx={{ height: 28, fontWeight: 600, borderColor: PURPLE[200] }}
                 />
               </>
             )}
@@ -596,10 +550,7 @@ function ProfileHeader({ profile, type }) {
                 size="small"
                 label={profile.qualification}
                 variant="outlined"
-                sx={{
-                  height: 28,
-                  fontWeight: 600,
-                }}
+                sx={{ height: 28, fontWeight: 600, borderColor: PURPLE[200] }}
               />
             )}
 
@@ -607,16 +558,12 @@ function ProfileHeader({ profile, type }) {
               <Chip
                 size="small"
                 variant="outlined"
-                label={`Class Teacher: ${profile.classTeacherOf.className} - ${
-                  profile.classTeacherOf.section || "—"
-                }`}
+                label={`Class Teacher: ${profile.classTeacherOf.className} - ${profile.classTeacherOf.section || "—"}`}
                 sx={{
                   height: 28,
                   fontWeight: 600,
-                  maxWidth: {
-                    xs: "100%",
-                    sm: "none",
-                  },
+                  borderColor: PURPLE[200],
+                  maxWidth: { xs: "100%", sm: "none" },
                   "& .MuiChip-label": {
                     overflow: "hidden",
                     textOverflow: "ellipsis",
@@ -629,11 +576,29 @@ function ProfileHeader({ profile, type }) {
               size="small"
               label={profile?.status || "—"}
               color={profile?.status === "ACTIVE" ? "success" : "default"}
-              sx={{
-                height: 28,
-                fontWeight: 600,
-              }}
+              sx={{ height: 28, fontWeight: 600 }}
             />
+
+            {verification && (
+              <Chip
+                size="small"
+                icon={
+                  profile?.profileStatus === "VERIFIED" ? (
+                    <VerifiedOutlinedIcon
+                      sx={{ fontSize: "15px !important" }}
+                    />
+                  ) : undefined
+                }
+                label={verification.label}
+                sx={{
+                  height: 28,
+                  fontWeight: 600,
+                  bgcolor: verification.bg,
+                  color: verification.color,
+                  "& .MuiChip-icon": { color: verification.color },
+                }}
+              />
+            )}
           </Stack>
         </Box>
       </Stack>
@@ -641,49 +606,33 @@ function ProfileHeader({ profile, type }) {
   );
 }
 
-// ======================================================
-// PHOTO UPLOADER
-// ======================================================
-
 function ProfilePhotoUploader({ currentUrl, name, onUpload, isUploading }) {
   const fileInputRef = useRef(null);
-
   const [previewUrl, setPreviewUrl] = useState(null);
-
   const [localError, setLocalError] = useState("");
 
   useEffect(() => {
     return () => {
-      if (previewUrl) {
-        URL.revokeObjectURL(previewUrl);
-      }
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
     };
   }, [previewUrl]);
 
   const handleChange = (event) => {
     const file = event.target.files?.[0];
-
     event.target.value = "";
-
     if (!file) return;
 
     const error = validatePhotoFile(file);
-
     if (error) {
       setLocalError(error);
       return;
     }
 
     setLocalError("");
-
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl);
-    }
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
 
     const objectUrl = URL.createObjectURL(file);
-
     setPreviewUrl(objectUrl);
-
     onUpload(file);
   };
 
@@ -698,48 +647,32 @@ function ProfilePhotoUploader({ currentUrl, name, onUpload, isUploading }) {
         gap: 1.5,
         p: 1.5,
         borderRadius: 2,
-        backgroundColor: "#f8fafc",
-        border: "1px solid #eef0f3",
+        backgroundColor: "#FAFAFC",
+        border: `1px solid ${PURPLE.border}`,
         flexWrap: "wrap",
       }}
     >
       <Avatar
         src={displayUrl || undefined}
         alt={name || "Profile"}
-        sx={{
-          width: 56,
-          height: 56,
-          bgcolor: "#3150fd",
-          flexShrink: 0,
-        }}
+        sx={{ width: 56, height: 56, bgcolor: PURPLE[700], flexShrink: 0 }}
       >
         {getInitials(name)}
       </Avatar>
 
-      <Box
-        sx={{
-          minWidth: 0,
-          flex: 1,
-        }}
-      >
-        <Typography
-          sx={{
-            fontSize: 13,
-            fontWeight: 700,
-            color: "#1f2937",
-          }}
-        >
+      <Box sx={{ minWidth: 0, flex: 1 }}>
+        <Typography sx={{ fontSize: 13, fontWeight: 700, color: "#1f2937" }}>
           Profile photo
         </Typography>
-
         <Typography
           sx={{
             fontSize: 12,
-            color: localError ? "#dc2626" : "#6b7280",
+            color: localError ? SEMANTIC.danger : PURPLE.muted,
             mt: 0.25,
           }}
         >
-          {localError || "JPG, PNG or WEBP, up to 5MB."}
+          {localError ||
+            "JPG, PNG or WEBP, up to 5MB. Not affected by profile lock."}
         </Typography>
       </Box>
 
@@ -767,6 +700,9 @@ function ProfilePhotoUploader({ currentUrl, name, onUpload, isUploading }) {
           textTransform: "none",
           fontWeight: 600,
           borderRadius: 1.5,
+          borderColor: PURPLE[200],
+          color: PURPLE[700],
+          "&:hover": { borderColor: PURPLE[700], backgroundColor: PURPLE[50] },
         }}
       >
         {isUploading ? "Uploading..." : "Change Photo"}
@@ -774,37 +710,71 @@ function ProfilePhotoUploader({ currentUrl, name, onUpload, isUploading }) {
     </Box>
   );
 }
-
-// ======================================================
-// DOCUMENT UPLOADER
-// ======================================================
-
 function DocumentUploader({ title, description, onUpload, isUploading }) {
   const inputRef = useRef(null);
-
   const [error, setError] = useState("");
+  const [type, setType] = useState("OTHER");
+  const [label, setLabel] = useState("");
+  const [selectedFiles, setSelectedFiles] = useState([]);
 
-  const handleChange = (event) => {
-    const file = event.target.files?.[0];
+  const DOC_TYPES = [
+    "BIRTH_CERTIFICATE",
+    "TRANSFER_CERTIFICATE",
+    "MARKSHEET",
+    "CASTE_CERTIFICATE",
+    "MEDICAL_CERTIFICATE",
+    "OTHER",
+  ];
 
+  const MAX_FILES = 5;
+
+  const handleFileSelect = (event) => {
+    const files = Array.from(event.target.files || []);
     event.target.value = "";
+    if (!files.length) return;
 
-    if (!file) return;
+    if (files.length > MAX_FILES) {
+      setError(`You can upload up to ${MAX_FILES} files at once.`);
+      return;
+    }
 
-    const validationError = validateDocumentFile(file);
+    for (const file of files) {
+      const validationError = validateDocumentFile(file);
+      if (validationError) {
+        setError(`${file.name}: ${validationError}`);
+        return;
+      }
+    }
 
-    if (validationError) {
-      setError(validationError);
+    setError("");
+    setSelectedFiles(files);
+  };
+
+  const removeFile = (index) => {
+    setSelectedFiles((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleUpload = () => {
+    if (!selectedFiles.length) return;
+
+    if (type === "OTHER" && !label.trim()) {
+      setError("Label is required for 'Other' document type.");
       return;
     }
 
     setError("");
-
     const formData = new FormData();
 
-    formData.append("file", file);
+    // Matches documentUpload.array("files", 5) in the route
+    selectedFiles.forEach((file) => {
+      formData.append("files", file);
+    });
+
+    formData.append("type", type);
+    if (type === "OTHER") formData.append("label", label.trim());
 
     onUpload(formData);
+    setSelectedFiles([]);
   };
 
   return (
@@ -812,35 +782,19 @@ function DocumentUploader({ title, description, onUpload, isUploading }) {
       sx={{
         p: 1.5,
         borderRadius: 2,
-        border: "1px solid #eef0f3",
-        backgroundColor: "#f8fafc",
+        border: `1px solid ${PURPLE.border}`,
+        backgroundColor: "#FAFAFC",
       }}
     >
-      <Stack
-        direction={{
-          xs: "column",
-          sm: "row",
-        }}
-        spacing={1.5}
-        alignItems={{
-          xs: "flex-start",
-          sm: "center",
-        }}
-        justifyContent="space-between"
-      >
-        <Stack
-          direction="row"
-          spacing={1}
-          alignItems="center"
-          sx={{ minWidth: 0 }}
-        >
+      <Stack spacing={1.25}>
+        <Stack direction="row" spacing={1} alignItems="center">
           <Box
             sx={{
               width: 38,
               height: 38,
               borderRadius: 1.5,
-              backgroundColor: "#eef2ff",
-              color: "#3150fd",
+              backgroundColor: PURPLE[100],
+              color: PURPLE[700],
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -849,72 +803,149 @@ function DocumentUploader({ title, description, onUpload, isUploading }) {
           >
             <DescriptionOutlinedIcon fontSize="small" />
           </Box>
-
-          <Box>
-            <Typography
-              sx={{
-                fontSize: 13,
-                fontWeight: 700,
-                color: "#1f2937",
-              }}
-            >
+          <Box sx={{ minWidth: 0 }}>
+            <Typography sx={{ fontSize: 13, fontWeight: 700, color: "#1f2937" }}>
               {title}
             </Typography>
-
             <Typography
               sx={{
                 fontSize: 12,
-                color: error ? "#dc2626" : "#6b7280",
+                color: error ? SEMANTIC.danger : PURPLE.muted,
                 mt: 0.25,
               }}
             >
-              {error || description || "PDF, JPG or PNG up to 5MB"}
+              {error || description || "PDF, JPG or PNG up to 5MB each — up to 5 files"}
             </Typography>
           </Box>
         </Stack>
+
+        <TextField
+          select
+          size="small"
+          label="Document Type"
+          SelectProps={{ native: true }}
+          value={type}
+          onChange={(e) => {
+            setType(e.target.value);
+            setError("");
+          }}
+        >
+          {DOC_TYPES.map((t) => (
+            <option key={t} value={t}>
+              {t.replace(/_/g, " ")}
+            </option>
+          ))}
+        </TextField>
+
+        {type === "OTHER" && (
+          <TextField
+            size="small"
+            label="Label"
+            placeholder="e.g. Sports Certificate"
+            value={label}
+            onChange={(e) => {
+              setLabel(e.target.value);
+              setError("");
+            }}
+          />
+        )}
 
         <input
           ref={inputRef}
           hidden
           type="file"
+          multiple
           accept=".pdf,.jpg,.jpeg,.png"
-          onChange={handleChange}
+          onChange={handleFileSelect}
         />
 
         <Button
           size="small"
+          fullWidth
           variant="outlined"
           onClick={() => inputRef.current?.click()}
           disabled={isUploading}
-          startIcon={
-            isUploading ? (
-              <CircularProgress size={14} color="inherit" />
-            ) : (
-              <CloudUploadOutlinedIcon fontSize="small" />
-            )
-          }
+          startIcon={<CloudUploadOutlinedIcon fontSize="small" />}
           sx={{
             textTransform: "none",
             fontWeight: 600,
             borderRadius: 1.5,
-            width: {
-              xs: "100%",
-              sm: "auto",
-            },
+            borderColor: PURPLE[200],
+            color: PURPLE[700],
+            "&:hover": { borderColor: PURPLE[700], backgroundColor: PURPLE[50] },
           }}
         >
-          {isUploading ? "Uploading..." : "Upload"}
+          {selectedFiles.length
+            ? `${selectedFiles.length} file(s) selected`
+            : "Choose Files"}
         </Button>
+
+        {selectedFiles.length > 0 && (
+          <Stack spacing={0.5}>
+            {selectedFiles.map((file, i) => (
+              <Stack
+                key={`${file.name}-${i}`}
+                direction="row"
+                alignItems="center"
+                justifyContent="space-between"
+                sx={{
+                  px: 1,
+                  py: 0.5,
+                  borderRadius: 1,
+                  bgcolor: PURPLE[50],
+                }}
+              >
+                <Typography noWrap sx={{ fontSize: 11.5, color: "#1f2937" }}>
+                  {file.name}
+                </Typography>
+                <IconButton size="small" onClick={() => removeFile(i)}>
+                  <CloseIcon sx={{ fontSize: 14 }} />
+                </IconButton>
+              </Stack>
+            ))}
+
+            <Button
+              size="small"
+              fullWidth
+              variant="contained"
+              onClick={handleUpload}
+              disabled={isUploading}
+              startIcon={
+                isUploading ? (
+                  <CircularProgress size={13} color="inherit" />
+                ) : (
+                  <CloudUploadOutlinedIcon sx={{ fontSize: 15 }} />
+                )
+              }
+              sx={{
+                textTransform: "none",
+                fontWeight: 700,
+                borderRadius: 1.5,
+                boxShadow: "none",
+                backgroundColor: PURPLE[700],
+                "&:hover": { backgroundColor: PURPLE[800] },
+              }}
+            >
+              {isUploading ? "Uploading..." : "Upload"}
+            </Button>
+          </Stack>
+        )}
       </Stack>
     </Box>
   );
 }
+function EditActions({
+  editing,
+  isPending,
+  isLocked,
+  onEdit,
+  onCancel,
+  onSave,
+}) {
+  if (isLocked) {
+    return <VerifiedLockChip />;
+  }
 
-// ======================================================
-// EDIT ACTIONS
-// ======================================================
-
-function EditActions({ editing, isPending, onEdit, onCancel, onSave }) {
   if (!editing) {
     return (
       <Button
@@ -927,10 +958,10 @@ function EditActions({ editing, isPending, onEdit, onCancel, onSave }) {
           fontWeight: 600,
           borderRadius: 1.5,
           px: 2,
-          width: {
-            xs: "100%",
-            sm: "auto",
-          },
+          width: { xs: "100%", sm: "auto" },
+          borderColor: PURPLE[200],
+          color: PURPLE[700],
+          "&:hover": { borderColor: PURPLE[700], backgroundColor: PURPLE[50] },
         }}
       >
         Edit
@@ -942,12 +973,7 @@ function EditActions({ editing, isPending, onEdit, onCancel, onSave }) {
     <Stack
       direction="row"
       spacing={1}
-      sx={{
-        width: {
-          xs: "100%",
-          sm: "auto",
-        },
-      }}
+      sx={{ width: { xs: "100%", sm: "auto" } }}
     >
       <Tooltip title="Cancel">
         <span>
@@ -955,10 +981,7 @@ function EditActions({ editing, isPending, onEdit, onCancel, onSave }) {
             size="small"
             onClick={onCancel}
             disabled={isPending}
-            sx={{
-              border: "1px solid #e5e7eb",
-              borderRadius: 1.5,
-            }}
+            sx={{ border: `1px solid ${PURPLE.border}`, borderRadius: 1.5 }}
           >
             <CloseIcon fontSize="small" />
           </IconButton>
@@ -983,10 +1006,9 @@ function EditActions({ editing, isPending, onEdit, onCancel, onSave }) {
           borderRadius: 1.5,
           boxShadow: "none",
           px: 2,
-          flex: {
-            xs: 1,
-            sm: "initial",
-          },
+          flex: { xs: 1, sm: "initial" },
+          backgroundColor: PURPLE[700],
+          "&:hover": { backgroundColor: PURPLE[800] },
         }}
       >
         {isPending ? "Saving..." : "Save Changes"}
@@ -996,181 +1018,347 @@ function EditActions({ editing, isPending, onEdit, onCancel, onSave }) {
 }
 
 // ======================================================
-// DOCUMENT CARD
+// DOCUMENT PREVIEW CARD
+//
+// Shows an actual image thumbnail when the file is a photo
+// (Aadhar front/back almost always are), so you can tell
+// what's uploaded without opening it. Falls back to a file
+// icon for PDFs. "View" opens the file as-is; "Save" forces
+// an actual download via the downloadFile() utility instead
+// of relying on the browser's default link behavior, which
+// varies by file type and browser.
 // ======================================================
 
-function DocumentCard({ url, title }) {
+function DocumentPreviewCard({ url, title, downloadName }) {
+  const [downloading, setDownloading] = useState(false);
+
   if (!url) return null;
+
+  const isImage = isImageUrl(url);
+
+  const handleDownload = async () => {
+    try {
+      setDownloading(true);
+      await downloadFile(url, downloadName || title);
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   return (
     <Box
       sx={{
-        p: 1.5,
+        height: "100%",
         borderRadius: 2,
-        backgroundColor: "#f8fafc",
-        border: "1px solid #eef0f3",
+        border: `1px solid ${PURPLE.border}`,
+        overflow: "hidden",
+        bgcolor: "#fff",
+        transition: "all .2s ease",
+        "&:hover": {
+          borderColor: PURPLE[200],
+          boxShadow: "0 6px 18px rgba(31,21,48,.08)",
+        },
       }}
     >
-      <Stack
-        direction={{
-          xs: "column",
-          sm: "row",
+      <Box
+        onClick={() => window.open(url, "_blank", "noopener,noreferrer")}
+        sx={{
+          height: 110,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          cursor: "pointer",
+          bgcolor: PURPLE[50],
+          backgroundImage: isImage ? `url(${url})` : "none",
+          backgroundSize: "cover",
+          backgroundPosition: "center",
         }}
-        spacing={1.5}
-        alignItems={{
-          xs: "flex-start",
-          sm: "center",
-        }}
-        justifyContent="space-between"
       >
-        <Stack direction="row" spacing={1} alignItems="center">
+        {!isImage && (
           <Box
             sx={{
-              width: 38,
-              height: 38,
-              borderRadius: 1.5,
-              backgroundColor: "#eef2ff",
-              color: "#3150fd",
+              width: 46,
+              height: 46,
+              borderRadius: 2,
+              bgcolor: PURPLE[100],
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
             }}
           >
-            <DescriptionOutlinedIcon fontSize="small" />
+            <DescriptionOutlinedIcon
+              sx={{ fontSize: 24, color: PURPLE[700] }}
+            />
           </Box>
+        )}
+      </Box>
 
-          <Box>
-            <Typography
-              sx={{
-                fontSize: 12,
-                fontWeight: 700,
-                color: "#1f2937",
-              }}
-            >
-              {title}
-            </Typography>
-
-            <Typography
-              sx={{
-                fontSize: 11.5,
-                color: "#64748b",
-                mt: 0.25,
-              }}
-            >
-              Official document
-            </Typography>
-          </Box>
-        </Stack>
-
-        <Button
-          size="small"
-          variant="outlined"
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-          startIcon={<DownloadOutlinedIcon fontSize="small" />}
-          sx={{
-            textTransform: "none",
-            fontWeight: 600,
-            borderRadius: 1.5,
-            width: {
-              xs: "100%",
-              sm: "auto",
-            },
-          }}
+      <Box sx={{ p: 1.1 }}>
+        <Typography
+          noWrap
+          sx={{ fontSize: 12, fontWeight: 700, color: "#1f2937", mb: 1 }}
         >
-          View / Download
-        </Button>
-      </Stack>
+          {title}
+        </Typography>
+
+        <Stack direction="row" spacing={0.75}>
+          <Button
+            size="small"
+            fullWidth
+            variant="outlined"
+            onClick={() => window.open(url, "_blank", "noopener,noreferrer")}
+            sx={{
+              textTransform: "none",
+              fontSize: 11,
+              borderRadius: 1.5,
+              borderColor: PURPLE[200],
+              color: PURPLE[700],
+              "&:hover": {
+                borderColor: PURPLE[700],
+                backgroundColor: PURPLE[50],
+              },
+            }}
+          >
+            View
+          </Button>
+
+          <Button
+            size="small"
+            fullWidth
+            variant="contained"
+            onClick={handleDownload}
+            disabled={downloading}
+            startIcon={
+              downloading ? (
+                <CircularProgress size={11} color="inherit" />
+              ) : (
+                <DownloadOutlinedIcon sx={{ fontSize: 13 }} />
+              )
+            }
+            sx={{
+              textTransform: "none",
+              fontSize: 11,
+              borderRadius: 1.5,
+              backgroundColor: PURPLE[700],
+              "&:hover": { backgroundColor: PURPLE[800] },
+            }}
+          >
+            {downloading ? "..." : "Save"}
+          </Button>
+        </Stack>
+      </Box>
+    </Box>
+  );
+}
+
+// Same footprint as DocumentPreviewCard, shown in the Aadhar
+// front/back slot when that side hasn't been uploaded yet —
+// keeps the two cards aligned in the grid instead of the row
+// collapsing to one card when only one side exists.
+function MissingDocPlaceholder({ label }) {
+  return (
+    <Box
+      sx={{
+        height: "100%",
+        minHeight: 168,
+        borderRadius: 2,
+        border: `1.5px dashed ${PURPLE[200]}`,
+        bgcolor: PURPLE[50],
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 0.5,
+        p: 1.5,
+        textAlign: "center",
+      }}
+    >
+      <DescriptionOutlinedIcon sx={{ fontSize: 22, color: PURPLE[300] }} />
+      <Typography sx={{ fontSize: 11.5, fontWeight: 700, color: PURPLE.muted }}>
+        {label}
+      </Typography>
+      <Typography sx={{ fontSize: 10.5, color: "#9ca3af" }}>
+        Not uploaded yet
+      </Typography>
     </Box>
   );
 }
 
 // ======================================================
-// STUDENT FORM
+// STUDENT — form fields now match StudentProfile's
+// SELF_EDITABLE_FIELDS exactly:
+//   dateOfBirth, phone, address, bloodGroup, profilePhoto,
+//   bio, emergencyContact, previousSchool, transportMode,
+//   busRoute, medicalConditions, aadharNumber, fatherName,
+//   motherName, guardianOccupation, category, religion,
+//   nationality
+// Only truly admin-only fields (admissionNumber,
+// admissionDate, house, parent, class, rollNumber, status)
+// stay in the read-only "Official Details" card below.
 // ======================================================
 
-const STUDENT_EMPTY_FORM = {
-  bloodGroup: "",
-  bio: "",
+const createStudentForm = (profile) => ({
+  phone: profile?.phone || "",
+  dateOfBirth: toDateInput(profile?.dateOfBirth),
+  bloodGroup: profile?.bloodGroup || "",
+  bio: profile?.bio || "",
+  previousSchool: profile?.previousSchool || "",
+  transportMode: profile?.transportMode || "",
+  busRoute: profile?.busRoute || "",
+  medicalConditions: profile?.medicalConditions || "",
+  aadharNumber: profile?.aadharNumber || "",
+  fatherName: profile?.fatherName || "",
+  motherName: profile?.motherName || "",
+  guardianOccupation: profile?.guardianOccupation || "",
+  category: profile?.category || "",
+  religion: profile?.religion || "",
+  nationality: profile?.nationality || "",
+
+  address: {
+    street: profile?.address?.street || "",
+    city: profile?.address?.city || "",
+    state: profile?.address?.state || "",
+    pincode: profile?.address?.pincode || "",
+  },
+
+  emergencyContact: {
+    name: profile?.emergencyContact?.name || "",
+    phone: profile?.emergencyContact?.phone || "",
+    relation: profile?.emergencyContact?.relation || "",
+  },
+});
+
+const validateStudentForm = (form) => {
+  const errors = {};
+
+  const phone = form.phone.trim();
+  const emergencyPhone = form.emergencyContact.phone.trim();
+  const pincode = form.address.pincode.trim();
+  const bio = form.bio.trim();
+  const aadhar = form.aadharNumber.trim();
+
+  if (phone && !PHONE_REGEX.test(phone)) {
+    errors.phone = "Enter a valid 10-digit mobile number.";
+  }
+
+  if (bio.length > 300) {
+    errors.bio = "Bio cannot be more than 300 characters.";
+  }
+
+  if (aadhar && !AADHAR_REGEX.test(aadhar)) {
+    errors.aadharNumber = "Aadhar must be exactly 12 digits.";
+  }
+
+  if (emergencyPhone && !PHONE_REGEX.test(emergencyPhone)) {
+    errors.emergencyPhone = "Enter a valid 10-digit emergency phone number.";
+  }
+
+  if (pincode && !PINCODE_REGEX.test(pincode)) {
+    errors.pincode = "Enter a valid 6-digit pincode.";
+  }
+
+  if (form.dateOfBirth) {
+    const dob = new Date(form.dateOfBirth);
+    if (dob > new Date()) {
+      errors.dateOfBirth = "Date of birth cannot be in the future.";
+    }
+  }
+
+  return errors;
 };
 
 function StudentProfileView() {
   const { data: profile, isLoading, isError } = useMyStudentProfile();
-
   const { mutate: updateProfile, isPending } = useUpdateMyStudentProfile();
-
   const { mutate: uploadPhoto, isPending: isUploadingPhoto } =
     useUploadMyStudentProfilePhoto();
-
+  const { mutate: uploadAadhar, isPending: isUploadingAadhar } =
+    useUploadMyStudentAadhar();
   const { mutate: downloadProfile, isPending: isDownloading } =
     useDownloadMyStudentProfile();
-
-  // FIX: was calling useUploadTeacherDocument() here — a STUDENT self
-  // profile page was uploading documents through the teacher-only,
-  // admin-gated /teachers/:teacherId/documents endpoint. It also passed
-  // a raw FormData where that hook expects { teacherId, formData },
-  // so even ignoring the wrong endpoint the call was shaped incorrectly.
-  // useUploadMyStudentDocument takes the FormData directly and posts to
-  // /students/my-profile/documents, which is what a student can actually
-  // call.
-  const {
-    mutate: uploadDocument,
-    isPending: isUploadingDocument,
-  } = useUploadMyStudentDocument();
+  const { mutate: uploadDocument, isPending: isUploadingDocument } =
+    useUploadMyStudentDocument();
 
   const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState(() => createStudentForm(null));
+  const [formErrors, setFormErrors] = useState({});
 
-  const [form, setForm] = useState(STUDENT_EMPTY_FORM);
-
-  const [formError, setFormError] = useState("");
+  const [aadharFront, setAadharFront] = useState(null);
+  const [aadharBack, setAadharBack] = useState(null);
+  const [aadharError, setAadharError] = useState("");
 
   useEffect(() => {
     if (!profile || editing) return;
-
-    setForm({
-      bloodGroup: profile.bloodGroup || "",
-      bio: profile.bio || "",
-    });
+    setForm(createStudentForm(profile));
   }, [profile, editing]);
 
   const handleChange = (event) => {
     const { name, value } = event.target;
+    setFormErrors((prev) => ({ ...prev, [name]: "" }));
+    setForm((prev) => ({ ...prev, [name]: value }));
+  };
 
-    setFormError("");
+  const handleNestedChange = (section, field, value) => {
+    setFormErrors((prev) => ({
+      ...prev,
+      ...(section === "emergencyContact" && field === "phone"
+        ? { emergencyPhone: "" }
+        : {}),
+      ...(section === "address" && field === "pincode" ? { pincode: "" } : {}),
+    }));
 
-    setForm((previous) => ({
-      ...previous,
-      [name]: value,
+    setForm((prev) => ({
+      ...prev,
+      [section]: { ...prev[section], [field]: value },
     }));
   };
 
   const handleEdit = () => {
-    setForm({
-      bloodGroup: profile?.bloodGroup || "",
-      bio: profile?.bio || "",
-    });
-
-    setFormError("");
+    if (!profile) return;
+    setForm(createStudentForm(profile));
+    setFormErrors({});
     setEditing(true);
   };
 
   const handleCancel = () => {
-    setForm({
-      bloodGroup: profile?.bloodGroup || "",
-      bio: profile?.bio || "",
-    });
-
-    setFormError("");
+    setForm(createStudentForm(profile));
+    setFormErrors({});
     setEditing(false);
   };
 
   const handlePhotoUpload = (file) => {
     const formData = new FormData();
-
     formData.append("file", file);
-
     uploadPhoto(formData);
+  };
+
+  const handleAadharFileSelect = (side, file) => {
+    if (!file) return;
+
+    const validationError = validateDocumentFile(file);
+    if (validationError) {
+      setAadharError(validationError);
+      return;
+    }
+
+    setAadharError("");
+    if (side === "front") setAadharFront(file);
+    if (side === "back") setAadharBack(file);
+  };
+
+  const handleAadharUpload = () => {
+    if (!aadharFront && !aadharBack) return;
+
+    const formData = new FormData();
+    if (aadharFront) formData.append("aadharFront", aadharFront);
+    if (aadharBack) formData.append("aadharBack", aadharBack);
+
+    uploadAadhar(formData, {
+      onSuccess: () => {
+        setAadharFront(null);
+        setAadharBack(null);
+      },
+    });
   };
 
   const handleDocumentUpload = (formData) => {
@@ -1180,39 +1368,74 @@ function StudentProfileView() {
   const handleSave = () => {
     if (isPending) return;
 
-    const bio = form.bio.trim();
+    const errors = validateStudentForm(form);
+    setFormErrors(errors);
+    if (Object.keys(errors).length > 0) return;
 
-    if (bio.length > 300) {
-      setFormError("Bio cannot be more than 300 characters.");
-      return;
-    }
+    const payload = {
+      phone: form.phone.trim(),
+      dateOfBirth: form.dateOfBirth || undefined,
+      bloodGroup: form.bloodGroup.trim(),
+      bio: form.bio.trim(),
+      previousSchool: form.previousSchool.trim(),
+      transportMode: form.transportMode,
+      busRoute: form.transportMode === "SCHOOL_BUS" ? form.busRoute.trim() : "",
+      medicalConditions: form.medicalConditions.trim(),
+      aadharNumber: form.aadharNumber.trim(),
+      fatherName: form.fatherName.trim(),
+      motherName: form.motherName.trim(),
+      guardianOccupation: form.guardianOccupation.trim(),
+      category: form.category,
+      religion: form.religion.trim(),
+      nationality: form.nationality.trim(),
 
-    setFormError("");
-
-    updateProfile(
-      {
-        bloodGroup: form.bloodGroup.trim(),
-        bio,
+      address: {
+        street: form.address.street.trim(),
+        city: form.address.city.trim(),
+        state: form.address.state.trim(),
+        pincode: form.address.pincode.trim(),
       },
-      {
-        onSuccess: () => {
-          setEditing(false);
-        },
+
+      emergencyContact: {
+        name: form.emergencyContact.name.trim(),
+        phone: form.emergencyContact.phone.trim(),
+        relation: form.emergencyContact.relation.trim(),
       },
-    );
+    };
+
+    updateProfile(payload, {
+      onSuccess: () => {
+        setEditing(false);
+        setFormErrors({});
+      },
+    });
   };
 
-  if (isLoading) {
-    return <ProfileLoading />;
-  }
+  if (isLoading) return <ProfileLoading />;
+  if (isError || !profile) return <ProfileError />;
 
-  if (isError || !profile) {
-    return <ProfileError />;
-  }
+  const isLocked = profile.profileStatus === "VERIFIED";
 
   return (
     <Box>
       <ProfileHeader profile={profile} type="student" />
+
+      {isLocked && (
+        <Alert
+          severity="success"
+          icon={<VerifiedOutlinedIcon fontSize="small" />}
+          sx={{
+            mb: 2,
+            borderRadius: 2,
+            bgcolor: SEMANTIC.successBg,
+            color: SEMANTIC.success,
+            "& .MuiAlert-icon": { color: SEMANTIC.success },
+          }}
+        >
+          Your profile is verified. To change any detail below, ask the school
+          office to unverify it first.
+        </Alert>
+      )}
 
       <SectionCard
         icon={<EditOutlinedIcon fontSize="small" />}
@@ -1222,21 +1445,16 @@ function StudentProfileView() {
           <EditActions
             editing={editing}
             isPending={isPending}
+            isLocked={isLocked}
             onEdit={handleEdit}
             onCancel={handleCancel}
             onSave={handleSave}
           />
         }
       >
-        {formError && (
-          <Alert
-            severity="error"
-            sx={{
-              mb: 2,
-              borderRadius: 2,
-            }}
-          >
-            {formError}
+        {Object.values(formErrors).some(Boolean) && (
+          <Alert severity="error" sx={{ mb: 2, borderRadius: 2 }}>
+            Please fix the highlighted fields.
           </Alert>
         )}
 
@@ -1249,73 +1467,461 @@ function StudentProfileView() {
 
         <Box sx={{ mt: 2.5 }}>
           {editing ? (
-            <Grid container spacing={2}>
-              <Grid
-                size={{
-                  xs: 12,
-                  sm: 6,
-                }}
-              >
-                <TextField
-                  fullWidth
-                  size="small"
-                  select
-                  SelectProps={{
-                    native: true,
-                  }}
-                  label="Blood Group"
-                  name="bloodGroup"
-                  value={form.bloodGroup}
-                  onChange={handleChange}
-                >
-                  <option value="">Select Blood Group</option>
+            <Stack spacing={2.5}>
+              {/* PERSONAL */}
+              <Box>
+                <SubHeading>Personal</SubHeading>
+                <Grid container spacing={2}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="Phone"
+                      name="phone"
+                      value={form.phone}
+                      onChange={handleChange}
+                      error={Boolean(formErrors.phone)}
+                      helperText={formErrors.phone || "10-digit mobile number"}
+                      inputProps={{ maxLength: 10, inputMode: "numeric" }}
+                    />
+                  </Grid>
 
-                  {["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map(
-                    (group) => (
-                      <option key={group} value={group}>
-                        {group}
-                      </option>
-                    ),
+                  <Grid size={{ xs: 12, sm: 6 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      type="date"
+                      label="Date of Birth"
+                      name="dateOfBirth"
+                      InputLabelProps={{ shrink: true }}
+                      value={form.dateOfBirth}
+                      onChange={handleChange}
+                      error={Boolean(formErrors.dateOfBirth)}
+                      helperText={formErrors.dateOfBirth}
+                    />
+                  </Grid>
+
+                  <Grid size={{ xs: 12, sm: 6 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      select
+                      SelectProps={{ native: true }}
+                      label="Blood Group"
+                      name="bloodGroup"
+                      value={form.bloodGroup}
+                      onChange={handleChange}
+                    >
+                      <option value="">Select Blood Group</option>
+                      {["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map(
+                        (group) => (
+                          <option key={group} value={group}>
+                            {group}
+                          </option>
+                        ),
+                      )}
+                    </TextField>
+                  </Grid>
+
+                  <Grid size={{ xs: 12, sm: 6 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="Nationality"
+                      name="nationality"
+                      value={form.nationality}
+                      onChange={handleChange}
+                    />
+                  </Grid>
+
+                  <Grid size={{ xs: 12 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="Bio"
+                      name="bio"
+                      value={form.bio}
+                      onChange={handleChange}
+                      error={Boolean(formErrors.bio)}
+                      multiline
+                      minRows={3}
+                      inputProps={{ maxLength: 300 }}
+                      helperText={formErrors.bio || `${form.bio.length}/300`}
+                    />
+                  </Grid>
+                </Grid>
+              </Box>
+
+              {/* FAMILY & IDENTITY */}
+              <Box>
+                <SubHeading>Family & Identity</SubHeading>
+                <Grid container spacing={2}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="Father's Name"
+                      name="fatherName"
+                      value={form.fatherName}
+                      onChange={handleChange}
+                    />
+                  </Grid>
+
+                  <Grid size={{ xs: 12, sm: 6 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="Mother's Name"
+                      name="motherName"
+                      value={form.motherName}
+                      onChange={handleChange}
+                    />
+                  </Grid>
+
+                  <Grid size={{ xs: 12, sm: 6 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="Guardian Occupation"
+                      name="guardianOccupation"
+                      value={form.guardianOccupation}
+                      onChange={handleChange}
+                    />
+                  </Grid>
+
+                  <Grid size={{ xs: 12, sm: 6 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="Aadhar Number"
+                      name="aadharNumber"
+                      value={form.aadharNumber}
+                      onChange={(e) => {
+                        const value = e.target.value
+                          .replace(/\D/g, "")
+                          .slice(0, 12);
+                        setFormErrors((prev) => ({
+                          ...prev,
+                          aadharNumber: "",
+                        }));
+                        setForm((prev) => ({ ...prev, aadharNumber: value }));
+                      }}
+                      inputProps={{ inputMode: "numeric", maxLength: 12 }}
+                      error={Boolean(formErrors.aadharNumber)}
+                      helperText={
+                        formErrors.aadharNumber ||
+                        `${form.aadharNumber.length}/12 digits`
+                      }
+                    />
+                  </Grid>
+
+                  <Grid size={{ xs: 12, sm: 4 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      select
+                      SelectProps={{ native: true }}
+                      label="Category"
+                      name="category"
+                      value={form.category}
+                      onChange={handleChange}
+                    >
+                      <option value="">—</option>
+                      {["GENERAL", "OBC", "SC", "ST", "EWS"].map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </TextField>
+                  </Grid>
+
+                  <Grid size={{ xs: 12, sm: 4 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="Religion"
+                      name="religion"
+                      value={form.religion}
+                      onChange={handleChange}
+                    />
+                  </Grid>
+
+                  <Grid size={{ xs: 12, sm: 4 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="Previous School"
+                      name="previousSchool"
+                      value={form.previousSchool}
+                      onChange={handleChange}
+                    />
+                  </Grid>
+                </Grid>
+              </Box>
+
+              {/* ADDRESS */}
+              <Box>
+                <SubHeading>Address</SubHeading>
+                <Grid container spacing={2}>
+                  <Grid size={{ xs: 12 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="Street"
+                      value={form.address.street}
+                      onChange={(e) =>
+                        handleNestedChange("address", "street", e.target.value)
+                      }
+                    />
+                  </Grid>
+
+                  <Grid size={{ xs: 12, sm: 4 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="City"
+                      value={form.address.city}
+                      onChange={(e) =>
+                        handleNestedChange("address", "city", e.target.value)
+                      }
+                    />
+                  </Grid>
+
+                  <Grid size={{ xs: 12, sm: 4 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="State"
+                      value={form.address.state}
+                      onChange={(e) =>
+                        handleNestedChange("address", "state", e.target.value)
+                      }
+                    />
+                  </Grid>
+
+                  <Grid size={{ xs: 12, sm: 4 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="Pincode"
+                      value={form.address.pincode}
+                      onChange={(e) =>
+                        handleNestedChange("address", "pincode", e.target.value)
+                      }
+                      error={Boolean(formErrors.pincode)}
+                      helperText={formErrors.pincode}
+                      inputProps={{ maxLength: 6, inputMode: "numeric" }}
+                    />
+                  </Grid>
+                </Grid>
+              </Box>
+
+              {/* EMERGENCY & TRANSPORT */}
+              <Box>
+                <SubHeading>Emergency & Transport</SubHeading>
+                <Grid container spacing={2}>
+                  <Grid size={{ xs: 12, sm: 4 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="Emergency Contact Name"
+                      value={form.emergencyContact.name}
+                      onChange={(e) =>
+                        handleNestedChange(
+                          "emergencyContact",
+                          "name",
+                          e.target.value,
+                        )
+                      }
+                    />
+                  </Grid>
+
+                  <Grid size={{ xs: 12, sm: 4 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="Emergency Phone"
+                      value={form.emergencyContact.phone}
+                      onChange={(e) =>
+                        handleNestedChange(
+                          "emergencyContact",
+                          "phone",
+                          e.target.value,
+                        )
+                      }
+                      error={Boolean(formErrors.emergencyPhone)}
+                      helperText={formErrors.emergencyPhone}
+                      inputProps={{ maxLength: 10, inputMode: "numeric" }}
+                    />
+                  </Grid>
+
+                  <Grid size={{ xs: 12, sm: 4 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="Relation"
+                      value={form.emergencyContact.relation}
+                      onChange={(e) =>
+                        handleNestedChange(
+                          "emergencyContact",
+                          "relation",
+                          e.target.value,
+                        )
+                      }
+                    />
+                  </Grid>
+
+                  <Grid size={{ xs: 12, sm: 6 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      select
+                      SelectProps={{ native: true }}
+                      label="Transport Mode"
+                      name="transportMode"
+                      value={form.transportMode}
+                      onChange={handleChange}
+                    >
+                      <option value="">—</option>
+                      <option value="SCHOOL_BUS">School Bus</option>
+                      <option value="SELF">Self</option>
+                      <option value="WALKING">Walking</option>
+                    </TextField>
+                  </Grid>
+
+                  {form.transportMode === "SCHOOL_BUS" && (
+                    <Grid size={{ xs: 12, sm: 6 }}>
+                      <TextField
+                        fullWidth
+                        size="small"
+                        label="Bus Route"
+                        name="busRoute"
+                        value={form.busRoute}
+                        onChange={handleChange}
+                      />
+                    </Grid>
                   )}
-                </TextField>
-              </Grid>
 
-              <Grid size={{ xs: 12 }}>
-                <TextField
-                  fullWidth
-                  size="small"
-                  label="Bio"
-                  name="bio"
-                  value={form.bio}
-                  onChange={handleChange}
-                  multiline
-                  minRows={3}
-                  inputProps={{
-                    maxLength: 300,
-                  }}
-                  helperText={`${form.bio.length}/300`}
-                />
-              </Grid>
-            </Grid>
+                  <Grid size={{ xs: 12 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="Medical Conditions / Notes"
+                      name="medicalConditions"
+                      value={form.medicalConditions}
+                      onChange={handleChange}
+                      multiline
+                      minRows={2}
+                      inputProps={{ maxLength: 500 }}
+                      helperText={`${form.medicalConditions.length}/500`}
+                    />
+                  </Grid>
+                </Grid>
+              </Box>
+            </Stack>
           ) : (
             <Grid container spacing={2}>
-              <Grid
-                size={{
-                  xs: 12,
-                  sm: 6,
-                }}
-              >
+              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+                <ReadField
+                  label="Phone"
+                  value={profile.phone}
+                  icon={<PhoneOutlinedIcon sx={{ fontSize: 15 }} />}
+                />
+              </Grid>
+
+              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+                <ReadField
+                  label="Date of Birth"
+                  value={formatDate(profile.dateOfBirth)}
+                  icon={<CalendarMonthOutlinedIcon sx={{ fontSize: 15 }} />}
+                />
+              </Grid>
+
+              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
                 <ReadField label="Blood Group" value={profile.bloodGroup} />
               </Grid>
 
-              <Grid
-                size={{
-                  xs: 12,
-                  sm: 6,
-                }}
-              >
-                <ReadField label="Profile Status" value={profile.status} />
+              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+                <ReadField label="Nationality" value={profile.nationality} />
               </Grid>
+
+              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+                <ReadField label="Category" value={profile.category} />
+              </Grid>
+
+              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+                <ReadField label="Religion" value={profile.religion} />
+              </Grid>
+
+              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+                <ReadField label="Father's Name" value={profile.fatherName} />
+              </Grid>
+
+              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+                <ReadField label="Mother's Name" value={profile.motherName} />
+              </Grid>
+
+              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+                <ReadField
+                  label="Guardian Occupation"
+                  value={profile.guardianOccupation}
+                />
+              </Grid>
+
+              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+                <ReadField label="Aadhar Number" value={profile.aadharNumber} />
+              </Grid>
+
+              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+                <ReadField
+                  label="Previous School"
+                  value={profile.previousSchool}
+                />
+              </Grid>
+
+              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+                <ReadField
+                  label="Transport Mode"
+                  value={profile.transportMode}
+                />
+              </Grid>
+
+              {profile.transportMode === "SCHOOL_BUS" && (
+                <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+                  <ReadField label="Bus Route" value={profile.busRoute} />
+                </Grid>
+              )}
+
+              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+                <ReadField
+                  label="City"
+                  value={profile.address?.city}
+                  icon={<LocationOnOutlinedIcon sx={{ fontSize: 15 }} />}
+                />
+              </Grid>
+
+              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+                <ReadField
+                  label="Emergency Contact"
+                  value={profile.emergencyContact?.name}
+                />
+              </Grid>
+
+              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+                <ReadField
+                  label="Emergency Phone"
+                  value={profile.emergencyContact?.phone}
+                />
+              </Grid>
+
+              {profile.medicalConditions && (
+                <Grid size={{ xs: 12 }}>
+                  <ReadField
+                    label="Medical Conditions"
+                    value={profile.medicalConditions}
+                  />
+                </Grid>
+              )}
 
               <Grid size={{ xs: 12 }}>
                 <ReadField label="Bio" value={profile.bio} />
@@ -1325,10 +1931,12 @@ function StudentProfileView() {
         </Box>
       </SectionCard>
 
+      {/* Genuinely admin-only fields — not in SELF_EDITABLE_FIELDS,
+          so there's no edit control for these anywhere in this view. */}
       <SectionCard
         icon={<LockOutlinedIcon fontSize="small" />}
         title="Official Details"
-        subtitle="These details are managed by the school admin"
+        subtitle="Set by the school admin during admission — contact the office to change these"
         action={
           <Button
             size="small"
@@ -1346,6 +1954,12 @@ function StudentProfileView() {
               textTransform: "none",
               fontWeight: 600,
               borderRadius: 1.5,
+              borderColor: PURPLE[200],
+              color: PURPLE[700],
+              "&:hover": {
+                borderColor: PURPLE[700],
+                backgroundColor: PURPLE[50],
+              },
             }}
           >
             {isDownloading ? "Preparing..." : "Download PDF"}
@@ -1353,41 +1967,7 @@ function StudentProfileView() {
         }
       >
         <Grid container spacing={1.5}>
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
-            <ReadField
-              label="Phone"
-              value={profile.phone}
-              icon={<PhoneOutlinedIcon sx={{ fontSize: 15 }} />}
-            />
-          </Grid>
-
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
-            <ReadField
-              label="City"
-              value={profile.address?.city}
-              icon={<LocationOnOutlinedIcon sx={{ fontSize: 15 }} />}
-            />
-          </Grid>
-
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <ReadField
               label="Admission Number"
               value={profile.admissionNumber}
@@ -1395,13 +1975,7 @@ function StudentProfileView() {
             />
           </Grid>
 
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <ReadField
               label="Admission Date"
               value={formatDate(profile.admissionDate)}
@@ -1409,218 +1983,218 @@ function StudentProfileView() {
             />
           </Grid>
 
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
-            <ReadField
-              label="Date of Birth"
-              value={formatDate(profile.dateOfBirth)}
-              icon={<CalendarMonthOutlinedIcon sx={{ fontSize: 15 }} />}
-            />
-          </Grid>
-
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <ReadField label="House" value={profile.house} />
           </Grid>
 
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
-            <ReadField label="Previous School" value={profile.previousSchool} />
-          </Grid>
-
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
-            <ReadField label="Transport Mode" value={profile.transportMode} />
-          </Grid>
-
-          {profile.transportMode === "SCHOOL_BUS" && (
-            <Grid
-              size={{
-                xs: 12,
-                sm: 6,
-                md: 4,
-              }}
-            >
-              <ReadField label="Bus Route" value={profile.busRoute} />
-            </Grid>
-          )}
-
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <ReadField label="Parent / Guardian" value={profile.parent?.name} />
           </Grid>
 
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
-            <ReadField label="Father's Name" value={profile.fatherName} />
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+            <ReadField label="Enrollment Status" value={profile.status} />
           </Grid>
 
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
-            <ReadField label="Mother's Name" value={profile.motherName} />
-          </Grid>
-
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <ReadField
-              label="Emergency Contact"
-              value={profile.emergencyContact?.name}
+              label="Verification Status"
+              value={
+                PROFILE_STATUS_STYLE[profile.profileStatus]?.label ||
+                profile.profileStatus
+              }
             />
           </Grid>
-
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
-            <ReadField
-              label="Emergency Phone"
-              value={profile.emergencyContact?.phone}
-            />
-          </Grid>
-
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
-            <ReadField label="Category" value={profile.category} />
-          </Grid>
-
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
-            <ReadField label="Religion" value={profile.religion} />
-          </Grid>
-
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
-            <ReadField label="Aadhar Number" value={profile.aadharNumber} />
-          </Grid>
-
-          {profile.medicalConditions && (
-            <Grid size={{ xs: 12 }}>
-              <ReadField
-                label="Medical Conditions"
-                value={profile.medicalConditions}
-              />
-            </Grid>
-          )}
         </Grid>
       </SectionCard>
 
       <SectionCard
         icon={<DescriptionOutlinedIcon fontSize="small" />}
         title="Documents"
-        subtitle="View or upload your documents"
+        subtitle="View or upload your documents — always available, even when your profile is locked"
       >
+        {/* Aadhar gets its own row with real thumbnails, since these
+            are photos of an ID card, not generic files — a name and
+            a download icon alone don't tell you which side is which
+            or whether it's even the right document. */}
+        <Box sx={{ mb: 2.5 }}>
+          <SubHeading>Aadhar Card</SubHeading>
+
+          <Grid container spacing={1.5}>
+            <Grid size={{ xs: 6, sm: 4, md: 3 }}>
+              {profile.aadharFrontUrl ? (
+                <DocumentPreviewCard
+                  url={profile.aadharFrontUrl}
+                  title="Front"
+                  downloadName={safeFileName(
+                    profile.user?.name,
+                    "aadhar_front",
+                  )}
+                />
+              ) : (
+                <MissingDocPlaceholder label="Front" />
+              )}
+            </Grid>
+
+            <Grid size={{ xs: 6, sm: 4, md: 3 }}>
+              {profile.aadharBackUrl ? (
+                <DocumentPreviewCard
+                  url={profile.aadharBackUrl}
+                  title="Back"
+                  downloadName={safeFileName(profile.user?.name, "aadhar_back")}
+                />
+              ) : (
+                <MissingDocPlaceholder label="Back" />
+              )}
+            </Grid>
+          </Grid>
+
+          <Typography sx={{ fontSize: 11, color: PURPLE.muted, mt: 1 }}>
+            {isLocked
+              ? "Your profile is verified — ask the school office to unverify it before replacing these."
+              : "JPG, PNG or PDF, up to 5MB each. Uploading a new file replaces the old one."}
+          </Typography>
+
+          {!isLocked && (
+            <Box sx={{ mt: 1.25 }}>
+              {aadharError && (
+                <Typography
+                  sx={{ fontSize: 11, color: SEMANTIC.danger, mb: 0.75 }}
+                >
+                  {aadharError}
+                </Typography>
+              )}
+
+              <Grid container spacing={1}>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <Button
+                    component="label"
+                    fullWidth
+                    size="small"
+                    variant="outlined"
+                    startIcon={<CloudUploadOutlinedIcon fontSize="small" />}
+                    sx={{
+                      textTransform: "none",
+                      fontWeight: 600,
+                      borderRadius: 1.5,
+                      overflow: "hidden",
+                      whiteSpace: "nowrap",
+                      textOverflow: "ellipsis",
+                      borderColor: PURPLE[200],
+                      color: PURPLE[700],
+                      "&:hover": {
+                        borderColor: PURPLE[700],
+                        backgroundColor: PURPLE[50],
+                      },
+                    }}
+                  >
+                    {aadharFront ? aadharFront.name : "Choose Front"}
+                    <input
+                      type="file"
+                      hidden
+                      accept=".jpg,.jpeg,.png,.pdf"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        handleAadharFileSelect("front", file);
+                      }}
+                    />
+                  </Button>
+                </Grid>
+
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <Button
+                    component="label"
+                    fullWidth
+                    size="small"
+                    variant="outlined"
+                    startIcon={<CloudUploadOutlinedIcon fontSize="small" />}
+                    sx={{
+                      textTransform: "none",
+                      fontWeight: 600,
+                      borderRadius: 1.5,
+                      overflow: "hidden",
+                      whiteSpace: "nowrap",
+                      textOverflow: "ellipsis",
+                      borderColor: PURPLE[200],
+                      color: PURPLE[700],
+                      "&:hover": {
+                        borderColor: PURPLE[700],
+                        backgroundColor: PURPLE[50],
+                      },
+                    }}
+                  >
+                    {aadharBack ? aadharBack.name : "Choose Back"}
+                    <input
+                      type="file"
+                      hidden
+                      accept=".jpg,.jpeg,.png,.pdf"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        handleAadharFileSelect("back", file);
+                      }}
+                    />
+                  </Button>
+                </Grid>
+
+                {(aadharFront || aadharBack) && (
+                  <Grid size={{ xs: 12 }}>
+                    <Button
+                      fullWidth
+                      size="small"
+                      variant="contained"
+                      onClick={handleAadharUpload}
+                      disabled={isUploadingAadhar}
+                      startIcon={
+                        isUploadingAadhar ? (
+                          <CircularProgress size={13} color="inherit" />
+                        ) : (
+                          <CloudUploadOutlinedIcon sx={{ fontSize: 15 }} />
+                        )
+                      }
+                      sx={{
+                        textTransform: "none",
+                        fontWeight: 700,
+                        borderRadius: 1.5,
+                        boxShadow: "none",
+                        backgroundColor: PURPLE[700],
+                        "&:hover": { backgroundColor: PURPLE[800] },
+                      }}
+                    >
+                      {isUploadingAadhar ? "Uploading..." : "Upload Aadhar"}
+                    </Button>
+                  </Grid>
+                )}
+              </Grid>
+            </Box>
+          )}
+        </Box>
+
+        <Divider sx={{ mb: 2.5, borderColor: PURPLE.border }} />
+
+        <SubHeading>Other Documents</SubHeading>
+
         <Grid container spacing={1.5}>
-          {profile.aadharFrontUrl && (
-            <Grid
-              size={{
-                xs: 12,
-                sm: 6,
-              }}
-            >
-              <DocumentCard
-                url={profile.aadharFrontUrl}
-                title="Aadhar Card — Front"
-              />
-            </Grid>
-          )}
-
-          {profile.aadharBackUrl && (
-            <Grid
-              size={{
-                xs: 12,
-                sm: 6,
-              }}
-            >
-              <DocumentCard
-                url={profile.aadharBackUrl}
-                title="Aadhar Card — Back"
-              />
-            </Grid>
-          )}
-
           {profile.documents?.map((doc) => (
-            <Grid
-              size={{
-                xs: 12,
-                sm: 6,
-              }}
-              key={doc._id}
-            >
-              <DocumentCard
+            <Grid size={{ xs: 6, sm: 4, md: 3 }} key={doc._id}>
+              <DocumentPreviewCard
                 url={doc.url}
                 title={
                   doc.type === "OTHER"
                     ? doc.label || "Other Document"
                     : doc.type.replace(/_/g, " ")
                 }
+                downloadName={safeFileName(
+                  profile.user?.name,
+                  doc.type === "OTHER"
+                    ? doc.label || "document"
+                    : doc.type.toLowerCase(),
+                )}
               />
             </Grid>
           ))}
 
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-            }}
-          >
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <DocumentUploader
               title="Upload Document"
               description="PDF, JPG or PNG up to 5MB"
@@ -1635,35 +2209,32 @@ function StudentProfileView() {
 }
 
 // ======================================================
-// TEACHER FORM
+// TEACHER
+//
+// Left the field split as-is (I don't have TeacherProfile's
+// SELF_EDITABLE_FIELDS/ADMIN_ONLY_FIELDS lists the way I have
+// the student ones, so I'm not guessing at moving fields
+// around here). Only the theme and the verified-lock guard
+// are new — the lock check is defensive: if this profile
+// shape doesn't have profileStatus, isLocked just stays
+// false and nothing changes.
 // ======================================================
 
 const TEACHER_EMPTY_FORM = {
   bio: "",
   phone: "",
-  emergencyContact: {
-    name: "",
-    phone: "",
-    relation: "",
-  },
-  address: {
-    street: "",
-    city: "",
-    state: "",
-    pincode: "",
-  },
+  emergencyContact: { name: "", phone: "", relation: "" },
+  address: { street: "", city: "", state: "", pincode: "" },
 };
 
 const createTeacherForm = (profile) => ({
   bio: profile?.bio || "",
   phone: profile?.phone || "",
-
   emergencyContact: {
     name: profile?.emergencyContact?.name || "",
     phone: profile?.emergencyContact?.phone || "",
     relation: profile?.emergencyContact?.relation || "",
   },
-
   address: {
     street: profile?.address?.street || "",
     city: profile?.address?.city || "",
@@ -1676,14 +2247,11 @@ const validateTeacherForm = (form) => {
   const errors = {};
 
   const phone = form.phone.trim();
-
   const emergencyPhone = form.emergencyContact.phone.trim();
-
   const pincode = form.address.pincode.trim();
-
   const bio = form.bio.trim();
 
-  if (phone && !/^[6-9]\d{9}$/.test(phone)) {
+  if (phone && !PHONE_REGEX.test(phone)) {
     errors.phone = "Enter a valid 10-digit mobile number.";
   }
 
@@ -1691,63 +2259,38 @@ const validateTeacherForm = (form) => {
     errors.bio = "Bio cannot be more than 300 characters.";
   }
 
-  if (emergencyPhone && !/^[6-9]\d{9}$/.test(emergencyPhone)) {
+  if (emergencyPhone && !PHONE_REGEX.test(emergencyPhone)) {
     errors.emergencyPhone = "Enter a valid 10-digit emergency phone number.";
   }
 
-  // FIX: was /^\d{6}$/, allowing a pincode starting with 0 — aligned with
-  // the same rule used everywhere else (backend included).
-  if (pincode && !/^[1-9]\d{5}$/.test(pincode)) {
+  if (pincode && !PINCODE_REGEX.test(pincode)) {
     errors.pincode = "Enter a valid 6-digit pincode.";
   }
 
   return errors;
 };
 
-// ======================================================
-// TEACHER
-// ======================================================
-
 function TeacherProfileView() {
   const { data: profile, isLoading, isError } = useMyTeacherProfile();
-
   const { mutate: updateProfile, isPending } = useUpdateMyTeacherProfile();
-
   const { mutate: uploadPhoto, isPending: isUploadingPhoto } =
     useUploadMyTeacherProfilePhoto();
-
-  // FIX: was useUploadTeacherDocument() (the admin-only hook, which
-  // requires { teacherId, formData } and hits a route a TEACHER-role
-  // user is blocked from). Swapped to the new self-service hook, which
-  // takes the FormData directly and posts to
-  // /teachers/my-profile/documents.
   const { mutate: uploadDocument, isPending: isUploadingDocument } =
     useUploadMyTeacherDocument();
 
   const [editing, setEditing] = useState(false);
-
   const [form, setForm] = useState(TEACHER_EMPTY_FORM);
-
   const [formErrors, setFormErrors] = useState({});
 
   useEffect(() => {
     if (!profile || editing) return;
-
     setForm(createTeacherForm(profile));
   }, [profile, editing]);
 
   const handleChange = (event) => {
     const { name, value } = event.target;
-
-    setFormErrors((previous) => ({
-      ...previous,
-      [name]: "",
-    }));
-
-    setForm((previous) => ({
-      ...previous,
-      [name]: value,
-    }));
+    setFormErrors((previous) => ({ ...previous, [name]: "" }));
+    setForm((previous) => ({ ...previous, [name]: value }));
   };
 
   const handleNestedChange = (section, field, value) => {
@@ -1756,48 +2299,33 @@ function TeacherProfileView() {
       [field]: "",
       [`${section}.${field}`]: "",
       ...(section === "emergencyContact" && field === "phone"
-        ? {
-            emergencyPhone: "",
-          }
+        ? { emergencyPhone: "" }
         : {}),
-      ...(section === "address" && field === "pincode"
-        ? {
-            pincode: "",
-          }
-        : {}),
+      ...(section === "address" && field === "pincode" ? { pincode: "" } : {}),
     }));
 
     setForm((previous) => ({
       ...previous,
-
-      [section]: {
-        ...previous[section],
-        [field]: value,
-      },
+      [section]: { ...previous[section], [field]: value },
     }));
   };
 
   const handleEdit = () => {
     if (!profile) return;
-
     setForm(createTeacherForm(profile));
-
     setFormErrors({});
     setEditing(true);
   };
 
   const handleCancel = () => {
     setForm(createTeacherForm(profile));
-
     setFormErrors({});
     setEditing(false);
   };
 
   const handlePhotoUpload = (file) => {
     const formData = new FormData();
-
     formData.append("file", file);
-
     uploadPhoto(formData);
   };
 
@@ -1809,24 +2337,17 @@ function TeacherProfileView() {
     if (isPending) return;
 
     const errors = validateTeacherForm(form);
-
     setFormErrors(errors);
-
-    if (Object.keys(errors).length > 0) {
-      return;
-    }
+    if (Object.keys(errors).length > 0) return;
 
     const payload = {
       phone: form.phone.trim(),
-
       bio: form.bio.trim(),
-
       emergencyContact: {
         name: form.emergencyContact.name.trim(),
         phone: form.emergencyContact.phone.trim(),
         relation: form.emergencyContact.relation.trim(),
       },
-
       address: {
         street: form.address.street.trim(),
         city: form.address.city.trim(),
@@ -1843,23 +2364,32 @@ function TeacherProfileView() {
     });
   };
 
-  if (isLoading) {
-    return <ProfileLoading />;
-  }
+  if (isLoading) return <ProfileLoading />;
+  if (isError || !profile) return <ProfileError />;
 
-  if (isError || !profile) {
-    return <ProfileError />;
-  }
-
+  const isLocked = profile.profileStatus === "VERIFIED";
   const teacherDocuments = flattenTeacherDocuments(profile.documents);
 
   return (
     <Box>
       <ProfileHeader profile={profile} type="teacher" />
 
-      {/* ==================================================
-          YOUR DETAILS
-      ================================================== */}
+      {isLocked && (
+        <Alert
+          severity="success"
+          icon={<VerifiedOutlinedIcon fontSize="small" />}
+          sx={{
+            mb: 2,
+            borderRadius: 2,
+            bgcolor: SEMANTIC.successBg,
+            color: SEMANTIC.success,
+            "& .MuiAlert-icon": { color: SEMANTIC.success },
+          }}
+        >
+          Your profile is verified. To change any detail below, ask the school
+          office to unverify it first.
+        </Alert>
+      )}
 
       <SectionCard
         icon={<EditOutlinedIcon fontSize="small" />}
@@ -1869,20 +2399,15 @@ function TeacherProfileView() {
           <EditActions
             editing={editing}
             isPending={isPending}
+            isLocked={isLocked}
             onEdit={handleEdit}
             onCancel={handleCancel}
             onSave={handleSave}
           />
         }
       >
-        {Object.keys(formErrors).length > 0 && (
-          <Alert
-            severity="error"
-            sx={{
-              mb: 2,
-              borderRadius: 2,
-            }}
-          >
+        {Object.values(formErrors).some(Boolean) && (
+          <Alert severity="error" sx={{ mb: 2, borderRadius: 2 }}>
             Please fix the highlighted fields.
           </Alert>
         )}
@@ -1897,14 +2422,7 @@ function TeacherProfileView() {
         <Box sx={{ mt: 2.5 }}>
           {editing ? (
             <Grid container spacing={2}>
-              {/* PHONE */}
-
-              <Grid
-                size={{
-                  xs: 12,
-                  sm: 6,
-                }}
-              >
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <TextField
                   fullWidth
                   size="small"
@@ -1914,14 +2432,9 @@ function TeacherProfileView() {
                   onChange={handleChange}
                   error={Boolean(formErrors.phone)}
                   helperText={formErrors.phone || "10-digit mobile number"}
-                  inputProps={{
-                    maxLength: 10,
-                    inputMode: "numeric",
-                  }}
+                  inputProps={{ maxLength: 10, inputMode: "numeric" }}
                 />
               </Grid>
-
-              {/* BIO */}
 
               <Grid size={{ xs: 12 }}>
                 <TextField
@@ -1935,35 +2448,15 @@ function TeacherProfileView() {
                   helperText={formErrors.bio || `${form.bio.length}/300`}
                   multiline
                   minRows={3}
-                  inputProps={{
-                    maxLength: 300,
-                  }}
+                  inputProps={{ maxLength: 300 }}
                 />
               </Grid>
 
-              {/* EMERGENCY TITLE */}
-
               <Grid size={{ xs: 12 }}>
-                <Typography
-                  sx={{
-                    fontSize: 14,
-                    fontWeight: 700,
-                    color: "#374151",
-                    mb: 1,
-                  }}
-                >
-                  Emergency Contact
-                </Typography>
+                <SubHeading>Emergency Contact</SubHeading>
               </Grid>
 
-              {/* EMERGENCY NAME */}
-
-              <Grid
-                size={{
-                  xs: 12,
-                  sm: 4,
-                }}
-              >
+              <Grid size={{ xs: 12, sm: 4 }}>
                 <TextField
                   fullWidth
                   size="small"
@@ -1979,14 +2472,7 @@ function TeacherProfileView() {
                 />
               </Grid>
 
-              {/* EMERGENCY PHONE */}
-
-              <Grid
-                size={{
-                  xs: 12,
-                  sm: 4,
-                }}
-              >
+              <Grid size={{ xs: 12, sm: 4 }}>
                 <TextField
                   fullWidth
                   size="small"
@@ -2001,21 +2487,11 @@ function TeacherProfileView() {
                   }
                   error={Boolean(formErrors.emergencyPhone)}
                   helperText={formErrors.emergencyPhone}
-                  inputProps={{
-                    maxLength: 10,
-                    inputMode: "numeric",
-                  }}
+                  inputProps={{ maxLength: 10, inputMode: "numeric" }}
                 />
               </Grid>
 
-              {/* RELATION */}
-
-              <Grid
-                size={{
-                  xs: 12,
-                  sm: 4,
-                }}
-              >
+              <Grid size={{ xs: 12, sm: 4 }}>
                 <TextField
                   fullWidth
                   size="small"
@@ -2031,22 +2507,9 @@ function TeacherProfileView() {
                 />
               </Grid>
 
-              {/* ADDRESS TITLE */}
-
               <Grid size={{ xs: 12 }}>
-                <Typography
-                  sx={{
-                    fontSize: 14,
-                    fontWeight: 700,
-                    color: "#374151",
-                    mb: 1,
-                  }}
-                >
-                  Address
-                </Typography>
+                <SubHeading>Address</SubHeading>
               </Grid>
-
-              {/* STREET */}
 
               <Grid size={{ xs: 12 }}>
                 <TextField
@@ -2060,14 +2523,7 @@ function TeacherProfileView() {
                 />
               </Grid>
 
-              {/* CITY */}
-
-              <Grid
-                size={{
-                  xs: 12,
-                  sm: 4,
-                }}
-              >
+              <Grid size={{ xs: 12, sm: 4 }}>
                 <TextField
                   fullWidth
                   size="small"
@@ -2079,14 +2535,7 @@ function TeacherProfileView() {
                 />
               </Grid>
 
-              {/* STATE */}
-
-              <Grid
-                size={{
-                  xs: 12,
-                  sm: 4,
-                }}
-              >
+              <Grid size={{ xs: 12, sm: 4 }}>
                 <TextField
                   fullWidth
                   size="small"
@@ -2098,14 +2547,7 @@ function TeacherProfileView() {
                 />
               </Grid>
 
-              {/* PINCODE */}
-
-              <Grid
-                size={{
-                  xs: 12,
-                  sm: 4,
-                }}
-              >
+              <Grid size={{ xs: 12, sm: 4 }}>
                 <TextField
                   fullWidth
                   size="small"
@@ -2116,22 +2558,13 @@ function TeacherProfileView() {
                   }
                   error={Boolean(formErrors.pincode)}
                   helperText={formErrors.pincode}
-                  inputProps={{
-                    maxLength: 6,
-                    inputMode: "numeric",
-                  }}
+                  inputProps={{ maxLength: 6, inputMode: "numeric" }}
                 />
               </Grid>
             </Grid>
           ) : (
             <Grid container spacing={2}>
-              <Grid
-                size={{
-                  xs: 12,
-                  sm: 6,
-                  md: 4,
-                }}
-              >
+              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
                 <ReadField
                   label="Phone"
                   value={profile.phone}
@@ -2139,13 +2572,7 @@ function TeacherProfileView() {
                 />
               </Grid>
 
-              <Grid
-                size={{
-                  xs: 12,
-                  sm: 6,
-                  md: 4,
-                }}
-              >
+              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
                 <ReadField
                   label="City"
                   value={profile.address?.city}
@@ -2157,24 +2584,14 @@ function TeacherProfileView() {
                 <ReadField label="Bio" value={profile.bio} />
               </Grid>
 
-              <Grid
-                size={{
-                  xs: 12,
-                  sm: 6,
-                }}
-              >
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <ReadField
                   label="Emergency Contact"
                   value={profile.emergencyContact?.name}
                 />
               </Grid>
 
-              <Grid
-                size={{
-                  xs: 12,
-                  sm: 6,
-                }}
-              >
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <ReadField
                   label="Emergency Phone"
                   value={profile.emergencyContact?.phone}
@@ -2199,23 +2616,13 @@ function TeacherProfileView() {
         </Box>
       </SectionCard>
 
-      {/* ==================================================
-          OFFICIAL DETAILS
-      ================================================== */}
-
       <SectionCard
         icon={<LockOutlinedIcon fontSize="small" />}
         title="Official Details"
         subtitle="These details are managed by the school admin"
       >
         <Grid container spacing={1.5}>
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <ReadField
               label="Employee ID"
               value={profile.employeeId}
@@ -2223,13 +2630,7 @@ function TeacherProfileView() {
             />
           </Grid>
 
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <ReadField
               label="Joining Date"
               value={formatDate(profile.joiningDate)}
@@ -2237,13 +2638,7 @@ function TeacherProfileView() {
             />
           </Grid>
 
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <ReadField
               label="Experience"
               value={
@@ -2252,43 +2647,19 @@ function TeacherProfileView() {
             />
           </Grid>
 
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <ReadField label="Qualification" value={profile.qualification} />
           </Grid>
 
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <ReadField label="Specialization" value={profile.specialization} />
           </Grid>
 
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <ReadField label="Employment Type" value={profile.employmentType} />
           </Grid>
 
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <ReadField
               label="Subjects"
               value={
@@ -2297,94 +2668,54 @@ function TeacherProfileView() {
             />
           </Grid>
 
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <ReadField label="Category" value={profile.category} />
           </Grid>
 
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <ReadField label="Religion" value={profile.religion} />
           </Grid>
 
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <ReadField label="Aadhar Number" value={profile.aadharNumber} />
           </Grid>
 
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <ReadField label="PAN Number" value={profile.panNumber} />
           </Grid>
 
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <ReadField
               label="Date of Birth"
               value={formatDate(profile.dateOfBirth)}
             />
           </Grid>
 
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <ReadField label="Gender" value={profile.gender} />
           </Grid>
 
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <ReadField label="Blood Group" value={profile.bloodGroup} />
           </Grid>
 
-          <Grid
-            size={{
-              xs: 12,
-              sm: 6,
-              md: 4,
-            }}
-          >
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <ReadField label="Marital Status" value={profile.maritalStatus} />
           </Grid>
+
+          {profile.profileStatus && (
+            <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+              <ReadField
+                label="Verification Status"
+                value={
+                  PROFILE_STATUS_STYLE[profile.profileStatus]?.label ||
+                  profile.profileStatus
+                }
+              />
+            </Grid>
+          )}
         </Grid>
       </SectionCard>
-
-      {/* ==================================================
-          TEACHER DOCUMENTS
-      ================================================== */}
 
       <SectionCard
         icon={<DescriptionOutlinedIcon fontSize="small" />}
@@ -2392,23 +2723,17 @@ function TeacherProfileView() {
         subtitle="View existing documents or upload a new document"
       >
         <Grid container spacing={1.5}>
-          {/* FIX: was reading `profile.aadharCardUrl` (doesn't exist on
-              the schema) and `Array.isArray(profile.documents)` (always
-              false — documents is an object, not an array), so nothing
-              ever rendered here. Now uses the flattened list built from
-              the real documents object above. */}
           {teacherDocuments.map((doc) => (
-            <Grid size={{ xs: 12, sm: 6 }} key={doc.id}>
-              <DocumentCard url={doc.url} title={doc.title} />
+            <Grid size={{ xs: 6, sm: 4, md: 3 }} key={doc.id}>
+              <DocumentPreviewCard
+                url={doc.url}
+                title={doc.title}
+                downloadName={safeFileName(profile.user?.name, doc.title)}
+              />
             </Grid>
           ))}
 
-          <Grid
-            size={{
-              xs: 12,
-              md: 6,
-            }}
-          >
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <DocumentUploader
               title="Upload Document"
               description="PDF, JPG or PNG up to 5MB"
@@ -2422,10 +2747,6 @@ function TeacherProfileView() {
   );
 }
 
-// ======================================================
-// LOADING
-// ======================================================
-
 function ProfileLoading() {
   return (
     <Box
@@ -2438,40 +2759,21 @@ function ProfileLoading() {
         gap: 1.5,
       }}
     >
-      <CircularProgress size={32} />
-
-      <Typography
-        sx={{
-          fontSize: 13,
-          color: "#6b7280",
-        }}
-      >
+      <CircularProgress size={32} sx={{ color: PURPLE[700] }} />
+      <Typography sx={{ fontSize: 13, color: PURPLE.muted }}>
         Loading profile...
       </Typography>
     </Box>
   );
 }
 
-// ======================================================
-// ERROR
-// ======================================================
-
 function ProfileError() {
   return (
-    <Alert
-      severity="error"
-      sx={{
-        borderRadius: 2.5,
-      }}
-    >
+    <Alert severity="error" sx={{ borderRadius: 2.5 }}>
       Unable to load your profile. Please try again later.
     </Alert>
   );
 }
-
-// ======================================================
-// PAGE
-// ======================================================
 
 export default function ProfilePage() {
   const { user, isLoading: authLoading } = useAuth();
@@ -2481,13 +2783,13 @@ export default function ProfilePage() {
       <Box
         sx={{
           minHeight: "100vh",
-          backgroundColor: "#f8fafc",
+          backgroundColor: PURPLE.bg,
           display: "flex",
           justifyContent: "center",
           alignItems: "center",
         }}
       >
-        <CircularProgress />
+        <CircularProgress sx={{ color: PURPLE[700] }} />
       </Box>
     );
   }
@@ -2498,28 +2800,13 @@ export default function ProfilePage() {
     <Box
       sx={{
         minHeight: "100vh",
-        backgroundColor: "#f8fafc",
-        p: {
-          xs: 1.25,
-          sm: 2.5,
-          md: 3,
-          lg: 4,
-        },
+        backgroundColor: PURPLE.bg,
+        p: { xs: 1.25, sm: 2.5, md: 3, lg: 4 },
         overflowX: "hidden",
       }}
     >
-      {/* PAGE HEADER */}
-
       <Box
-        sx={{
-          width: "100%",
-          maxWidth: 1100,
-          mx: "auto",
-          mb: {
-            xs: 2,
-            md: 3,
-          },
-        }}
+        sx={{ width: "100%", maxWidth: 1100, mx: "auto", mb: { xs: 2, md: 3 } }}
       >
         <Stack direction="row" spacing={1.25} alignItems="center">
           <Box
@@ -2530,8 +2817,8 @@ export default function ProfilePage() {
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              backgroundColor: "#eef2ff",
-              color: "#3150fd",
+              backgroundColor: PURPLE[100],
+              color: PURPLE[700],
               flexShrink: 0,
             }}
           >
@@ -2541,27 +2828,19 @@ export default function ProfilePage() {
           <Box sx={{ minWidth: 0 }}>
             <Typography
               sx={{
-                fontSize: {
-                  xs: 22,
-                  sm: 25,
-                  md: 28,
-                },
+                fontSize: { xs: 22, sm: 25, md: 28 },
                 fontWeight: 750,
-                color: "#111827",
+                color: PURPLE.ink,
                 lineHeight: 1.2,
               }}
             >
               My Profile
             </Typography>
-
             <Typography
               sx={{
                 mt: 0.5,
-                fontSize: {
-                  xs: 12.5,
-                  sm: 14,
-                },
-                color: "#6b7280",
+                fontSize: { xs: 12.5, sm: 14 },
+                color: PURPLE.muted,
               }}
             >
               View and update your profile details.
@@ -2570,54 +2849,30 @@ export default function ProfilePage() {
         </Stack>
       </Box>
 
-      {/* CONTENT */}
-
-      <Box
-        sx={{
-          width: "100%",
-          maxWidth: 1100,
-          mx: "auto",
-        }}
-      >
+      <Box sx={{ width: "100%", maxWidth: 1100, mx: "auto" }}>
         {role === "STUDENT" && <StudentProfileView />}
-
         {role === "TEACHER" && <TeacherProfileView />}
 
         {!["STUDENT", "TEACHER"].includes(role) && (
           <Paper
             elevation={0}
             sx={{
-              p: {
-                xs: 2,
-                sm: 3,
-              },
+              p: { xs: 2, sm: 3 },
               borderRadius: 3,
-              border: "1px solid #e5e7eb",
+              border: `1px solid ${PURPLE.border}`,
               backgroundColor: "#fff",
             }}
           >
             <Stack
-              direction={{
-                xs: "column",
-                sm: "row",
-              }}
+              direction={{ xs: "column", sm: "row" }}
               spacing={2}
-              alignItems={{
-                xs: "flex-start",
-                sm: "center",
-              }}
+              alignItems={{ xs: "flex-start", sm: "center" }}
             >
               <Avatar
                 sx={{
-                  bgcolor: "#3150fd",
-                  width: {
-                    xs: 60,
-                    sm: 68,
-                  },
-                  height: {
-                    xs: 60,
-                    sm: 68,
-                  },
+                  bgcolor: PURPLE[700],
+                  width: { xs: 60, sm: 68 },
+                  height: { xs: 60, sm: 68 },
                   fontWeight: 700,
                 }}
               >
@@ -2634,27 +2889,21 @@ export default function ProfilePage() {
                 >
                   {user?.name || "User"}
                 </Typography>
-
                 <Typography
                   sx={{
                     fontSize: 13,
-                    color: "#6b7280",
+                    color: PURPLE.muted,
                     mt: 0.25,
                     wordBreak: "break-word",
                   }}
                 >
                   {user?.email || "No email available"}
                 </Typography>
-
                 <Chip
                   icon={<SchoolOutlinedIcon fontSize="small" />}
                   size="small"
                   label={user?.role || "USER"}
-                  sx={{
-                    mt: 1,
-                    height: 28,
-                    fontWeight: 600,
-                  }}
+                  sx={{ mt: 1, height: 28, fontWeight: 600 }}
                 />
               </Box>
             </Stack>

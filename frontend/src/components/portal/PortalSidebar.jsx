@@ -68,13 +68,13 @@ const portalMenu = [
     roles: ["STUDENT"],
     visible: true,
   },
-  {
+/*   {
     title: "Final-result Download",
     path: "/portal/final-results/pdf",
     icon: <GradeIcon />,
     roles: ["STUDENT"],
     visible: true,
-  },
+  }, */
 
   {
     title: "My Timetable",

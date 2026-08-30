@@ -9,11 +9,13 @@ const allowRoles = require("../middlewares/roleMiddleware");
 
 const {
   createStudent,
+  updateStudentCredentials,
   getAllStudents,
   getMyProfile,
   updateMyProfile,
   updateStudentByAdmin,
   getStudentsByClass,
+  getStudentsByProgram,
   getStudentById,
   deleteStudent,
   uploadStudentAadhar,
@@ -28,6 +30,11 @@ const {
   markStudentLeft,
   reactivateStudent,
   getLeftStudents,
+  verifyStudentProfile,
+  unverifyStudentProfile,
+  getStudentStatistics,
+  getStudentsWithMissingDocument,
+  getStudentsWithMissingAadhar,  uploadMyAadhar
 } = require("../controllers/studentController");
 
 const {
@@ -90,6 +97,36 @@ router.get(
 );
 
 // =====================================================
+// STATISTICS
+// NOTE: literal routes MUST come before "/:studentId"
+// =====================================================
+
+router.get(
+  "/statistics",
+  authMiddleware,
+  allowRoles(...ADMIN_ROLES),
+  getStudentStatistics
+);
+
+// =====================================================
+// MISSING DOCUMENT / AADHAR REPORTS
+// =====================================================
+
+router.get(
+  "/missing-documents",
+  authMiddleware,
+  allowRoles(...ADMIN_ROLES),
+  getStudentsWithMissingDocument
+);
+
+router.get(
+  "/missing-aadhar",
+  authMiddleware,
+  allowRoles(...ADMIN_ROLES),
+  getStudentsWithMissingAadhar
+);
+
+// =====================================================
 // MY PROFILE
 // =====================================================
 
@@ -143,7 +180,16 @@ router.post(
   documentUpload.single("file"),
   uploadMyProfilePhoto
 );
-
+router.post(
+  "/my-profile/aadhar",
+  authMiddleware,
+  allowRoles("STUDENT"),
+  documentUpload.fields([
+    { name: "aadharFront", maxCount: 1 },
+    { name: "aadharBack", maxCount: 1 },
+  ]),
+  uploadMyAadhar
+);
 // =====================================================
 // CLASS STUDENTS
 // =====================================================
@@ -153,6 +199,17 @@ router.get(
   authMiddleware,
   allowRoles("TEACHER", ...ADMIN_ROLES),
   getStudentsByClass
+);
+
+// =====================================================
+// PROGRAM STUDENTS (COLLEGE)
+// =====================================================
+
+router.get(
+  "/program/:programId",
+  authMiddleware,
+  allowRoles("TEACHER", ...ADMIN_ROLES),
+  getStudentsByProgram
 );
 
 // =====================================================
@@ -204,14 +261,8 @@ router.post(
   authMiddleware,
   allowRoles(...ADMIN_ROLES),
   documentUpload.fields([
-    {
-      name: "aadharFront",
-      maxCount: 1,
-    },
-    {
-      name: "aadharBack",
-      maxCount: 1,
-    },
+    { name: "aadharFront", maxCount: 1 },
+    { name: "aadharBack", maxCount: 1 },
   ]),
   uploadStudentAadhar
 );
@@ -236,6 +287,35 @@ router.delete(
 );
 
 // =====================================================
+// CREDENTIALS
+// =====================================================
+
+router.patch(
+  "/:studentId/credentials",
+  authMiddleware,
+  allowRoles(...ADMIN_ROLES),
+  updateStudentCredentials
+);
+
+// =====================================================
+// VERIFY / UNVERIFY STUDENT PROFILE
+// =====================================================
+
+router.patch(
+  "/:studentId/verify",
+  authMiddleware,
+  allowRoles(...ADMIN_ROLES),
+  verifyStudentProfile
+);
+
+router.patch(
+  "/:studentId/unverify",
+  authMiddleware,
+  allowRoles(...ADMIN_ROLES),
+  unverifyStudentProfile
+);
+
+// =====================================================
 // DELETE
 // =====================================================
 
@@ -248,6 +328,11 @@ router.delete(
 
 // =====================================================
 // GET SINGLE
+// NOTE: this generic "/:studentId" route MUST stay
+// at the very bottom of the file (after all literal
+// routes like /statistics, /export, /missing-documents,
+// /missing-aadhar, /program/:programId, /left, etc.)
+// otherwise those literal paths get swallowed here.
 // =====================================================
 
 router.get(

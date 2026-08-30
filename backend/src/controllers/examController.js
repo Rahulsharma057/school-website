@@ -22,12 +22,14 @@ const EXAM_STATUSES = ["DRAFT", "OPEN", "PUBLISHED", "LOCKED"];
 
 // FIX: PUBLISHED exam mein sirf ye fields change karne ki ijazat hai.
 // Baaki sab (subjects, weightage, calculationMethod, isFinal, etc.)
-// published hone ke baad structurally frozen rehne chahiye, warna
+// published hone ke baad structurally frozen rehte hain, warna
 // pehle se generated result/marksheets data se mismatch ho jayega.
-/* const EDITABLE_FIELDS_WHEN_PUBLISHED = new Set([
+// (Ab isko actually enforce bhi kiya ja raha hai updateExam mein —
+// pehle ye block commented tha isliye locking sirf naam ki thi.)
+const EDITABLE_FIELDS_WHEN_PUBLISHED = new Set([
   "status", "startDate", "endDate", "examName", "examCode",
   "periodName", "syllabusDescription",
-]); */
+]);
 
 // =====================================================
 // HELPERS
@@ -55,12 +57,25 @@ const normalizeComponent = (component = {}) => ({
   weightage: toNumber(component.weightage, 0),
 });
 
+// FIX: subject ab do modes support karta hai —
+//  1) component-based (jaise Science: Theory + Practical)
+//  2) direct marks (jaise Maths: seedha 100 marks, koi component nahi)
+// Pehle components na hone par maxMarks hamesha 0 ban jaata tha
+// (reduce on empty array), isliye direct-marks subject create hi
+// nahi ho pata tha. Ab hasComponents check karke sahi source se
+// maxMarks liya jaata hai.
 const normalizeSubject = (subject = {}) => {
-  const components = Array.isArray(subject.components)
-    ? subject.components.map(normalizeComponent)
-    : [];
+  const hasComponents = Array.isArray(subject.components) && subject.components.length > 0;
 
-  const maxMarks = components.reduce((total, c) => total + Number(c.maxMarks || 0), 0);
+  const components = hasComponents ? subject.components.map(normalizeComponent) : [];
+
+  let maxMarks;
+  if (hasComponents) {
+    maxMarks = components.reduce((total, c) => total + Number(c.maxMarks || 0), 0);
+  } else {
+    maxMarks = toNumber(subject.maxMarks, 0);
+    if (!Number.isFinite(maxMarks) || maxMarks < 0) maxMarks = 0;
+  }
 
   let passingMarks = toNumber(subject.passingMarks, 0);
   if (!Number.isFinite(passingMarks)) passingMarks = 0;
@@ -120,6 +135,41 @@ const validateComponents = (components, subjectName) => {
   return "";
 };
 
+// FIX: naya — agar components weightage use kar rahe hain (koi ek bhi
+// component ka weightage > 0 hai), to sabka total exactly 100 hona
+// chahiye. Pehle 80 + 40 = 120 jaisa combination bhi silently accept
+// ho jaata tha.
+const validateComponentWeightageSum = (components, subjectName) => {
+  const totalWeightage = components.reduce((total, c) => total + toNumber(c?.weightage, 0), 0);
+  const anyWeightageUsed = components.some((c) => toNumber(c?.weightage, 0) > 0);
+
+  if (anyWeightageUsed && Math.abs(totalWeightage - 100) > 0.01) {
+    return `Component weightage must total 100 for "${subjectName}" (currently ${totalWeightage})`;
+  }
+
+  return "";
+};
+
+// FIX: naya — direct-marks subject (koi component nahi) ke liye
+// validation, kyunki validateComponents sirf component-mode subjects
+// pe chalta hai.
+const validateDirectMarks = (subject, subjectName) => {
+  const maxMarks = toNumber(subject.maxMarks);
+  if (!Number.isFinite(maxMarks) || maxMarks <= 0) {
+    return `Invalid max marks for "${subjectName}"`;
+  }
+
+  const passingMarks = toNumber(subject.passingMarks, 0);
+  if (!Number.isFinite(passingMarks) || passingMarks < 0) {
+    return `Invalid passing marks for "${subjectName}"`;
+  }
+  if (passingMarks > maxMarks) {
+    return `Passing marks cannot exceed max marks for "${subjectName}"`;
+  }
+
+  return "";
+};
+
 const validateSubjects = (subjects) => {
   if (!Array.isArray(subjects) || subjects.length === 0) {
     return "At least one subject is required";
@@ -146,9 +196,6 @@ const validateSubjects = (subjects) => {
     subjectIds.add(subjectId);
     subjectNames.add(lowerName);
 
-    // FIX: subjectCode duplicate bhi ab check hota hai (pehle sirf
-    // subject ID / name pe hi duplicate check tha, alag ID + naam
-    // par same code slip ho sakta tha).
     const subjectCode = String(subject.subjectCode || "").trim().toUpperCase();
     if (subjectCode) {
       if (subjectCodes.has(subjectCode)) return `Duplicate subject code "${subjectCode}"`;
@@ -166,12 +213,28 @@ const validateSubjects = (subjects) => {
       }
     }
 
-    const componentError = validateComponents(subject.components, subjectName);
-    if (componentError) return componentError;
+    // FIX: component-mode vs direct-marks mode dono support karte hain ab.
+    const hasComponents = Array.isArray(subject.components) && subject.components.length > 0;
 
-    const totalMarks = subject.components.reduce(
-      (total, c) => total + toNumber(c?.maxMarks, 0), 0
-    );
+    let totalMarks;
+
+    if (hasComponents) {
+      const componentError = validateComponents(subject.components, subjectName);
+      if (componentError) return componentError;
+
+      const weightageError = validateComponentWeightageSum(subject.components, subjectName);
+      if (weightageError) return weightageError;
+
+      totalMarks = subject.components.reduce(
+        (total, c) => total + toNumber(c?.maxMarks, 0), 0
+      );
+    } else {
+      const directError = validateDirectMarks(subject, subjectName);
+      if (directError) return directError;
+
+      totalMarks = toNumber(subject.maxMarks, 0);
+    }
+
     if (totalMarks <= 0) return `Total marks must be greater than 0 for "${subjectName}"`;
 
     const passingMarks = toNumber(subject.passingMarks, 0);
@@ -210,13 +273,12 @@ const validateResultCombinationFields = ({ weightage, resultContribution, isFina
   return "";
 };
 
-// FIX: naya — same class/program + academicYear group ke andar
-// dusre exams ke against isFinal aur weightage sum check karta hai.
-// Pehle ye purely per-exam validate hota tha, isliye:
-//   - do exams isFinal:true ho sakte the same year mein,
-//   - resultContribution:true wale exams ka total weightage 100 se
-//     zyada ho sakta tha.
-// `excludeExamId` update ke waqt khud exam ko sibling list se hata deta hai.
+// FIX: same class/program + academicYear group ke andar dusre exams
+// ke against isFinal aur weightage sum check karta hai, aur ab
+// isFinal + resultContribution ke beech ka business rule bhi enforce
+// karta hai — pehle ye dono independent flags the aur ek exam
+// isFinal:true ho sakta tha jabki resultContribution:false ho, jo
+// contradiction hai (final exam jo result mein count hi nahi hota).
 const validateSiblingCombination = async ({
   institutionType, classId, programId, semester, academicYear,
   weightage, resultContribution, isFinal, excludeExamId,
@@ -224,6 +286,11 @@ const validateSiblingCombination = async ({
   const finalResultContribution = resultContribution !== undefined ? Boolean(resultContribution) : true;
   const finalWeightage = weightage !== undefined && weightage !== null ? Number(weightage) : 100;
   const finalIsFinal = Boolean(isFinal);
+
+  // FIX: final exam hamesha result mein contribute karna chahiye.
+  if (finalIsFinal && !finalResultContribution) {
+    return "A final exam (isFinal) must contribute to the result — resultContribution cannot be false";
+  }
 
   // agar ye exam khud result mein contribute hi nahi karta, to
   // sibling weightage/isFinal check ki zaroorat nahi.
@@ -257,6 +324,67 @@ const validateSiblingCombination = async ({
     if (combinedTotal > 100) {
       return `Combined weightage of exams contributing to the final result cannot exceed 100 (currently ${combinedTotal})`;
     }
+  }
+
+  return "";
+};
+
+// FIX: naya — examCode diya gaya ho to same class/program+semester+
+// academicYear scope ke andar unique hona chahiye. Pehle koi check
+// hi nahi tha, isliye same code do exams mein reuse ho sakta tha.
+const validateExamCodeUniqueness = async ({
+  examCode, institutionType, classId, programId, semester, academicYear, excludeExamId,
+}) => {
+  const trimmedCode = String(examCode || "").trim().toUpperCase();
+  if (!trimmedCode) return ""; // examCode optional hai
+
+  const query = { institutionType, academicYear, examCode: trimmedCode };
+  if (institutionType === "SCHOOL") {
+    query.class = classId;
+  } else {
+    query.program = programId;
+    query.semester = semester;
+  }
+  if (excludeExamId) query._id = { $ne: excludeExamId };
+
+  const existing = await Exam.findOne(query).select("examName");
+  if (existing) {
+    return `Exam code "${trimmedCode}" is already used by "${existing.examName}" for this class/year`;
+  }
+
+  return "";
+};
+
+// FIX: naya — same class/program+semester + academicYear + examCategory
+// ke against duplicate exam check. periodName ko bhi match mein liya
+// hai taaki "Unit Test 1" aur "Unit Test 2" jaise legitimate multiple
+// exams same category ke andar allowed rahein, lekin same category +
+// same (ya blank) period ka dobara exam create/duplicate na ho.
+const validateDuplicateCategory = async ({
+  institutionType, classId, programId, semester, academicYear,
+  examCategory, periodName, excludeExamId,
+}) => {
+  const normalizedPeriod = periodName ? String(periodName).trim().toLowerCase() : "";
+
+  const query = { institutionType, academicYear, examCategory: examCategory || "OTHER" };
+  if (institutionType === "SCHOOL") {
+    query.class = classId;
+  } else {
+    query.program = programId;
+    query.semester = semester;
+  }
+  if (excludeExamId) query._id = { $ne: excludeExamId };
+
+  const candidates = await Exam.find(query).select("examName periodName");
+
+  const duplicate = candidates.find((c) => {
+    const candidatePeriod = c.periodName ? String(c.periodName).trim().toLowerCase() : "";
+    return candidatePeriod === normalizedPeriod;
+  });
+
+  if (duplicate) {
+    const periodLabel = periodName ? ` with period "${periodName}"` : "";
+    return `An exam of category "${examCategory}"${periodLabel} already exists for this class/year ("${duplicate.examName}")`;
   }
 
   return "";
@@ -357,6 +485,7 @@ exports.createExam = asyncHandler(async (req, res) => {
   } = req.body;
 
   const resolvedAcademicYear = academicYear || getAcademicYear();
+  const resolvedExamCategory = examCategory || "OTHER";
 
   const examError = validateExam({
     examName,
@@ -370,17 +499,43 @@ exports.createExam = asyncHandler(async (req, res) => {
   const combinationError = validateResultCombinationFields({ weightage, resultContribution, isFinal });
   if (combinationError) return res.status(400).json(new ApiResponse(400, null, combinationError));
 
-  // FIX: sibling exams (same class/program+semester+academicYear) ke
+  const effectiveClassId = institutionType === "SCHOOL" ? classId : null;
+  const effectiveProgramId = institutionType === "COLLEGE" ? programId : null;
+  const effectiveSemester = institutionType === "COLLEGE" ? Number(semester) : null;
+
+  // sibling exams (same class/program+semester+academicYear) ke
   // against isFinal aur weightage-sum check.
   const siblingError = await validateSiblingCombination({
     institutionType,
-    classId: institutionType === "SCHOOL" ? classId : null,
-    programId: institutionType === "COLLEGE" ? programId : null,
-    semester: institutionType === "COLLEGE" ? Number(semester) : null,
+    classId: effectiveClassId,
+    programId: effectiveProgramId,
+    semester: effectiveSemester,
     academicYear: resolvedAcademicYear,
     weightage, resultContribution, isFinal,
   });
   if (siblingError) return res.status(400).json(new ApiResponse(400, null, siblingError));
+
+  // FIX: examCode uniqueness aur category+period duplicate check.
+  const examCodeError = await validateExamCodeUniqueness({
+    examCode,
+    institutionType,
+    classId: effectiveClassId,
+    programId: effectiveProgramId,
+    semester: effectiveSemester,
+    academicYear: resolvedAcademicYear,
+  });
+  if (examCodeError) return res.status(400).json(new ApiResponse(400, null, examCodeError));
+
+  const duplicateCategoryError = await validateDuplicateCategory({
+    institutionType,
+    classId: effectiveClassId,
+    programId: effectiveProgramId,
+    semester: effectiveSemester,
+    academicYear: resolvedAcademicYear,
+    examCategory: resolvedExamCategory,
+    periodName,
+  });
+  if (duplicateCategoryError) return res.status(400).json(new ApiResponse(400, null, duplicateCategoryError));
 
   const subjectError = validateSubjects(subjects);
   if (subjectError) return res.status(400).json(new ApiResponse(400, null, subjectError));
@@ -392,11 +547,11 @@ exports.createExam = asyncHandler(async (req, res) => {
     examCode: examCode ? String(examCode).trim().toUpperCase() : "",
     academicYear: String(resolvedAcademicYear).trim(),
     institutionType,
-    class: institutionType === "SCHOOL" ? classId : null,
-    program: institutionType === "COLLEGE" ? programId : null,
-    semester: institutionType === "COLLEGE" ? Number(semester) : null,
+    class: effectiveClassId,
+    program: effectiveProgramId,
+    semester: effectiveSemester,
     totalSemesters: institutionType === "COLLEGE" ? Number(totalSemesters) : null,
-    examCategory: examCategory || "OTHER",
+    examCategory: resolvedExamCategory,
     periodName: periodName ? String(periodName).trim() : null,
     syllabusType: syllabusType || "FULL_SYLLABUS",
     syllabusDescription: syllabusDescription ? String(syllabusDescription).trim() : "",
@@ -478,9 +633,12 @@ exports.getSchoolExams = asyncHandler(async (req, res) => {
   if (typeof examCategory === "string") query.examCategory = examCategory;
   if (typeof status === "string") query.status = status;
 
+  // FIX: "sequence" field Exam schema mein exist hi nahi karta —
+  // sort no-op tha, exams random/insertion order mein aate the.
+  // "startDate" se replace kiya (schema mein actually exist karta hai).
   const exams = await Exam.find(query)
     .populate("class", "className section")
-    .sort({ sequence: 1, startDate: 1, createdAt: 1 });
+    .sort({ startDate: 1, createdAt: 1 });
 
   return res.json(new ApiResponse(200, exams, "School exams fetched successfully"));
 });
@@ -505,9 +663,10 @@ exports.getCollegeExams = asyncHandler(async (req, res) => {
   if (typeof examCategory === "string") query.examCategory = examCategory;
   if (typeof status === "string") query.status = status;
 
+  // FIX: same "sequence" bug as getSchoolExams — replaced with startDate.
   const exams = await Exam.find(query)
     .populate("program", "name code totalSemesters")
-    .sort({ sequence: 1, startDate: 1, createdAt: 1 });
+    .sort({ startDate: 1, createdAt: 1 });
 
   return res.json(new ApiResponse(200, exams, "College exams fetched successfully"));
 });
@@ -546,12 +705,14 @@ exports.updateExam = asyncHandler(async (req, res) => {
     return res.status(400).json(new ApiResponse(400, null, "Locked exam cannot be updated"));
   }
 
-  // FIX: PUBLISHED exam ke liye partial lock. Structural/marks-affecting
-  // fields (subjects, weightage, calculationMethod, passingType,
-  // passingPercentage, examCategory, syllabusType, institutionType,
-  // class/program/semester, isFinal, resultContribution) ab published
-  // hone ke baad edit nahi ho sakte — sirf status/dates/metadata allowed.
- /*  if (exam.status === "PUBLISHED") {
+  // FIX: PUBLISHED exam ke liye partial lock ab actually enforce hoti
+  // hai. Structural/marks-affecting fields (subjects, weightage,
+  // calculationMethod, passingType, passingPercentage, examCategory,
+  // syllabusType, institutionType, class/program/semester, isFinal,
+  // resultContribution) published hone ke baad edit nahi ho sakte —
+  // sirf status/dates/metadata allowed hain. Pehle ye block commented
+  // tha isliye "published" exam bhi fully editable tha.
+  if (exam.status === "PUBLISHED") {
     const attemptedFields = Object.keys(req.body);
     const blockedFields = attemptedFields.filter(
       (field) => !EDITABLE_FIELDS_WHEN_PUBLISHED.has(field)
@@ -562,7 +723,7 @@ exports.updateExam = asyncHandler(async (req, res) => {
         `Published exam cannot be modified: ${blockedFields.join(", ")}. Only status, dates and basic details can be changed.`
       ));
     }
-  } */
+  }
 
   const institutionType = req.body.institutionType ?? exam.institutionType;
   const classId = req.body.classId ?? (exam.class ? String(exam.class) : null);
@@ -572,6 +733,8 @@ exports.updateExam = asyncHandler(async (req, res) => {
   const examName = req.body.examName ?? exam.examName;
   const academicYear = req.body.academicYear ?? exam.academicYear;
   const examCategory = req.body.examCategory ?? exam.examCategory;
+  const examCode = req.body.examCode !== undefined ? req.body.examCode : exam.examCode;
+  const periodName = req.body.periodName !== undefined ? req.body.periodName : exam.periodName;
 
   const effectiveClassId = institutionType === "SCHOOL" ? classId : null;
   const effectiveProgramId = institutionType === "COLLEGE" ? programId : null;
@@ -611,7 +774,7 @@ exports.updateExam = asyncHandler(async (req, res) => {
   });
   if (combinationError) return res.status(400).json(new ApiResponse(400, null, combinationError));
 
-  // FIX: update path pe bhi sibling exams ke against isFinal/weightage
+  // update path pe bhi sibling exams ke against isFinal/weightage
   // check, khud exam ko excludeExamId se sibling list se hata ke.
   const siblingError = await validateSiblingCombination({
     institutionType,
@@ -625,6 +788,31 @@ exports.updateExam = asyncHandler(async (req, res) => {
     excludeExamId: exam._id,
   });
   if (siblingError) return res.status(400).json(new ApiResponse(400, null, siblingError));
+
+  // FIX: update path pe bhi examCode uniqueness aur category+period
+  // duplicate check, khud exam ko excludeExamId se hata ke.
+  const examCodeError = await validateExamCodeUniqueness({
+    examCode,
+    institutionType,
+    classId: effectiveClassId,
+    programId: effectiveProgramId,
+    semester: effectiveSemester,
+    academicYear,
+    excludeExamId: exam._id,
+  });
+  if (examCodeError) return res.status(400).json(new ApiResponse(400, null, examCodeError));
+
+  const duplicateCategoryError = await validateDuplicateCategory({
+    institutionType,
+    classId: effectiveClassId,
+    programId: effectiveProgramId,
+    semester: effectiveSemester,
+    academicYear,
+    examCategory,
+    periodName,
+    excludeExamId: exam._id,
+  });
+  if (duplicateCategoryError) return res.status(400).json(new ApiResponse(400, null, duplicateCategoryError));
 
   if (req.body.examName !== undefined) exam.examName = String(req.body.examName).trim();
   if (req.body.examCode !== undefined) exam.examCode = String(req.body.examCode || "").trim().toUpperCase();

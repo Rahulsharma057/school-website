@@ -105,6 +105,9 @@ const normalizeExamIds = (examIds) => {
 // =====================================================
 // VALIDATE SELECTED EXAMS
 // =====================================================
+// NOTE: ye function abhi kisi exported route se wired nahi hai
+// (generic multi-exam final-result path — future use ke liye rakha
+// hai). "sequence" bug fix isme bhi kiya taaki jab wire ho, sahi kaam kare.
 
 const validateFinalExams = async ({ classId, academicYear, examIds }) => {
   const normalized = normalizeExamIds(examIds);
@@ -120,7 +123,7 @@ const validateFinalExams = async ({ classId, academicYear, examIds }) => {
       $in: normalized.examIds,
     },
   }).sort({
-    sequence: 1,
+    startDate: 1,
     createdAt: 1,
   });
 
@@ -321,377 +324,6 @@ const attachSubjectDetails = async (results) => {
 };
 
 // =====================================================
-// GET HALF YEARLY + ANNUAL EXAMS
-// =====================================================
-
-const getClassFinalExams = async ({ classId, academicYear }) => {
-      console.log("========== FIND EXAMS ==========");
-  console.log("classId:", classId);
-  console.log("academicYear:", academicYear);
-  const exams = await Exam.find({
-    class: classId,
-    academicYear,
-    institutionType: "SCHOOL",
-    resultContribution: {
-      $ne: false,
-    },
-  })
-    .sort({
-      sequence: 1,
-      createdAt: 1,
-    })
-    .lean();
-
-  if (!exams.length) {
-    throw Object.assign(
-      new Error("No exams found for this class and academic year"),
-      {
-        statusCode: 404,
-      },
-    );
-  }
-
-  const halfYearly = exams.find((exam) =>
-    String(exam.examCategory).toUpperCase().includes("HALF"),
-  );
-
-  const annual = exams.find((exam) =>
-    String(exam.examCategory).toUpperCase().includes("ANNUAL"),
-  );
-
-  if (!halfYearly) {
-    throw Object.assign(new Error("Half Yearly exam not found"), {
-      statusCode: 404,
-    });
-  }
-
-  if (!annual) {
-    throw Object.assign(new Error("Annual exam not found"), {
-      statusCode: 404,
-    });
-  }
-
-  return {
-    halfYearly,
-    annual,
-  };
-};
-
-// =====================================================
-// AUTO GENERATE CLASS FINAL RESULT
-// HALF YEARLY + ANNUAL
-// =====================================================
-exports.getClassFinalResults = asyncHandler(async (req, res) => {
-  const { classId, academicYear } = req.query;
-
-  console.log("========== GET CLASS FINAL RESULTS ==========");
-  console.log("classId:", classId);
-  console.log("academicYear:", academicYear);
-
-  // =====================================================
-  // VALIDATION
-  // =====================================================
-
-  if (!classId || !isValidObjectId(classId)) {
-    return res
-      .status(400)
-      .json(new ApiResponse(400, null, "Valid classId is required"));
-  }
-
-  if (!academicYear || !String(academicYear).trim()) {
-    return res
-      .status(400)
-      .json(new ApiResponse(400, null, "academicYear is required"));
-  }
-
-  // =====================================================
-  // AUTHORIZATION
-  // =====================================================
-
-  const authorized = await authorizeClass(req, classId);
-
-  if (!authorized) {
-    return res
-      .status(403)
-      .json(new ApiResponse(403, null, "You are not assigned to this class"));
-  }
-
-  // =====================================================
-  // FINAL RESULTS
-  // =====================================================
-
-  let results = await FinalResult.find({
-    class: classId,
-    academicYear,
-  })
-    .populate("student", "name email rollNumber fatherName")
-    .populate("class", "className section")
-    .populate(
-      "sourceExams",
-      "examName examCategory weightage sequence"
-    )
-    .sort({
-      percentage: -1,
-      createdAt: 1,
-    })
-    .lean();
-
-  // =====================================================
-  // NO RESULTS
-  // =====================================================
-
-  if (!results.length) {
-    return res.json(
-      new ApiResponse(
-        200,
-        [],
-        "No final results found for this class and academic year"
-      )
-    );
-  }
-
-  // =====================================================
-  // STUDENT DETAILS
-  // =====================================================
-
-  results = await attachSubjectDetails(results);
-
-  results = await attachStudentDetails(results);
-
-  // =====================================================
-  // SOURCE EXAM IDS
-  // =====================================================
-
-  const examIds = [
-    ...new Set(
-      results.flatMap((result) =>
-        (result.sourceExams || []).map((exam) => String(exam._id))
-      )
-    ),
-  ];
-
-  const studentIds = results
-    .map((result) => result.student?._id)
-    .filter(Boolean);
-
-  console.log("Exam IDs:", examIds);
-  console.log("Student IDs:", studentIds);
-
-  // =====================================================
-  // FETCH ORIGINAL EXAM RESULTS
-  // =====================================================
-
-  let examResults = await Result.find({
-    class: classId,
-    student: { $in: studentIds },
-    exam: { $in: examIds },
-  })
-    .populate(
-      "exam",
-      "examName examCategory weightage sequence"
-    )
-    .lean();
-
-  console.log(
-    "Original exam results found:",
-    examResults.length
-  );
-
-  // =====================================================
-  // IMPORTANT
-  // POPULATE SUBJECT INSIDE MARKS
-  // =====================================================
-  //
-  // Agar Result schema mein marks.subject ObjectId hai
-  // aur Subject model reference hai, to ye populate chalega.
-  //
-  // Agar aapke schema mein field "subject" hai:
-  //
-  // marks.subject -> Subject document
-  //
-  // =====================================================
-
-  try {
-    examResults = await Result.populate(examResults, {
-      path: "marks.subject",
-      select: "name subjectName code",
-    });
-  } catch (populateError) {
-    console.log(
-      "Subject populate skipped:",
-      populateError.message
-    );
-  }
-
-  // =====================================================
-  // GROUP EXAM RESULTS
-  // =====================================================
-
-  const examResultMap = new Map();
-
-  for (const result of examResults) {
-    const studentId = String(result.student);
-    const examId = String(result.exam?._id);
-
-    const key = `${studentId}_${examId}`;
-
-    examResultMap.set(key, result);
-  }
-
-  // =====================================================
-  // ATTACH EXAM-WISE MARKS
-  // =====================================================
-
-  results = results.map((finalResult) => {
-    const studentId = String(finalResult.student?._id);
-
-    const examWiseResults = (finalResult.sourceExams || []).map(
-      (exam) => {
-        const examId = String(exam._id);
-
-        const originalResult = examResultMap.get(
-          `${studentId}_${examId}`
-        );
-
-        // =================================================
-        // CALCULATE EXAM TOTAL
-        // =================================================
-
-        let marksObtained = 0;
-        let maxMarks = 0;
-
-        if (originalResult) {
-          for (const mark of originalResult.marks || []) {
-            marksObtained += Number(mark.marksObtained) || 0;
-            maxMarks += Number(mark.maxMarks) || 0;
-          }
-        }
-
-        // =================================================
-        // SUBJECT DETAILS
-        // =================================================
-
-        const subjects =
-          originalResult?.marks?.map((mark) => {
-            let subjectName = "Subject";
-
-            // ---------------------------------------------
-            // CASE 1: subject populated object
-            // ---------------------------------------------
-
-            if (
-              mark.subject &&
-              typeof mark.subject === "object"
-            ) {
-              subjectName =
-                mark.subject.name ||
-                mark.subject.subjectName ||
-                mark.subject.title ||
-                mark.subject.code ||
-                "Subject";
-            }
-
-            // ---------------------------------------------
-            // CASE 2: subject is already a string
-            // ---------------------------------------------
-
-            else if (
-              typeof mark.subject === "string"
-            ) {
-              subjectName = mark.subject;
-            }
-
-            // ---------------------------------------------
-            // CASE 3: subjectName directly exists
-            // ---------------------------------------------
-
-            else if (mark.subjectName) {
-              subjectName = mark.subjectName;
-            }
-
-            return {
-              subject: subjectName,
-
-              subjectId:
-                mark.subject?._id ||
-                mark.subjectId ||
-                null,
-
-              marksObtained:
-                Number(mark.marksObtained) || 0,
-
-              maxMarks:
-                Number(mark.maxMarks) || 0,
-
-              grade:
-                mark.grade || null,
-
-              status:
-                mark.status || "PASS",
-            };
-          }) || [];
-
-        // =================================================
-        // RETURN EXAM RESULT
-        // =================================================
-
-        return {
-          examId: exam._id,
-          examName: exam.examName,
-          examCategory: exam.examCategory,
-          weightage: exam.weightage,
-          sequence: exam.sequence,
-
-          subjects,
-
-          marksObtained,
-          maxMarks,
-
-          percentage:
-            maxMarks > 0
-              ? Number(
-                  (
-                    (marksObtained / maxMarks) *
-                    100
-                  ).toFixed(2)
-                )
-              : 0,
-
-          status:
-            originalResult?.status || "—",
-        };
-      }
-    );
-
-    // =====================================================
-    // FINAL RESULT OBJECT
-    // =====================================================
-
-    return {
-      ...finalResult,
-
-      examResults: examWiseResults,
-    };
-  });
-
-  // =====================================================
-  // RESPONSE
-  // =====================================================
-
-  console.log(
-    "Final results prepared:",
-    results.length
-  );
-
-  return res.json(
-    new ApiResponse(
-      200,
-      results,
-      "Class final results fetched successfully"
-    )
-  );
-});
-// =====================================================
 // ADD STUDENT DETAILS
 // =====================================================
 
@@ -745,33 +377,521 @@ const attachStudentDetails = async (results) => {
 };
 
 // =====================================================
-// GET CLASS FINAL RESULTS
+// GET HALF YEARLY + ANNUAL EXAMS
 // =====================================================
 
-/* exports.getClassFinalResults = asyncHandler(async (req, res) => {
+const getClassFinalExams = async ({ classId, academicYear }) => {
+  const exams = await Exam.find({
+    class: classId,
+    academicYear,
+    institutionType: "SCHOOL",
+    resultContribution: {
+      $ne: false,
+    },
+  })
+    // FIX: "sequence" field Exam schema mein exist nahi karta — sort
+    // no-op tha. "startDate" se replace kiya.
+    .sort({
+      startDate: 1,
+      createdAt: 1,
+    })
+    .lean();
+
+  if (!exams.length) {
+    throw Object.assign(
+      new Error("No exams found for this class and academic year"),
+      {
+        statusCode: 404,
+      },
+    );
+  }
+
+  // FIX: pehle ".includes('ANNUAL')" substring-match use ho raha tha,
+  // jo "PRE_ANNUAL" ko bhi match kar leta tha ("PRE_ANNUAL".includes
+  // ("ANNUAL") === true). Agar class mein PRE_ANNUAL exam ANNUAL se
+  // pehle create/date hua ho, to galti se PRE_ANNUAL ko hi "annual"
+  // maan liya jaata tha aur asli Annual exam kabhi use hi nahi hota
+  // tha. Ab exact category match use kar rahe hain.
+  const halfYearly = exams.find((exam) => exam.examCategory === "HALF_YEARLY");
+
+  const annual = exams.find((exam) => exam.examCategory === "ANNUAL");
+
+  if (!halfYearly) {
+    throw Object.assign(new Error("Half Yearly exam not found"), {
+      statusCode: 404,
+    });
+  }
+
+  if (!annual) {
+    throw Object.assign(new Error("Annual exam not found"), {
+      statusCode: 404,
+    });
+  }
+
+  return {
+    halfYearly,
+    annual,
+  };
+};
+
+// =====================================================
+// AUTO GENERATE CLASS FINAL RESULT
+// HALF YEARLY + ANNUAL
+// =====================================================
+
+const generateClassWiseFinalResult = async ({
+  classId,
+  academicYear,
+  halfYearlyExam,
+  annualExam,
+  generatedBy,
+}) => {
+  // -------------------------------------------------
+  // FIX: Exam.weightage (Half Yearly 30% / Annual 70% jaisa split)
+  // pehle is function mein bilkul use hi nahi hota tha — raw marks
+  // seedhe add kar diye jaate the, jaise dono exams ka barabar (50/50)
+  // weight ho. Ab exam-level weightage se properly combine karte hain,
+  // exactly jaise resultController.getStudentAcademicResult karta hai.
+  // -------------------------------------------------
+
+  const halfYearlyWeightage = Number(halfYearlyExam.weightage) || 0;
+  const annualWeightage = Number(annualExam.weightage) || 0;
+  const combinedWeightage = halfYearlyWeightage + annualWeightage;
+
+  // -------------------------------------------------
+  // FIX: sirf currently-ACTIVE students ke liye final result generate
+  // karte hain — pehle koi student-status filter hi nahi tha, isliye
+  // class chhod chuke / inactive students ke liye bhi purane results
+  // se stale FinalResult ban jaata tha (bulkEnterResults isi tarah ka
+  // safety-filter already use karta hai, yahan missing tha).
+  // -------------------------------------------------
+
+  const activeStudents = await StudentProfile.find({
+    class: classId,
+    status: "ACTIVE",
+  }).select("user");
+
+  const activeStudentIds = new Set(activeStudents.map((s) => String(s.user)));
+
+  // -------------------------------------------------
+  // GET BOTH EXAM RESULTS
+  // -------------------------------------------------
+
+  const results = await Result.find({
+    class: classId,
+    exam: {
+      $in: [halfYearlyExam._id, annualExam._id],
+    },
+  }).lean();
+
+  if (!results.length) {
+    throw Object.assign(
+      new Error("No Half Yearly or Annual results found"),
+      {
+        statusCode: 404,
+      },
+    );
+  }
+
+  // -------------------------------------------------
+  // GROUP BY STUDENT
+  // -------------------------------------------------
+
+  const studentMap = new Map();
+
+  for (const result of results) {
+    const studentId = String(result.student);
+
+    if (!studentMap.has(studentId)) {
+      studentMap.set(studentId, {
+        halfYearly: null,
+        annual: null,
+      });
+    }
+
+    const student = studentMap.get(studentId);
+
+    if (String(result.exam) === String(halfYearlyExam._id)) {
+      student.halfYearly = result;
+    }
+
+    if (String(result.exam) === String(annualExam._id)) {
+      student.annual = result;
+    }
+  }
+
+  // -------------------------------------------------
+  // BULK OPERATIONS
+  // -------------------------------------------------
+
+  const bulkOps = [];
+  const generatedStudents = [];
+  const skippedStudents = [];
+
+  // -------------------------------------------------
+  // EACH STUDENT
+  // -------------------------------------------------
+
+  for (const [studentId, studentResults] of studentMap.entries()) {
+    // ------------------------------------------------
+    // ACTIVE STUDENT ONLY
+    // ------------------------------------------------
+
+    if (!activeStudentIds.has(studentId)) {
+      skippedStudents.push({
+        studentId,
+        reason: "Student is not currently active in this class",
+      });
+
+      continue;
+    }
+
+    const halfYearly = studentResults.halfYearly;
+    const annual = studentResults.annual;
+
+    // ------------------------------------------------
+    // BOTH EXAMS REQUIRED
+    // ------------------------------------------------
+
+    if (!halfYearly || !annual) {
+      skippedStudents.push({
+        studentId,
+        reason: !halfYearly
+          ? "Half Yearly result missing"
+          : "Annual result missing",
+      });
+
+      continue;
+    }
+
+    // ------------------------------------------------
+    // SUBJECT MAP (raw marks sum — subject-wise breakdown ke liye
+    // reference/display purpose se, final % ke liye nahi)
+    // ------------------------------------------------
+
+    const subjectMap = new Map();
+
+    const addExamMarks = (result, examType) => {
+      if (!result) return;
+
+      for (const mark of result.marks || []) {
+        if (!mark.subject) continue;
+
+        const subjectId = String(mark.subject);
+
+        if (!subjectMap.has(subjectId)) {
+          subjectMap.set(subjectId, {
+            subject: mark.subject,
+
+            halfYearly: {
+              obtained: 0,
+              max: 0,
+            },
+
+            annual: {
+              obtained: 0,
+              max: 0,
+            },
+
+            hasFail: false,
+            hasAbsent: false,
+          });
+        }
+
+        const entry = subjectMap.get(subjectId);
+
+        const obtained = Number(mark.marksObtained) || 0;
+        const max = Number(mark.maxMarks) || 0;
+
+        entry[examType].obtained += obtained;
+        entry[examType].max += max;
+
+        // FIX: mark.status yahan already exam-level calculateResult()
+        // se aata hai, jo us exam ki apni passingMarks/passingType
+        // config ke against decide hota hai — isliye hum yahan koi
+        // apna hardcoded threshold (jaise "33%") nahi lagate, sirf
+        // upstream decision ko carry-forward karte hain.
+        if (mark.status === "FAIL") {
+          entry.hasFail = true;
+        }
+
+        if (mark.status === "ABSENT") {
+          entry.hasAbsent = true;
+        }
+      }
+    };
+
+    addExamMarks(halfYearly, "halfYearly");
+    addExamMarks(annual, "annual");
+
+    // ------------------------------------------------
+    // FINAL SUBJECTS (raw sum — display/reference)
+    // ------------------------------------------------
+
+    const subjects = [];
+
+    let totalObtained = 0;
+    let totalMax = 0;
+
+    for (const entry of subjectMap.values()) {
+      const halfObt = Number(entry.halfYearly.obtained);
+      const halfMax = Number(entry.halfYearly.max);
+
+      const annualObt = Number(entry.annual.obtained);
+      const annualMax = Number(entry.annual.max);
+
+      const finalObtained = halfObt + annualObt;
+      const finalMax = halfMax + annualMax;
+
+      if (finalMax <= 0) {
+        continue;
+      }
+
+      const percentage = Number(
+        ((finalObtained / finalMax) * 100).toFixed(2),
+      );
+
+      // FIX: hardcoded "percentage < 33 -> FAIL" magic number hataya —
+      // ye exam ki apni configured passing criteria ko override kar
+      // deta tha. Ab sirf hasFail/hasAbsent (jo upstream exam-level
+      // passingMarks/passingType se aate hain) use hote hain.
+      let status = "PASS";
+
+      if (entry.hasAbsent) {
+        status = "ABSENT";
+      } else if (entry.hasFail) {
+        status = "FAIL";
+      }
+
+      subjects.push({
+        subject: entry.subject,
+
+        marksObtained: Number(finalObtained.toFixed(2)),
+
+        maxMarks: Number(finalMax.toFixed(2)),
+
+        grade: getGrade(percentage),
+
+        status,
+      });
+
+      totalObtained += finalObtained;
+      totalMax += finalMax;
+    }
+
+    // ------------------------------------------------
+    // NO SUBJECT
+    // ------------------------------------------------
+
+    if (!subjects.length) {
+      skippedStudents.push({
+        studentId,
+        reason: "No valid subject marks found",
+      });
+
+      continue;
+    }
+
+    // ------------------------------------------------
+    // FIX: FINAL PERCENTAGE — ab Half Yearly aur Annual exam ke
+    // apne-apne weightage (e.g. 30 / 70) se properly weighted combine
+    // hota hai, raw totalObtained/totalMax ke unweighted ratio se
+    // nahi. Agar dono exams pe weightage configure hi nahi hai
+    // (combinedWeightage 0), tabhi 50/50 equal-split fallback lagta hai.
+    // ------------------------------------------------
+
+    const halfYearlyPercentage = Number(halfYearly.percentage) || 0;
+    const annualPercentage = Number(annual.percentage) || 0;
+
+    const finalPercentage =
+      combinedWeightage > 0
+        ? Number(
+            (
+              (halfYearlyPercentage * halfYearlyWeightage +
+                annualPercentage * annualWeightage) /
+              combinedWeightage
+            ).toFixed(2),
+          )
+        : Number(
+            ((halfYearlyPercentage + annualPercentage) / 2).toFixed(2),
+          );
+
+    // ------------------------------------------------
+    // OVERALL STATUS — subject-wise fail/absent ke saath-saath
+    // dono source exams ka apna overall status (jo un exams ki
+    // passingType/passingPercentage config se decide hua tha) bhi
+    // consider karte hain.
+    // ------------------------------------------------
+
+    const hasAbsent =
+      subjects.some((subject) => subject.status === "ABSENT") ||
+      halfYearly.status === "ABSENT" ||
+      annual.status === "ABSENT";
+
+    const hasFail =
+      subjects.some((subject) => subject.status === "FAIL") ||
+      halfYearly.status === "FAIL" ||
+      annual.status === "FAIL";
+
+    const overallStatus = hasAbsent ? "ABSENT" : hasFail ? "FAIL" : "PASS";
+
+    // ------------------------------------------------
+    // UPSERT
+    // ------------------------------------------------
+
+    bulkOps.push({
+      updateOne: {
+        filter: {
+          student: studentId,
+          class: classId,
+          academicYear,
+        },
+
+        update: {
+          $set: {
+            student: studentId,
+
+            class: classId,
+
+            program: null,
+
+            semester: null,
+
+            academicYear,
+
+            sourceExams: [
+              halfYearlyExam._id,
+              annualExam._id,
+            ],
+
+            subjects,
+
+            totalObtained: Number(
+              totalObtained.toFixed(2),
+            ),
+
+            totalMax: Number(
+              totalMax.toFixed(2),
+            ),
+
+            percentage: finalPercentage,
+
+            overallGrade: getGrade(finalPercentage),
+
+            status: overallStatus,
+
+            generatedBy,
+          },
+
+          // FIX: isPublished sirf naye document pe hi default false set
+          // hota hai (upsert-insert). Pehle se PUBLISHED ho chuka
+          // FinalResult regenerate karne par uska publish-status
+          // accidentally reset nahi hota.
+          $setOnInsert: {
+            isPublished: false,
+          },
+        },
+
+        upsert: true,
+      },
+    });
+
+    generatedStudents.push(studentId);
+  }
+
+  // -------------------------------------------------
+  // NO BULK OPERATIONS
+  // -------------------------------------------------
+
+  if (!bulkOps.length) {
+    throw Object.assign(
+      new Error("No final results could be generated"),
+      {
+        statusCode: 400,
+      },
+    );
+  }
+
+  // -------------------------------------------------
+  // SAVE
+  // -------------------------------------------------
+
+  const bulkResult = await FinalResult.bulkWrite(
+    bulkOps,
+    {
+      ordered: false,
+    },
+  );
+
+  return {
+    generatedCount: generatedStudents.length,
+
+    studentIds: generatedStudents,
+
+    skippedStudents,
+
+    upsertedCount:
+      bulkResult.upsertedCount || 0,
+
+    modifiedCount:
+      bulkResult.modifiedCount || 0,
+  };
+};
+
+// =====================================================
+// GET CLASS FINAL RESULTS
+// FINAL + EXAM-WISE RESULTS
+// =====================================================
+
+exports.getClassFinalResults = asyncHandler(async (req, res) => {
   const { classId, academicYear } = req.query;
-console.log("========== GET CLASS FINAL RESULTS ==========");
-  console.log("classId:", classId);
-  console.log("academicYear:", academicYear);
+
+  // =====================================================
+  // VALIDATION
+  // =====================================================
+
   if (!classId || !isValidObjectId(classId)) {
-    return res
-      .status(400)
-      .json(new ApiResponse(400, null, "Valid classId is required"));
+    return res.status(400).json(
+      new ApiResponse(
+        400,
+        null,
+        "Valid classId is required",
+      ),
+    );
   }
 
   if (!academicYear || !String(academicYear).trim()) {
-    return res
-      .status(400)
-      .json(new ApiResponse(400, null, "academicYear is required"));
+    return res.status(400).json(
+      new ApiResponse(
+        400,
+        null,
+        "academicYear is required",
+      ),
+    );
   }
 
-  const authorized = await authorizeClass(req, classId);
+  // =====================================================
+  // AUTHORIZATION
+  // =====================================================
+
+  const authorized = await authorizeClass(
+    req,
+    classId,
+  );
 
   if (!authorized) {
-    return res
-      .status(403)
-      .json(new ApiResponse(403, null, "You are not assigned to this class"));
+    return res.status(403).json(
+      new ApiResponse(
+        403,
+        null,
+        "You are not assigned to this class",
+      ),
+    );
   }
+
+  // =====================================================
+  // FETCH FINAL RESULTS
+  // =====================================================
 
   let results = await FinalResult.find({
     class: classId,
@@ -779,22 +899,277 @@ console.log("========== GET CLASS FINAL RESULTS ==========");
   })
     .populate("student", "name email")
     .populate("class", "className section")
-    .populate("sourceExams", "examName examCategory weightage sequence")
+    // FIX: "sequence" field exist nahi karta Exam schema mein — hataya.
+    .populate(
+      "sourceExams",
+      "examName examCategory weightage",
+    )
     .sort({
       percentage: -1,
       createdAt: 1,
     })
     .lean();
 
+  // =====================================================
+  // NO RESULTS
+  // =====================================================
+
+  if (!results.length) {
+    return res.json(
+      new ApiResponse(
+        200,
+        [],
+        "No final results found for this class and academic year",
+      ),
+    );
+  }
+
+  // =====================================================
+  // SUBJECT DETAILS
+  // =====================================================
+
   results = await attachSubjectDetails(results);
+
+  // =====================================================
+  // STUDENT DETAILS
+  // =====================================================
 
   results = await attachStudentDetails(results);
 
+  // =====================================================
+  // GET SOURCE EXAM IDS
+  // =====================================================
+
+  const examIds = [
+    ...new Set(
+      results.flatMap((result) =>
+        (result.sourceExams || []).map(
+          (exam) => String(exam._id),
+        ),
+      ),
+    ),
+  ];
+
+  const studentIds = results
+    .map((result) => result.student?._id)
+    .filter(Boolean);
+
+  // =====================================================
+  // FETCH ORIGINAL EXAM RESULTS
+  // =====================================================
+
+  const examResults = await Result.find({
+    class: classId,
+    student: {
+      $in: studentIds,
+    },
+    exam: {
+      $in: examIds,
+    },
+  })
+    .populate(
+      "exam",
+      "examName examCategory weightage",
+    )
+    .lean();
+
+  // =====================================================
+  // FETCH SUBJECT DETAILS FOR EXAM RESULTS
+  // =====================================================
+
+  const examSubjectIds = [
+    ...new Set(
+      examResults.flatMap((result) =>
+        (result.marks || [])
+          .map((mark) => mark.subject)
+          .filter(
+            (id) =>
+              id && isValidObjectId(id),
+          )
+          .map(String),
+      ),
+    ),
+  ];
+
+  const examSubjects = await Subject.find({
+    _id: {
+      $in: examSubjectIds,
+    },
+  })
+    .select(
+      "_id name code level hasPractical status",
+    )
+    .lean();
+
+  const examSubjectMap = new Map(
+    examSubjects.map((subject) => [
+      String(subject._id),
+      subject,
+    ]),
+  );
+
+  // =====================================================
+  // GROUP EXAM RESULTS
+  // =====================================================
+
+  const examResultMap = new Map();
+
+  for (const result of examResults) {
+    const examId = result.exam?._id;
+
+    if (!examId) continue;
+
+    const key = `${String(
+      result.student,
+    )}_${String(examId)}`;
+
+    examResultMap.set(key, result);
+  }
+
+  // =====================================================
+  // ATTACH EXAM-WISE MARKS
+  // =====================================================
+
+  results = results.map((finalResult) => {
+    const studentId = String(
+      finalResult.student?._id ||
+        finalResult.student,
+    );
+
+    const examWiseResults = (
+      finalResult.sourceExams || []
+    ).map((exam) => {
+      const examId = String(exam._id);
+
+      const originalResult =
+        examResultMap.get(
+          `${studentId}_${examId}`,
+        );
+
+      // -----------------------------------------------
+      // EXAM TOTAL
+      // -----------------------------------------------
+
+      let marksObtained = 0;
+      let maxMarks = 0;
+
+      if (originalResult) {
+        for (const mark of originalResult.marks || []) {
+          marksObtained +=
+            Number(mark.marksObtained) || 0;
+
+          maxMarks +=
+            Number(mark.maxMarks) || 0;
+        }
+      }
+
+      // -----------------------------------------------
+      // SUBJECTS
+      // -----------------------------------------------
+
+      const subjects =
+        originalResult?.marks?.map((mark) => {
+          const subjectId = String(
+            mark.subject,
+          );
+
+          const subjectDetails =
+            examSubjectMap.get(subjectId);
+
+          return {
+            subject: mark.subject,
+
+            subjectName:
+              subjectDetails?.name ||
+              "Unknown Subject",
+
+            subjectCode:
+              subjectDetails?.code ||
+              null,
+
+            subjectDetails:
+              subjectDetails || null,
+
+            marksObtained:
+              Number(mark.marksObtained) || 0,
+
+            maxMarks:
+              Number(mark.maxMarks) || 0,
+
+            grade:
+              mark.grade || null,
+
+            status:
+              mark.status || "PASS",
+          };
+        }) || [];
+
+      // -----------------------------------------------
+      // EXAM RESPONSE
+      // -----------------------------------------------
+
+      return {
+        examId: exam._id,
+
+        examName:
+          exam.examName,
+
+        examCategory:
+          exam.examCategory,
+
+        weightage:
+          exam.weightage,
+
+        available:
+          !!originalResult,
+
+        subjects,
+
+        marksObtained,
+
+        maxMarks,
+
+        percentage:
+          maxMarks > 0
+            ? Number(
+                (
+                  (marksObtained /
+                    maxMarks) *
+                  100
+                ).toFixed(2),
+              )
+            : 0,
+
+        overallGrade:
+          originalResult?.overallGrade ||
+          null,
+
+        status:
+          originalResult?.status || "—",
+      };
+    });
+
+    return {
+      ...finalResult,
+
+      examResults:
+        examWiseResults,
+    };
+  });
+
+  // =====================================================
+  // RESPONSE
+  // =====================================================
+
   return res.json(
-    new ApiResponse(200, results, "Class final results fetched successfully"),
+    new ApiResponse(
+      200,
+      results,
+      "Class final results fetched successfully",
+    ),
   );
 });
- */
+
 // =====================================================
 // GET MY FINAL RESULTS
 // =====================================================
@@ -807,7 +1182,8 @@ exports.getMyFinalResults = asyncHandler(async (req, res) => {
   })
     .populate("student", "name email")
     .populate("class", "className section")
-    .populate("sourceExams", "examName examCategory weightage sequence")
+    // FIX: "sequence" hataya, exist nahi karta.
+    .populate("sourceExams", "examName examCategory weightage")
     .sort({
       createdAt: -1,
     })
@@ -907,9 +1283,10 @@ exports.getFinalResultById = asyncHandler(async (req, res) => {
   let result = await FinalResult.findById(id)
     .populate("student", "name email")
     .populate("class", "className section")
+    // FIX: "sequence" hataya, exist nahi karta.
     .populate(
       "sourceExams",
-      "examName examCategory weightage sequence resultContribution",
+      "examName examCategory weightage resultContribution",
     )
     .lean();
 
@@ -929,6 +1306,21 @@ exports.getFinalResultById = asyncHandler(async (req, res) => {
     }
   }
 
+  // FIX: naya — pehle koi STUDENT-ownership check hi nahi tha, isliye
+  // koi bhi logged-in student sirf ID guess/iterate karke KISI BHI
+  // student ka final result dekh sakta tha (aur wo bhi publish hone se
+  // pehle). Ab STUDENT role ke liye: sirf apna result, aur sirf jab
+  // isPublished true ho (getMyFinalResults ke rules se consistent).
+  if (req.user.role === "STUDENT") {
+    const isOwner = String(result.student?._id || result.student) === String(req.user._id);
+
+    if (!isOwner || !result.isPublished) {
+      return res
+        .status(403)
+        .json(new ApiResponse(403, null, "This final result is not available to you"));
+    }
+  }
+
   const enriched = await attachSubjectDetails([result]);
 
   result = enriched[0];
@@ -939,7 +1331,7 @@ exports.getFinalResultById = asyncHandler(async (req, res) => {
 });
 
 // =====================================================
-// EXISTING GENERATE FINAL RESULTS
+// GENERATE FINAL RESULTS (generic entry point)
 // =====================================================
 
 exports.generateFinalResults = asyncHandler(async (req, res) => {
@@ -1023,19 +1415,11 @@ exports.generateFinalResults = asyncHandler(async (req, res) => {
 });
 
 // =====================================================
-// NEW SCHOOL FINAL RESULT FUNCTION
-// =====================================================
-// Format:
-// Half Yearly + Annual
-// School Class Final Result
+// SCHOOL FINAL RESULT (HALF YEARLY + ANNUAL, with exam-wise breakdown)
 // =====================================================
 
 exports.generateSchoolFinalResult = asyncHandler(async (req, res) => {
   const { classId, academicYear } = req.body;
-
-  console.log("========== SCHOOL FINAL RESULT ==========");
-  console.log("classId:", classId);
-  console.log("academicYear:", academicYear);
 
   // =====================================================
   // VALIDATION
@@ -1088,26 +1472,7 @@ exports.generateSchoolFinalResult = asyncHandler(async (req, res) => {
       classId,
       academicYear,
     });
-
-    console.log("Half Yearly Exam:", {
-      id: exams.halfYearly._id,
-      name: exams.halfYearly.examName,
-      category: exams.halfYearly.examCategory,
-      weightage: exams.halfYearly.weightage,
-    });
-
-    console.log("Annual Exam:", {
-      id: exams.annual._id,
-      name: exams.annual.examName,
-      category: exams.annual.examCategory,
-      weightage: exams.annual.weightage,
-    });
   } catch (error) {
-    console.error(
-      "Exam detection error:",
-      error.message
-    );
-
     return res.status(error.statusCode || 400).json(
       new ApiResponse(
         error.statusCode || 400,
@@ -1133,11 +1498,6 @@ exports.generateSchoolFinalResult = asyncHandler(async (req, res) => {
 
       generatedBy: req.user._id,
     });
-
-    console.log(
-      "Generation Result:",
-      generated
-    );
   } catch (error) {
     console.error(
       "Final result generation error:",
@@ -1171,16 +1531,14 @@ exports.generateSchoolFinalResult = asyncHandler(async (req, res) => {
       .populate("class", "className section")
       .populate(
         "sourceExams",
-        "examName examCategory weightage sequence"
+        "examName examCategory weightage"
       )
       .lean();
 
-    // Add subject names/details
     finalResults = await attachSubjectDetails(
       finalResults
     );
 
-    // Add father name / roll number
     finalResults = await attachStudentDetails(
       finalResults
     );

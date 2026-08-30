@@ -25,15 +25,18 @@ import {
   Select,
   Stack,
   TextField,
+  Tooltip,
   Typography,
 } from "@mui/material";
 
 import {
   Add,
   CalendarMonth,
+  ContentCopy,
   Delete,
   Edit,
   Event,
+  Lock,
   MenuBook,
   Search,
   School,
@@ -87,6 +90,20 @@ const STATUS_OPTIONS = [
   { value: "LOCKED", label: "Locked" },
 ];
 
+// FIX: backend ke EDITABLE_FIELDS_WHEN_PUBLISHED se match karta hai.
+// PUBLISHED exam edit karte waqt sirf ye fields payload mein jaate
+// hain — baaki sab (subjects, weightage, calculationMethod, etc.)
+// backend se reject ho jaate the isliye ab UI khud hi lock karti hai.
+const EDITABLE_FIELDS_WHEN_PUBLISHED = [
+  "examName",
+  "examCode",
+  "periodName",
+  "syllabusDescription",
+  "status",
+  "startDate",
+  "endDate",
+];
+
 // =====================================================
 // HELPERS
 // =====================================================
@@ -98,12 +115,17 @@ const emptyComponent = () => ({
   weightage: 0,
 });
 
+// FIX: har subject ab "Components" ya "Direct Marks" mode mein ho
+// sakta hai. Pehle sirf components mode tha, isliye Maths jaise
+// direct-100-marks subject banana possible hi nahi tha.
 const emptySubject = () => ({
   subject: "", // Subject master _id — dropdown se aayega
   subjectName: "",
   subjectCode: "",
   subjectType: "COMPULSORY",
   optionalGroup: "",
+  useComponents: true,
+  maxMarks: "", // sirf direct mode ke liye
   components: [emptyComponent()],
   passingMarks: "",
   weightage: 100,
@@ -145,6 +167,39 @@ const emptyForm = () => ({
   endDate: "",
 });
 
+// FIX: naya — pehle ye subject-mapping logic sirf openEdit ke andar
+// inline likhi hui thi. Ab isko shared helper bana diya taaki
+// openDuplicate aur "Copy Subjects From" dono isi ek jagah se subjects
+// ko form-shape mein convert karein (duplicate logic maintain karne ka
+// jhanjhat khatam).
+const mapExamSubjectsToForm = (examSubjects) => {
+  if (!examSubjects?.length) return [emptySubject()];
+
+  return examSubjects.map((subject) => {
+    const useComponents = Boolean(subject.components?.length);
+    return {
+      subject: subject.subject?._id || subject.subject || "",
+      subjectName: subject.subjectName || subject.subject?.name || "",
+      subjectCode: subject.subjectCode || subject.subject?.code || "",
+      subjectType: subject.subjectType || "COMPULSORY",
+      optionalGroup: subject.optionalGroup || "",
+      useComponents,
+      maxMarks: useComponents ? "" : (subject.maxMarks ?? ""),
+      components: useComponents
+        ? subject.components.map((component) => ({
+            name: component.name || "",
+            maxMarks: component.maxMarks ?? "",
+            passingMarks: component.passingMarks ?? "",
+            weightage: component.weightage ?? 0,
+          }))
+        : [emptyComponent()],
+      passingMarks: subject.passingMarks ?? "",
+      weightage: subject.weightage ?? 100,
+      isOptional: Boolean(subject.isOptional),
+    };
+  });
+};
+
 // =====================================================
 // COMPONENT
 // =====================================================
@@ -162,6 +217,17 @@ export default function ExamsPage() {
   const [formError, setFormError] = useState("");
 
   const [form, setForm] = useState(emptyForm());
+
+  // FIX: naya — "Copy Subjects From" dropdown ki current selection.
+  // Sirf create-mode mein dikhta/use hota hai; dialog band/khulte hi
+  // reset ho jaata hai.
+  const [copySourceExamId, setCopySourceExamId] = useState("");
+
+  // FIX: PUBLISHED exam edit karte waqt structural fields lock ho
+  // jaate hain — backend ki EDITABLE_FIELDS_WHEN_PUBLISHED policy
+  // yahan bhi mirror hoti hai taaki user ko pehle hi pata chale.
+  const isPublishedLocked =
+    Boolean(editingExam) && editingExam.status === "PUBLISHED";
 
   // ===================================================
   // HOOKS
@@ -186,9 +252,28 @@ export default function ExamsPage() {
   // ===================================================
 
   const exams = useMemo(() => data?.data || data?.exams || [], [data]);
-  const classes = useMemo(() => classesData?.data || classesData?.classes || classesData || [], [classesData]);
+  const classes = useMemo(
+    () => classesData?.data || classesData?.classes || classesData || [],
+    [classesData],
+  );
   const subjects = useMemo(() => subjectsData || [], [subjectsData]);
   const programs = useMemo(() => programsData || [], [programsData]);
+
+  // FIX: naya — "Copy Subjects From" dropdown ke liye options. Sirf
+  // wahi exams dikhaye jaate hain jinke subjects hain aur jo current
+  // form ke institutionType (SCHOOL/COLLEGE) se match karte hain,
+  // taaki School exam mein College exam ke subjects copy karke
+  // confusion na ho.
+  const copySourceOptions = useMemo(
+    () =>
+      exams.filter(
+        (exam) =>
+          exam.institutionType === form.institutionType &&
+          Array.isArray(exam.subjects) &&
+          exam.subjects.length > 0,
+      ),
+    [exams, form.institutionType],
+  );
 
   // ===================================================
   // FORM HANDLERS
@@ -198,6 +283,7 @@ export default function ExamsPage() {
     setEditingExam(null);
     setForm(emptyForm());
     setFormError("");
+    setCopySourceExamId("");
     setOpen(true);
   };
 
@@ -223,26 +309,7 @@ export default function ExamsPage() {
       syllabusType: exam.syllabusType || "FULL_SYLLABUS",
       syllabusDescription: exam.syllabusDescription || "",
 
-      subjects: exam.subjects?.length
-        ? exam.subjects.map((subject) => ({
-            subject: subject.subject?._id || subject.subject || "",
-            subjectName: subject.subjectName || subject.subject?.name || "",
-            subjectCode: subject.subjectCode || subject.subject?.code || "",
-            subjectType: subject.subjectType || "COMPULSORY",
-            optionalGroup: subject.optionalGroup || "",
-            components: subject.components?.length
-              ? subject.components.map((component) => ({
-                  name: component.name || "",
-                  maxMarks: component.maxMarks ?? "",
-                  passingMarks: component.passingMarks ?? "",
-                  weightage: component.weightage ?? 0,
-                }))
-              : [emptyComponent()],
-            passingMarks: subject.passingMarks ?? "",
-            weightage: subject.weightage ?? 100,
-            isOptional: Boolean(subject.isOptional),
-          }))
-        : [emptySubject()],
+      subjects: mapExamSubjectsToForm(exam.subjects),
 
       calculationMethod: exam.calculationMethod || "DIRECT_TOTAL",
       passingType: exam.passingType || "NONE",
@@ -254,11 +321,72 @@ export default function ExamsPage() {
 
       status: exam.status || "DRAFT",
 
-      startDate: exam.startDate ? new Date(exam.startDate).toISOString().slice(0, 10) : "",
-      endDate: exam.endDate ? new Date(exam.endDate).toISOString().slice(0, 10) : "",
+      startDate: exam.startDate
+        ? new Date(exam.startDate).toISOString().slice(0, 10)
+        : "",
+      endDate: exam.endDate
+        ? new Date(exam.endDate).toISOString().slice(0, 10)
+        : "",
     });
 
     setFormError("");
+    setCopySourceExamId("");
+    setOpen(true);
+  };
+
+  // FIX: naya — "Duplicate" ek existing exam ko poori tarah copy
+  // karke Create form khol deta hai (subjects, marks, weightage,
+  // calculation settings — sab kuch). User ko bas Class/Academic
+  // Year/Period jo badalna hai wahi badalna padta hai, poore subjects
+  // dobara nahi bharne padte. Kaam aata hai dono cases mein:
+  //  1) Same exam next cycle ke liye phir se banana (academicYear badlo)
+  //  2) Kisi doosri class ke liye same subjects wala exam banana (classId badlo)
+  // examCode aur status jaanbujh kar reset kiye hain — naye exam ka
+  // apna unique code hoga aur wo hamesha DRAFT se shuru hoga, chahe
+  // source exam PUBLISHED/LOCKED hi kyun na ho (duplicate isiliye
+  // published/locked exams pe bhi allowed hai).
+  const openDuplicate = (exam) => {
+    setEditingExam(null);
+
+    setForm({
+      examName: exam.examName ? `${exam.examName} (Copy)` : "",
+      examCode: "",
+      academicYear:
+        exam.academicYear ||
+        `${new Date().getFullYear()}-${new Date().getFullYear() + 1}`,
+
+      institutionType: exam.institutionType || "SCHOOL",
+
+      classId: exam.class?._id || exam.class || "",
+
+      programId: exam.program?._id || exam.program || "",
+      semester: exam.semester ?? "",
+      totalSemesters: exam.totalSemesters ?? "",
+
+      examCategory: exam.examCategory || "OTHER",
+      periodName: exam.periodName || "",
+
+      syllabusType: exam.syllabusType || "FULL_SYLLABUS",
+      syllabusDescription: exam.syllabusDescription || "",
+
+      subjects: mapExamSubjectsToForm(exam.subjects),
+
+      calculationMethod: exam.calculationMethod || "DIRECT_TOTAL",
+      passingType: exam.passingType || "NONE",
+      passingPercentage: exam.passingPercentage ?? 0,
+
+      resultContribution: exam.resultContribution !== false,
+      weightage: exam.weightage ?? 100,
+      isFinal: false, // naya exam by default final nahi — original already final ho sakta hai
+
+      status: "DRAFT",
+
+      startDate: "",
+      endDate: "",
+    });
+
+    setFormError("");
+    setCopySourceExamId("");
     setOpen(true);
   };
 
@@ -268,10 +396,44 @@ export default function ExamsPage() {
     setEditingExam(null);
     setForm(emptyForm());
     setFormError("");
+    setCopySourceExamId("");
   };
 
   const updateForm = (field, value) => {
     setForm((prev) => ({ ...prev, [field]: value }));
+  };
+
+  // FIX: naya — user create dialog khol chuka hai (kisi bhi wajah se
+  // — Create Exam button se, ya kisi field ke saath) aur ab kisi
+  // existing exam ke subjects yahin copy karna chahta hai, to poora
+  // dialog band karke dobara Duplicate se shuru karne ki zaroorat
+  // nahi. Sirf `subjects` array replace hota hai — baaki form
+  // (class, category, dates, etc.) jo already bhara hai wo waisa hi
+  // rehta hai.
+  const handleCopySubjectsFrom = (examId) => {
+    setCopySourceExamId(examId);
+
+    if (!examId) return;
+
+    const sourceExam = exams.find((item) => item._id === examId);
+    if (!sourceExam) return;
+
+    setForm((prev) => ({
+      ...prev,
+      subjects: mapExamSubjectsToForm(sourceExam.subjects),
+    }));
+  };
+
+  // FIX: isFinal aur resultContribution ka business rule (backend:
+  // isFinal:true + resultContribution:false = reject) UI mein bhi
+  // enforce karte hain — Final Exam "Yes" karte hi Contribution
+  // automatically "Yes" ho jaata hai aur uska dropdown lock ho jaata hai.
+  const handleIsFinalChange = (value) => {
+    setForm((prev) => ({
+      ...prev,
+      isFinal: value,
+      resultContribution: value ? true : prev.resultContribution,
+    }));
   };
 
   // ===================================================
@@ -283,7 +445,9 @@ export default function ExamsPage() {
     setForm((prev) => ({
       ...prev,
       programId,
-      totalSemesters: selectedProgram ? selectedProgram.totalSemesters : prev.totalSemesters,
+      totalSemesters: selectedProgram
+        ? selectedProgram.totalSemesters
+        : prev.totalSemesters,
     }));
   };
 
@@ -292,7 +456,10 @@ export default function ExamsPage() {
   // ===================================================
 
   const addSubject = () => {
-    setForm((prev) => ({ ...prev, subjects: [...prev.subjects, emptySubject()] }));
+    setForm((prev) => ({
+      ...prev,
+      subjects: [...prev.subjects, emptySubject()],
+    }));
   };
 
   const removeSubject = (index) => {
@@ -306,6 +473,23 @@ export default function ExamsPage() {
     setForm((prev) => {
       const subjects = [...prev.subjects];
       subjects[index] = { ...subjects[index], [field]: value };
+      return { ...prev, subjects };
+    });
+  };
+
+  // FIX: naya — Components vs Direct Marks mode switch karta hai.
+  // Direct mode pe switch karte waqt components reset ho jaate hain
+  // (backend ko empty/absent components array chahiye direct mode ke
+  // liye), aur Components mode pe wapas aane par ek empty row milta hai.
+  const toggleSubjectMode = (index, useComponents) => {
+    setForm((prev) => {
+      const subjects = [...prev.subjects];
+      subjects[index] = {
+        ...subjects[index],
+        useComponents,
+        components: useComponents ? [emptyComponent()] : [],
+        maxMarks: useComponents ? "" : subjects[index].maxMarks,
+      };
       return { ...prev, subjects };
     });
   };
@@ -343,7 +527,9 @@ export default function ExamsPage() {
   const removeComponent = (subjectIndex, componentIndex) => {
     setForm((prev) => {
       const subjects = [...prev.subjects];
-      const components = subjects[subjectIndex].components.filter((_, index) => index !== componentIndex);
+      const components = subjects[subjectIndex].components.filter(
+        (_, index) => index !== componentIndex,
+      );
       subjects[subjectIndex] = {
         ...subjects[subjectIndex],
         components: components.length ? components : [emptyComponent()],
@@ -356,10 +542,29 @@ export default function ExamsPage() {
     setForm((prev) => {
       const subjects = [...prev.subjects];
       const components = [...subjects[subjectIndex].components];
-      components[componentIndex] = { ...components[componentIndex], [field]: value };
+      components[componentIndex] = {
+        ...components[componentIndex],
+        [field]: value,
+      };
       subjects[subjectIndex] = { ...subjects[subjectIndex], components };
       return { ...prev, subjects };
     });
+  };
+
+  // FIX: naya — component weightage total 100 hai ya nahi, taaki
+  // backend reject karne se pehle hi user ko dikh jaaye. Sirf tab
+  // enforce karte hain jab koi bhi component weightage use kar raha ho.
+  const getComponentWeightageStatus = (subject) => {
+    if (!subject.useComponents) return null;
+    const total = subject.components.reduce(
+      (sum, c) => sum + Number(c.weightage || 0),
+      0,
+    );
+    const anyUsed = subject.components.some(
+      (c) => Number(c.weightage || 0) > 0,
+    );
+    if (!anyUsed) return null;
+    return { total, ok: Math.abs(total - 100) < 0.01 };
   };
 
   // ===================================================
@@ -368,6 +573,31 @@ export default function ExamsPage() {
 
   const handleSubmit = async () => {
     setFormError("");
+
+    // FIX: PUBLISHED exam ke liye sirf allowed fields hi bhejte hain —
+    // pehle poora form object bhej diya jaata tha jisse backend har
+    // update ko "Published exam cannot be modified" bolke reject karta
+    // tha, chahe values same hi kyun na hon.
+    if (isPublishedLocked) {
+      const payload = {
+        examName: form.examName,
+        examCode: form.examCode,
+        periodName: form.periodName,
+        syllabusDescription: form.syllabusDescription,
+        status: form.status,
+        startDate: form.startDate,
+        endDate: form.endDate,
+      };
+
+      try {
+        await updateMutation.mutateAsync({ examId: editingExam._id, payload });
+        closeDialog();
+        refetch();
+      } catch (error) {
+        // mutation hook already toasts the error
+      }
+      return;
+    }
 
     if (!form.examName.trim()) {
       setFormError("Exam name is required");
@@ -385,19 +615,46 @@ export default function ExamsPage() {
       form.institutionType === "COLLEGE" &&
       (!form.programId || !form.semester || !form.totalSemesters)
     ) {
-      setFormError("Program, semester and total semesters are required for college exam");
+      setFormError(
+        "Program, semester and total semesters are required for college exam",
+      );
       return;
     }
     if (form.subjects.some((s) => !s.subject)) {
-      setFormError("Please select a subject (from the dropdown) for every subject row");
+      setFormError(
+        "Please select a subject (from the dropdown) for every subject row",
+      );
       return;
+    }
+
+    // FIX: direct-marks subjects ke liye maxMarks required; component
+    // mode subjects ke liye weightage-sum client side pe bhi check.
+    for (const s of form.subjects) {
+      if (!s.useComponents) {
+        if (!s.maxMarks || Number(s.maxMarks) <= 0) {
+          setFormError(
+            `Enter valid max marks for "${s.subjectName || "subject"}" (direct marks mode)`,
+          );
+          return;
+        }
+      } else {
+        const weightageStatus = getComponentWeightageStatus(s);
+        if (weightageStatus && !weightageStatus.ok) {
+          setFormError(
+            `Component weightage for "${s.subjectName || "subject"}" must total 100 (currently ${weightageStatus.total})`,
+          );
+          return;
+        }
+      }
     }
 
     const payload = {
       ...form,
 
-      semester: form.institutionType === "COLLEGE" ? Number(form.semester) : null,
-      totalSemesters: form.institutionType === "COLLEGE" ? Number(form.totalSemesters) : null,
+      semester:
+        form.institutionType === "COLLEGE" ? Number(form.semester) : null,
+      totalSemesters:
+        form.institutionType === "COLLEGE" ? Number(form.totalSemesters) : null,
 
       classId: form.institutionType === "SCHOOL" ? form.classId : null,
       programId: form.institutionType === "COLLEGE" ? form.programId : null,
@@ -405,18 +662,39 @@ export default function ExamsPage() {
       passingPercentage: Number(form.passingPercentage || 0),
       weightage: Number(form.weightage || 0),
 
-      subjects: form.subjects.map((subject) => ({
-        ...subject,
-        subject: subject.subject,
-        passingMarks: Number(subject.passingMarks || 0),
-        weightage: Number(subject.weightage || 0),
-        components: subject.components.map((component) => ({
-          ...component,
-          maxMarks: Number(component.maxMarks || 0),
-          passingMarks: Number(component.passingMarks || 0),
-          weightage: Number(component.weightage || 0),
-        })),
-      })),
+      subjects: form.subjects.map((subject) => {
+        const base = {
+          subject: subject.subject,
+          subjectName: subject.subjectName,
+          subjectCode: subject.subjectCode,
+          subjectType: subject.subjectType,
+          optionalGroup: subject.optionalGroup,
+          passingMarks: Number(subject.passingMarks || 0),
+          weightage: Number(subject.weightage || 0),
+          isOptional: subject.isOptional,
+        };
+
+        // FIX: direct mode mein components empty bhejte hain, maxMarks
+        // subject-level se; component mode mein components bhejte hain,
+        // maxMarks backend khud sum kar leta hai.
+        if (subject.useComponents) {
+          return {
+            ...base,
+            components: subject.components.map((component) => ({
+              ...component,
+              maxMarks: Number(component.maxMarks || 0),
+              passingMarks: Number(component.passingMarks || 0),
+              weightage: Number(component.weightage || 0),
+            })),
+          };
+        }
+
+        return {
+          ...base,
+          components: [],
+          maxMarks: Number(subject.maxMarks || 0),
+        };
+      }),
     };
 
     try {
@@ -455,13 +733,23 @@ export default function ExamsPage() {
   // TOTAL MARKS
   // ===================================================
 
-  const getSubjectTotal = (subject) =>
-    subject.components?.reduce((total, component) => total + Number(component.maxMarks || 0), 0) || 0;
+  // FIX: direct-mode subject ke liye maxMarks seedhe subject se aata
+  // hai (components empty hote hain), isliye components-sum fallback
+  // se pehle subject.maxMarks ko priority di.
+  const getSubjectTotal = (subject) => {
+    if (subject.components?.length) {
+      return subject.components.reduce(
+        (total, component) => total + Number(component.maxMarks || 0),
+        0,
+      );
+    }
+    return Number(subject.maxMarks || 0);
+  };
 
   const getExamTotal = (exam) =>
     exam.subjects?.reduce(
-      (total, subject) => total + Number(subject.maxMarks || getSubjectTotal(subject) || 0),
-      0
+      (total, subject) => total + getSubjectTotal(subject),
+      0,
     ) || 0;
 
   // ===================================================
@@ -469,10 +757,24 @@ export default function ExamsPage() {
   // ===================================================
 
   return (
-    <Box sx={{ minHeight: "100vh", bgcolor: "#f7f8fc", p: { xs: 1.5, sm: 2, md: 3 } }}>
+    <Box
+      sx={{
+        minHeight: "100vh",
+        bgcolor: "#f7f8fc",
+        p: { xs: 1.5, sm: 2, md: 3 },
+      }}
+    >
       {/* HEADER */}
-      <Card elevation={0} sx={{ borderRadius: 3, mb: 2, border: "1px solid #ececf2" }}>
-        <CardContent sx={{ p: { xs: 2, md: 2.5 }, "&:last-child": { pb: { xs: 2, md: 2.5 } } }}>
+      <Card
+        elevation={0}
+        sx={{ borderRadius: 3, mb: 2, border: "1px solid #ececf2" }}
+      >
+        <CardContent
+          sx={{
+            p: { xs: 2, md: 2.5 },
+            "&:last-child": { pb: { xs: 2, md: 2.5 } },
+          }}
+        >
           <Stack
             direction={{ xs: "column", md: "row" }}
             justifyContent="space-between"
@@ -484,7 +786,11 @@ export default function ExamsPage() {
                 <Event />
               </Avatar>
               <Box>
-                <Typography variant="h5" fontWeight={800} sx={{ fontSize: { xs: "1.2rem", md: "1.5rem" } }}>
+                <Typography
+                  variant="h5"
+                  fontWeight={800}
+                  sx={{ fontSize: { xs: "1.2rem", md: "1.5rem" } }}
+                >
                   Exams
                 </Typography>
                 <Typography variant="body2" color="text.secondary">
@@ -497,7 +803,14 @@ export default function ExamsPage() {
               variant="contained"
               startIcon={<Add />}
               onClick={openCreate}
-              sx={{ bgcolor: PURPLE, borderRadius: 2, px: 2.5, py: 1.2, fontWeight: 700, "&:hover": { bgcolor: "#57109a" } }}
+              sx={{
+                bgcolor: PURPLE,
+                borderRadius: 2,
+                px: 2.5,
+                py: 1.2,
+                fontWeight: 700,
+                "&:hover": { bgcolor: "#57109a" },
+              }}
             >
               Create Exam
             </Button>
@@ -506,7 +819,10 @@ export default function ExamsPage() {
       </Card>
 
       {/* FILTERS */}
-      <Card elevation={0} sx={{ borderRadius: 3, mb: 2, border: "1px solid #ececf2" }}>
+      <Card
+        elevation={0}
+        sx={{ borderRadius: 3, mb: 2, border: "1px solid #ececf2" }}
+      >
         <CardContent>
           <Grid container spacing={1.5}>
             <Grid size={{ xs: 12, md: 5 }}>
@@ -528,7 +844,10 @@ export default function ExamsPage() {
 
             <Grid size={{ xs: 6, md: 3 }}>
               <FormControl fullWidth size="small">
-                <Select value={institutionType} onChange={(e) => setInstitutionType(e.target.value)}>
+                <Select
+                  value={institutionType}
+                  onChange={(e) => setInstitutionType(e.target.value)}
+                >
                   <MenuItem value="ALL">All Institutions</MenuItem>
                   <MenuItem value="SCHOOL">School</MenuItem>
                   <MenuItem value="COLLEGE">College</MenuItem>
@@ -538,7 +857,10 @@ export default function ExamsPage() {
 
             <Grid size={{ xs: 6, md: 3 }}>
               <FormControl fullWidth size="small">
-                <Select value={status} onChange={(e) => setStatus(e.target.value)}>
+                <Select
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value)}
+                >
                   <MenuItem value="ALL">All Status</MenuItem>
                   {STATUS_OPTIONS.map((item) => (
                     <MenuItem key={item.value} value={item.value}>
@@ -574,13 +896,32 @@ export default function ExamsPage() {
       )}
 
       {isLoading ? (
-        <Box sx={{ minHeight: 250, display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <Box
+          sx={{
+            minHeight: 250,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
           <CircularProgress sx={{ color: PURPLE }} />
         </Box>
       ) : exams.length === 0 ? (
-        <Card elevation={0} sx={{ borderRadius: 3, border: "1px solid #ececf2" }}>
+        <Card
+          elevation={0}
+          sx={{ borderRadius: 3, border: "1px solid #ececf2" }}
+        >
           <CardContent sx={{ py: 7, textAlign: "center" }}>
-            <Avatar sx={{ mx: "auto", mb: 2, bgcolor: "#f0e7f8", color: PURPLE, width: 60, height: 60 }}>
+            <Avatar
+              sx={{
+                mx: "auto",
+                mb: 2,
+                bgcolor: "#f0e7f8",
+                color: PURPLE,
+                width: 60,
+                height: 60,
+              }}
+            >
               <MenuBook />
             </Avatar>
             <Typography fontWeight={800} variant="h6">
@@ -589,7 +930,12 @@ export default function ExamsPage() {
             <Typography color="text.secondary" sx={{ mb: 2 }}>
               Create your first exam to get started.
             </Typography>
-            <Button variant="contained" startIcon={<Add />} onClick={openCreate} sx={{ bgcolor: PURPLE, borderRadius: 2 }}>
+            <Button
+              variant="contained"
+              startIcon={<Add />}
+              onClick={openCreate}
+              sx={{ bgcolor: PURPLE, borderRadius: 2 }}
+            >
               Create Exam
             </Button>
           </CardContent>
@@ -605,11 +951,19 @@ export default function ExamsPage() {
                   borderRadius: 3,
                   border: "1px solid #ececf2",
                   transition: "all .2s ease",
-                  "&:hover": { transform: "translateY(-2px)", boxShadow: "0 8px 25px rgba(0,0,0,.07)" },
+                  "&:hover": {
+                    transform: "translateY(-2px)",
+                    boxShadow: "0 8px 25px rgba(0,0,0,.07)",
+                  },
                 }}
               >
                 <CardContent>
-                  <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
+                  <Stack
+                    direction="row"
+                    justifyContent="space-between"
+                    alignItems="flex-start"
+                    spacing={1}
+                  >
                     <Box>
                       <Typography fontWeight={800} sx={{ lineHeight: 1.3 }}>
                         {exam.examName}
@@ -620,15 +974,20 @@ export default function ExamsPage() {
                     </Box>
                     <Chip
                       size="small"
+                      icon={
+                        exam.status === "PUBLISHED" ? (
+                          <Lock sx={{ fontSize: 14 }} />
+                        ) : undefined
+                      }
                       label={exam.status}
                       color={
                         exam.status === "PUBLISHED"
                           ? "success"
                           : exam.status === "OPEN"
-                          ? "info"
-                          : exam.status === "LOCKED"
-                          ? "error"
-                          : "default"
+                            ? "info"
+                            : exam.status === "LOCKED"
+                              ? "error"
+                              : "default"
                       }
                     />
                   </Stack>
@@ -638,16 +997,22 @@ export default function ExamsPage() {
                   <Stack spacing={1}>
                     <Stack direction="row" spacing={1} alignItems="center">
                       <School fontSize="small" sx={{ color: PURPLE }} />
-                      <Typography variant="body2">{exam.institutionType}</Typography>
+                      <Typography variant="body2">
+                        {exam.institutionType}
+                      </Typography>
                     </Stack>
 
                     <Stack direction="row" spacing={1} alignItems="center">
                       <CalendarMonth fontSize="small" sx={{ color: PURPLE }} />
-                      <Typography variant="body2">{exam.academicYear}</Typography>
+                      <Typography variant="body2">
+                        {exam.academicYear}
+                      </Typography>
                     </Stack>
 
                     <Typography variant="body2" color="text.secondary">
-                      {EXAM_CATEGORIES.find((item) => item.value === exam.examCategory)?.label || exam.examCategory}
+                      {EXAM_CATEGORIES.find(
+                        (item) => item.value === exam.examCategory,
+                      )?.label || exam.examCategory}
                     </Typography>
 
                     {exam.institutionType === "SCHOOL" ? (
@@ -657,29 +1022,77 @@ export default function ExamsPage() {
                       </Typography>
                     ) : (
                       <Typography variant="body2" color="text.secondary">
-                        {exam.program?.name || "Program"} — Semester {exam.semester || "N/A"}
+                        {exam.program?.name || "Program"} — Semester{" "}
+                        {exam.semester || "N/A"}
                       </Typography>
                     )}
 
                     <Stack direction="row" spacing={1} flexWrap="wrap">
-                      <Chip size="small" variant="outlined" label={`${exam.subjects?.length || 0} Subjects`} />
-                      <Chip size="small" variant="outlined" label={`${getExamTotal(exam)} Marks`} />
-                      {exam.isFinal && <Chip size="small" color="secondary" label="Final Exam" />}
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        label={`${exam.subjects?.length || 0} Subjects`}
+                      />
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        label={`${getExamTotal(exam)} Marks`}
+                      />
+                      {exam.isFinal && (
+                        <Chip
+                          size="small"
+                          color="secondary"
+                          label="Final Exam"
+                        />
+                      )}
                     </Stack>
                   </Stack>
 
                   <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
-                    <Button fullWidth size="small" variant="outlined" startIcon={<Visibility />} onClick={() => handleView(exam)}>
+                    <Button
+                      fullWidth
+                      size="small"
+                      variant="outlined"
+                      startIcon={<Visibility />}
+                      onClick={() => handleView(exam)}
+                    >
                       View
                     </Button>
 
-                    <IconButton onClick={() => openEdit(exam)} sx={{ border: "1px solid #ddd", borderRadius: 2 }}>
-                      <Edit fontSize="small" />
-                    </IconButton>
+                    <Tooltip
+                      title={
+                        exam.status === "PUBLISHED"
+                          ? "Only basic details can be edited"
+                          : "Edit"
+                      }
+                    >
+                      <IconButton
+                        onClick={() => openEdit(exam)}
+                        sx={{ border: "1px solid #ddd", borderRadius: 2 }}
+                      >
+                        <Edit fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+
+                    {/* FIX: naya — Duplicate button. Har status (DRAFT/OPEN/
+                        PUBLISHED/LOCKED) ke exam pe available hai, kyunki ye
+                        naya exam banata hai, existing ko touch nahi karta. */}
+                    <Tooltip title="Duplicate this exam (same subjects)">
+                      <IconButton
+                        onClick={() => openDuplicate(exam)}
+                        sx={{ border: "1px solid #ddd", borderRadius: 2 }}
+                      >
+                        <ContentCopy fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
 
                     <IconButton
                       color="error"
-                      disabled={exam.status === "PUBLISHED" || exam.status === "LOCKED" || deleteMutation.isPending}
+                      disabled={
+                        exam.status === "PUBLISHED" ||
+                        exam.status === "LOCKED" ||
+                        deleteMutation.isPending
+                      }
                       onClick={() => handleDelete(exam)}
                       sx={{ border: "1px solid #ddd", borderRadius: 2 }}
                     >
@@ -699,7 +1112,9 @@ export default function ExamsPage() {
         onClose={closeDialog}
         fullWidth
         maxWidth="lg"
-        PaperProps={{ sx: { borderRadius: { xs: 0, sm: 3 }, maxHeight: "95vh" } }}
+        PaperProps={{
+          sx: { borderRadius: { xs: 0, sm: 3 }, maxHeight: "95vh" },
+        }}
       >
         <DialogTitle sx={{ bgcolor: PURPLE, color: "#fff", fontWeight: 800 }}>
           {editingExam ? "Edit Exam" : "Create Exam"}
@@ -709,8 +1124,19 @@ export default function ExamsPage() {
           <Stack spacing={2} sx={{ mt: 1 }}>
             {formError && <Alert severity="error">{formError}</Alert>}
 
+            {isPublishedLocked && (
+              <Alert severity="info" icon={<Lock fontSize="small" />}>
+                This exam is Published — only name, code, period, syllabus
+                notes, status and dates can be changed. Subjects, marks and
+                weightage are locked.
+              </Alert>
+            )}
+
             {/* BASIC INFORMATION */}
-            <Card elevation={0} sx={{ borderRadius: 2.5, border: "1px solid #e8e8ee" }}>
+            <Card
+              elevation={0}
+              sx={{ borderRadius: 2.5, border: "1px solid #e8e8ee" }}
+            >
               <CardContent>
                 <Typography fontWeight={800} sx={{ mb: 2 }}>
                   Basic Information
@@ -732,7 +1158,9 @@ export default function ExamsPage() {
                       fullWidth
                       label="Exam Code"
                       value={form.examCode}
-                      onChange={(e) => updateForm("examCode", e.target.value.toUpperCase())}
+                      onChange={(e) =>
+                        updateForm("examCode", e.target.value.toUpperCase())
+                      }
                     />
                   </Grid>
 
@@ -741,7 +1169,10 @@ export default function ExamsPage() {
                       fullWidth
                       label="Academic Year"
                       value={form.academicYear}
-                      onChange={(e) => updateForm("academicYear", e.target.value)}
+                      disabled={isPublishedLocked}
+                      onChange={(e) =>
+                        updateForm("academicYear", e.target.value)
+                      }
                     />
                   </Grid>
 
@@ -751,7 +1182,10 @@ export default function ExamsPage() {
                       select
                       label="Institution"
                       value={form.institutionType}
-                      onChange={(e) => updateForm("institutionType", e.target.value)}
+                      disabled={isPublishedLocked}
+                      onChange={(e) =>
+                        updateForm("institutionType", e.target.value)
+                      }
                     >
                       <MenuItem value="SCHOOL">School</MenuItem>
                       <MenuItem value="COLLEGE">College</MenuItem>
@@ -765,6 +1199,7 @@ export default function ExamsPage() {
                         select
                         label="Class"
                         value={form.classId}
+                        disabled={isPublishedLocked}
                         onChange={(e) => updateForm("classId", e.target.value)}
                       >
                         {classesLoading ? (
@@ -789,16 +1224,20 @@ export default function ExamsPage() {
                           select
                           label="Program"
                           value={form.programId}
+                          disabled={isPublishedLocked}
                           onChange={(e) => handleProgramChange(e.target.value)}
                         >
                           {programsLoading ? (
                             <MenuItem disabled>Loading programs...</MenuItem>
                           ) : programs.length === 0 ? (
-                            <MenuItem disabled>No programs found — create one first</MenuItem>
+                            <MenuItem disabled>
+                              No programs found — create one first
+                            </MenuItem>
                           ) : (
                             programs.map((program) => (
                               <MenuItem key={program._id} value={program._id}>
-                                {program.name} {program.code ? `(${program.code})` : ""}
+                                {program.name}{" "}
+                                {program.code ? `(${program.code})` : ""}
                               </MenuItem>
                             ))
                           )}
@@ -811,7 +1250,10 @@ export default function ExamsPage() {
                           type="number"
                           label="Semester"
                           value={form.semester}
-                          onChange={(e) => updateForm("semester", e.target.value)}
+                          disabled={isPublishedLocked}
+                          onChange={(e) =>
+                            updateForm("semester", e.target.value)
+                          }
                         />
                       </Grid>
 
@@ -821,7 +1263,10 @@ export default function ExamsPage() {
                           type="number"
                           label="Total Semesters"
                           value={form.totalSemesters}
-                          onChange={(e) => updateForm("totalSemesters", e.target.value)}
+                          disabled={isPublishedLocked}
+                          onChange={(e) =>
+                            updateForm("totalSemesters", e.target.value)
+                          }
                           helperText="Auto-filled from program"
                         />
                       </Grid>
@@ -834,7 +1279,10 @@ export default function ExamsPage() {
                       select
                       label="Exam Category"
                       value={form.examCategory}
-                      onChange={(e) => updateForm("examCategory", e.target.value)}
+                      disabled={isPublishedLocked}
+                      onChange={(e) =>
+                        updateForm("examCategory", e.target.value)
+                      }
                     >
                       {EXAM_CATEGORIES.map((item) => (
                         <MenuItem key={item.value} value={item.value}>
@@ -848,7 +1296,10 @@ export default function ExamsPage() {
             </Card>
 
             {/* SCHEDULE */}
-            <Card elevation={0} sx={{ borderRadius: 2.5, border: "1px solid #e8e8ee" }}>
+            <Card
+              elevation={0}
+              sx={{ borderRadius: 2.5, border: "1px solid #e8e8ee" }}
+            >
               <CardContent>
                 <Typography fontWeight={800} sx={{ mb: 2 }}>
                   Exam Schedule
@@ -881,7 +1332,8 @@ export default function ExamsPage() {
                     <TextField
                       fullWidth
                       label="Period Name"
-                      placeholder="Term 1 / Semester Exam"
+                      placeholder="Term 1 / Semester Exam / Unit Test 1"
+                      helperText="Also used to tell apart repeats of the same category (e.g. Unit Test 1 vs 2)"
                       value={form.periodName}
                       onChange={(e) => updateForm("periodName", e.target.value)}
                     />
@@ -891,9 +1343,21 @@ export default function ExamsPage() {
             </Card>
 
             {/* SUBJECTS */}
-            <Card elevation={0} sx={{ borderRadius: 2.5, border: "1px solid #e8e8ee" }}>
+            <Card
+              elevation={0}
+              sx={{
+                borderRadius: 2.5,
+                border: "1px solid #e8e8ee",
+                opacity: isPublishedLocked ? 0.6 : 1,
+              }}
+            >
               <CardContent>
-                <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" spacing={1} sx={{ mb: 2 }}>
+                <Stack
+                  direction={{ xs: "column", sm: "row" }}
+                  justifyContent="space-between"
+                  spacing={1}
+                  sx={{ mb: 2 }}
+                >
                   <Box>
                     <Typography fontWeight={800}>Subjects & Marks</Typography>
                     <Typography variant="caption" color="text.secondary">
@@ -904,6 +1368,7 @@ export default function ExamsPage() {
                   <Button
                     startIcon={<Add />}
                     variant="outlined"
+                    disabled={isPublishedLocked}
                     onClick={addSubject}
                     sx={{ borderColor: PURPLE, color: PURPLE, borderRadius: 2 }}
                   >
@@ -911,171 +1376,407 @@ export default function ExamsPage() {
                   </Button>
                 </Stack>
 
+                {/* FIX: naya — "Copy Subjects From" dropdown. Sirf naya exam
+                    banate waqt dikhta hai (edit mein subjects already bhare
+                    hain aur PUBLISHED exam mein locked hain). Same class ke
+                    liye naya exam-category banate waqt, ya kisi bhi doosre
+                    exam se subjects list uthane ke liye — bina Duplicate flow
+                    mein wapas jaaye. */}
+                {!editingExam && (
+                  <TextField
+                    fullWidth
+                    select
+                    size="small"
+                    label="Copy Subjects From Existing Exam (optional)"
+                    value={copySourceExamId}
+                    onChange={(e) => handleCopySubjectsFrom(e.target.value)}
+                    helperText="Pick a previous exam to instantly fill the same subjects below, then adjust as needed"
+                    sx={{ mb: 2 }}
+                  >
+                    <MenuItem value="">— Don't copy —</MenuItem>
+                    {copySourceOptions.length === 0 ? (
+                      <MenuItem disabled>
+                        No exams with subjects found for this institution type
+                      </MenuItem>
+                    ) : (
+                      copySourceOptions.map((item) => (
+                        <MenuItem key={item._id} value={item._id}>
+                          {item.examName}
+                          {item.class?.className
+                            ? ` — ${item.class.className}${item.class.section ? ` ${item.class.section}` : ""}`
+                            : ""}
+                          {item.program?.name
+                            ? ` — ${item.program.name} Sem ${item.semester || ""}`
+                            : ""}
+                          {` (${item.academicYear})`}
+                        </MenuItem>
+                      ))
+                    )}
+                  </TextField>
+                )}
+
                 <Stack spacing={2}>
-                  {form.subjects.map((subject, subjectIndex) => (
-                    <Paper key={subjectIndex} elevation={0} sx={{ p: { xs: 1.5, md: 2 }, border: "1px solid #e2e2e8", borderRadius: 2.5 }}>
-                      <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
-                        <Typography fontWeight={800}>Subject {subjectIndex + 1}</Typography>
-                        {form.subjects.length > 1 && (
-                          <IconButton color="error" onClick={() => removeSubject(subjectIndex)}>
-                            <Delete />
-                          </IconButton>
-                        )}
-                      </Stack>
+                  {form.subjects.map((subject, subjectIndex) => {
+                    const weightageStatus =
+                      getComponentWeightageStatus(subject);
 
-                      <Grid container spacing={1.5}>
-                        {/* SUBJECT — dropdown from master list */}
-                        <Grid size={{ xs: 12, md: 4 }}>
-                          <TextField
-                            fullWidth
-                            required
-                            select
-                            label="Subject"
-                            value={subject.subject}
-                            onChange={(e) => handleSubjectSelect(subjectIndex, e.target.value)}
-                          >
-                            {subjectsLoading ? (
-                              <MenuItem disabled>Loading subjects...</MenuItem>
-                            ) : subjects.length === 0 ? (
-                              <MenuItem disabled>No subjects found — create one first</MenuItem>
-                            ) : (
-                              subjects.map((s) => (
-                                <MenuItem key={s._id} value={s._id}>
-                                  {s.name} {s.code ? `(${s.code})` : ""}
-                                </MenuItem>
-                              ))
-                            )}
-                          </TextField>
-                        </Grid>
-
-                        <Grid size={{ xs: 12, md: 3 }}>
-                          <TextField
-                            fullWidth
-                            label="Subject Code"
-                            value={subject.subjectCode}
-                            disabled
-                            helperText="From subject master"
-                          />
-                        </Grid>
-
-                        <Grid size={{ xs: 12, md: 3 }}>
-                          <TextField
-                            fullWidth
-                            select
-                            label="Subject Type"
-                            value={subject.subjectType}
-                            onChange={(e) => updateSubject(subjectIndex, "subjectType", e.target.value)}
-                          >
-                            {SUBJECT_TYPES.map((item) => (
-                              <MenuItem key={item.value} value={item.value}>
-                                {item.label}
-                              </MenuItem>
-                            ))}
-                          </TextField>
-                        </Grid>
-
-                        <Grid size={{ xs: 6, md: 2 }}>
-                          <TextField
-                            fullWidth
-                            type="number"
-                            label="Passing Marks"
-                            value={subject.passingMarks}
-                            onChange={(e) => updateSubject(subjectIndex, "passingMarks", e.target.value)}
-                          />
-                        </Grid>
-
-                        <Grid size={{ xs: 6, md: 2 }}>
-                          <TextField
-                            fullWidth
-                            type="number"
-                            label="Weightage %"
-                            value={subject.weightage}
-                            onChange={(e) => updateSubject(subjectIndex, "weightage", e.target.value)}
-                          />
-                        </Grid>
-
-                        <Grid size={{ xs: 12, md: 2 }}>
-                          <Chip label={`${getSubjectTotal(subject)} Marks`} sx={{ height: 40, width: "100%" }} />
-                        </Grid>
-                      </Grid>
-
-                      {/* COMPONENTS */}
-                      <Box sx={{ mt: 2 }}>
-                        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
-                          <Typography variant="body2" fontWeight={700}>
-                            Components
+                    return (
+                      <Paper
+                        key={subjectIndex}
+                        elevation={0}
+                        sx={{
+                          p: { xs: 1.5, md: 2 },
+                          border: "1px solid #e2e2e8",
+                          borderRadius: 2.5,
+                        }}
+                      >
+                        <Stack
+                          direction="row"
+                          justifyContent="space-between"
+                          alignItems="center"
+                          sx={{ mb: 1.5 }}
+                        >
+                          <Typography fontWeight={800}>
+                            Subject {subjectIndex + 1}
                           </Typography>
-                          <Button size="small" startIcon={<Add />} onClick={() => addComponent(subjectIndex)}>
-                            Add Component
-                          </Button>
+                          {form.subjects.length > 1 && !isPublishedLocked && (
+                            <IconButton
+                              color="error"
+                              onClick={() => removeSubject(subjectIndex)}
+                            >
+                              <Delete />
+                            </IconButton>
+                          )}
                         </Stack>
 
-                        <Stack spacing={1}>
-                          {subject.components.map((component, componentIndex) => (
-                            <Paper key={componentIndex} elevation={0} sx={{ p: 1, bgcolor: "#f8f8fb", borderRadius: 2 }}>
-                              <Grid container spacing={1} alignItems="center">
-                                <Grid size={{ xs: 12, sm: 5, md: 4 }}>
-                                  <TextField
-                                    fullWidth
-                                    size="small"
-                                    label="Component"
-                                    placeholder="Theory"
-                                    value={component.name}
-                                    onChange={(e) => updateComponent(subjectIndex, componentIndex, "name", e.target.value)}
-                                  />
-                                </Grid>
+                        <Grid container spacing={1.5}>
+                          {/* SUBJECT — dropdown from master list */}
+                          <Grid size={{ xs: 12, md: 4 }}>
+                            <TextField
+                              fullWidth
+                              required
+                              select
+                              label="Subject"
+                              value={subject.subject}
+                              disabled={isPublishedLocked}
+                              onChange={(e) =>
+                                handleSubjectSelect(
+                                  subjectIndex,
+                                  e.target.value,
+                                )
+                              }
+                            >
+                              {subjectsLoading ? (
+                                <MenuItem disabled>
+                                  Loading subjects...
+                                </MenuItem>
+                              ) : subjects.length === 0 ? (
+                                <MenuItem disabled>
+                                  No subjects found — create one first
+                                </MenuItem>
+                              ) : (
+                                subjects.map((s) => (
+                                  <MenuItem key={s._id} value={s._id}>
+                                    {s.name} {s.code ? `(${s.code})` : ""}
+                                  </MenuItem>
+                                ))
+                              )}
+                            </TextField>
+                          </Grid>
 
-                                <Grid size={{ xs: 6, sm: 2 }}>
-                                  <TextField
-                                    fullWidth
-                                    size="small"
-                                    type="number"
-                                    label="Max"
-                                    value={component.maxMarks}
-                                    onChange={(e) => updateComponent(subjectIndex, componentIndex, "maxMarks", e.target.value)}
-                                  />
-                                </Grid>
+                          <Grid size={{ xs: 12, md: 3 }}>
+                            <TextField
+                              fullWidth
+                              label="Subject Code"
+                              value={subject.subjectCode}
+                              disabled
+                              helperText="From subject master"
+                            />
+                          </Grid>
 
-                                <Grid size={{ xs: 6, sm: 2 }}>
-                                  <TextField
-                                    fullWidth
-                                    size="small"
-                                    type="number"
-                                    label="Pass"
-                                    value={component.passingMarks}
-                                    onChange={(e) => updateComponent(subjectIndex, componentIndex, "passingMarks", e.target.value)}
-                                  />
-                                </Grid>
+                          <Grid size={{ xs: 12, md: 3 }}>
+                            <TextField
+                              fullWidth
+                              select
+                              label="Subject Type"
+                              value={subject.subjectType}
+                              disabled={isPublishedLocked}
+                              onChange={(e) =>
+                                updateSubject(
+                                  subjectIndex,
+                                  "subjectType",
+                                  e.target.value,
+                                )
+                              }
+                            >
+                              {SUBJECT_TYPES.map((item) => (
+                                <MenuItem key={item.value} value={item.value}>
+                                  {item.label}
+                                </MenuItem>
+                              ))}
+                            </TextField>
+                          </Grid>
 
-                                <Grid size={{ xs: 10, sm: 2 }}>
-                                  <TextField
-                                    fullWidth
-                                    size="small"
-                                    type="number"
-                                    label="Weightage"
-                                    value={component.weightage}
-                                    onChange={(e) => updateComponent(subjectIndex, componentIndex, "weightage", e.target.value)}
-                                  />
-                                </Grid>
+                          <Grid size={{ xs: 6, md: 2 }}>
+                            <TextField
+                              fullWidth
+                              type="number"
+                              label="Passing Marks"
+                              value={subject.passingMarks}
+                              disabled={isPublishedLocked}
+                              onChange={(e) =>
+                                updateSubject(
+                                  subjectIndex,
+                                  "passingMarks",
+                                  e.target.value,
+                                )
+                              }
+                            />
+                          </Grid>
 
-                                <Grid size={{ xs: 2, sm: 1 }}>
-                                  <IconButton color="error" onClick={() => removeComponent(subjectIndex, componentIndex)}>
-                                    <Delete fontSize="small" />
-                                  </IconButton>
-                                </Grid>
-                              </Grid>
-                            </Paper>
-                          ))}
-                        </Stack>
-                      </Box>
-                    </Paper>
-                  ))}
+                          <Grid size={{ xs: 6, md: 2 }}>
+                            <TextField
+                              fullWidth
+                              type="number"
+                              label="Weightage %"
+                              value={subject.weightage}
+                              disabled={isPublishedLocked}
+                              onChange={(e) =>
+                                updateSubject(
+                                  subjectIndex,
+                                  "weightage",
+                                  e.target.value,
+                                )
+                              }
+                            />
+                          </Grid>
+
+                          {/* FIX: naya — Components vs Direct Marks toggle */}
+                          <Grid size={{ xs: 12, md: 4 }}>
+                            <TextField
+                              fullWidth
+                              select
+                              label="Marks Entry Mode"
+                              value={
+                                subject.useComponents ? "components" : "direct"
+                              }
+                              disabled={isPublishedLocked}
+                              onChange={(e) =>
+                                toggleSubjectMode(
+                                  subjectIndex,
+                                  e.target.value === "components",
+                                )
+                              }
+                            >
+                              <MenuItem value="components">
+                                Components (Theory + Practical etc.)
+                              </MenuItem>
+                              <MenuItem value="direct">
+                                Direct Marks (single total)
+                              </MenuItem>
+                            </TextField>
+                          </Grid>
+
+                          {!subject.useComponents && (
+                            <Grid size={{ xs: 12, md: 2 }}>
+                              <TextField
+                                fullWidth
+                                required
+                                type="number"
+                                label="Max Marks"
+                                value={subject.maxMarks}
+                                disabled={isPublishedLocked}
+                                onChange={(e) =>
+                                  updateSubject(
+                                    subjectIndex,
+                                    "maxMarks",
+                                    e.target.value,
+                                  )
+                                }
+                              />
+                            </Grid>
+                          )}
+
+                          <Grid
+                            size={{
+                              xs: 12,
+                              md: subject.useComponents ? 2 : 12,
+                            }}
+                          >
+                            <Chip
+                              label={`${getSubjectTotal(subject)} Marks`}
+                              sx={{ height: 40, width: "100%" }}
+                            />
+                          </Grid>
+                        </Grid>
+
+                        {/* COMPONENTS */}
+                        {subject.useComponents && (
+                          <Box sx={{ mt: 2 }}>
+                            <Stack
+                              direction="row"
+                              justifyContent="space-between"
+                              alignItems="center"
+                              sx={{ mb: 1 }}
+                            >
+                              <Typography variant="body2" fontWeight={700}>
+                                Components
+                              </Typography>
+                              <Stack
+                                direction="row"
+                                spacing={1}
+                                alignItems="center"
+                              >
+                                {weightageStatus && (
+                                  <Chip
+                                    size="small"
+                                    color={
+                                      weightageStatus.ok ? "success" : "error"
+                                    }
+                                    label={`Weightage total: ${weightageStatus.total}${weightageStatus.ok ? "" : " (must be 100)"}`}
+                                  />
+                                )}
+                                <Button
+                                  size="small"
+                                  startIcon={<Add />}
+                                  disabled={isPublishedLocked}
+                                  onClick={() => addComponent(subjectIndex)}
+                                >
+                                  Add Component
+                                </Button>
+                              </Stack>
+                            </Stack>
+
+                            <Stack spacing={1}>
+                              {subject.components.map(
+                                (component, componentIndex) => (
+                                  <Paper
+                                    key={componentIndex}
+                                    elevation={0}
+                                    sx={{
+                                      p: 1,
+                                      bgcolor: "#f8f8fb",
+                                      borderRadius: 2,
+                                    }}
+                                  >
+                                    <Grid
+                                      container
+                                      spacing={1}
+                                      alignItems="center"
+                                    >
+                                      <Grid size={{ xs: 12, sm: 5, md: 4 }}>
+                                        <TextField
+                                          fullWidth
+                                          size="small"
+                                          label="Component"
+                                          placeholder="Theory"
+                                          value={component.name}
+                                          disabled={isPublishedLocked}
+                                          onChange={(e) =>
+                                            updateComponent(
+                                              subjectIndex,
+                                              componentIndex,
+                                              "name",
+                                              e.target.value,
+                                            )
+                                          }
+                                        />
+                                      </Grid>
+
+                                      <Grid size={{ xs: 6, sm: 2 }}>
+                                        <TextField
+                                          fullWidth
+                                          size="small"
+                                          type="number"
+                                          label="Max"
+                                          value={component.maxMarks}
+                                          disabled={isPublishedLocked}
+                                          onChange={(e) =>
+                                            updateComponent(
+                                              subjectIndex,
+                                              componentIndex,
+                                              "maxMarks",
+                                              e.target.value,
+                                            )
+                                          }
+                                        />
+                                      </Grid>
+
+                                      <Grid size={{ xs: 6, sm: 2 }}>
+                                        <TextField
+                                          fullWidth
+                                          size="small"
+                                          type="number"
+                                          label="Pass"
+                                          value={component.passingMarks}
+                                          disabled={isPublishedLocked}
+                                          onChange={(e) =>
+                                            updateComponent(
+                                              subjectIndex,
+                                              componentIndex,
+                                              "passingMarks",
+                                              e.target.value,
+                                            )
+                                          }
+                                        />
+                                      </Grid>
+
+                                      <Grid size={{ xs: 10, sm: 2 }}>
+                                        <TextField
+                                          fullWidth
+                                          size="small"
+                                          type="number"
+                                          label="Weightage"
+                                          value={component.weightage}
+                                          disabled={isPublishedLocked}
+                                          onChange={(e) =>
+                                            updateComponent(
+                                              subjectIndex,
+                                              componentIndex,
+                                              "weightage",
+                                              e.target.value,
+                                            )
+                                          }
+                                        />
+                                      </Grid>
+
+                                      <Grid size={{ xs: 2, sm: 1 }}>
+                                        <IconButton
+                                          color="error"
+                                          disabled={isPublishedLocked}
+                                          onClick={() =>
+                                            removeComponent(
+                                              subjectIndex,
+                                              componentIndex,
+                                            )
+                                          }
+                                        >
+                                          <Delete fontSize="small" />
+                                        </IconButton>
+                                      </Grid>
+                                    </Grid>
+                                  </Paper>
+                                ),
+                              )}
+                            </Stack>
+                          </Box>
+                        )}
+                      </Paper>
+                    );
+                  })}
                 </Stack>
               </CardContent>
             </Card>
 
             {/* RESULT SETTINGS */}
-            <Card elevation={0} sx={{ borderRadius: 2.5, border: "1px solid #e8e8ee" }}>
+            <Card
+              elevation={0}
+              sx={{
+                borderRadius: 2.5,
+                border: "1px solid #e8e8ee",
+                opacity: isPublishedLocked ? 0.6 : 1,
+              }}
+            >
               <CardContent>
                 <Typography fontWeight={800} sx={{ mb: 2 }}>
                   Result Settings
@@ -1088,7 +1789,10 @@ export default function ExamsPage() {
                       select
                       label="Calculation Method"
                       value={form.calculationMethod}
-                      onChange={(e) => updateForm("calculationMethod", e.target.value)}
+                      disabled={isPublishedLocked}
+                      onChange={(e) =>
+                        updateForm("calculationMethod", e.target.value)
+                      }
                     >
                       <MenuItem value="DIRECT_TOTAL">Direct Total</MenuItem>
                       <MenuItem value="WEIGHTED">Weighted</MenuItem>
@@ -1101,7 +1805,10 @@ export default function ExamsPage() {
                       select
                       label="Passing Type"
                       value={form.passingType}
-                      onChange={(e) => updateForm("passingType", e.target.value)}
+                      disabled={isPublishedLocked}
+                      onChange={(e) =>
+                        updateForm("passingType", e.target.value)
+                      }
                     >
                       <MenuItem value="NONE">None</MenuItem>
                       <MenuItem value="PERCENTAGE">Percentage</MenuItem>
@@ -1115,8 +1822,12 @@ export default function ExamsPage() {
                       type="number"
                       label="Passing Percentage"
                       value={form.passingPercentage}
-                      disabled={form.passingType !== "PERCENTAGE"}
-                      onChange={(e) => updateForm("passingPercentage", e.target.value)}
+                      disabled={
+                        isPublishedLocked || form.passingType !== "PERCENTAGE"
+                      }
+                      onChange={(e) =>
+                        updateForm("passingPercentage", e.target.value)
+                      }
                     />
                   </Grid>
 
@@ -1142,6 +1853,7 @@ export default function ExamsPage() {
                       type="number"
                       label="Exam Weightage % (for final result)"
                       value={form.weightage}
+                      disabled={isPublishedLocked}
                       onChange={(e) => updateForm("weightage", e.target.value)}
                       helperText="e.g. Half Yearly 30, Annual 70"
                     />
@@ -1153,7 +1865,18 @@ export default function ExamsPage() {
                       select
                       label="Contributes to Final Result?"
                       value={form.resultContribution ? "yes" : "no"}
-                      onChange={(e) => updateForm("resultContribution", e.target.value === "yes")}
+                      disabled={isPublishedLocked || form.isFinal}
+                      helperText={
+                        form.isFinal
+                          ? "Final exam must contribute — locked to Yes"
+                          : ""
+                      }
+                      onChange={(e) =>
+                        updateForm(
+                          "resultContribution",
+                          e.target.value === "yes",
+                        )
+                      }
                     >
                       <MenuItem value="yes">Yes</MenuItem>
                       <MenuItem value="no">No (practice exam)</MenuItem>
@@ -1166,7 +1889,10 @@ export default function ExamsPage() {
                       select
                       label="Is this the Final Exam?"
                       value={form.isFinal ? "yes" : "no"}
-                      onChange={(e) => updateForm("isFinal", e.target.value === "yes")}
+                      disabled={isPublishedLocked}
+                      onChange={(e) =>
+                        handleIsFinalChange(e.target.value === "yes")
+                      }
                       helperText="e.g. Annual / End Semester"
                     >
                       <MenuItem value="no">No</MenuItem>
@@ -1181,7 +1907,9 @@ export default function ExamsPage() {
                       minRows={3}
                       label="Syllabus Description"
                       value={form.syllabusDescription}
-                      onChange={(e) => updateForm("syllabusDescription", e.target.value)}
+                      onChange={(e) =>
+                        updateForm("syllabusDescription", e.target.value)
+                      }
                     />
                   </Grid>
                 </Grid>
@@ -1191,7 +1919,10 @@ export default function ExamsPage() {
         </DialogContent>
 
         <DialogActions sx={{ p: 2, borderTop: "1px solid #eee" }}>
-          <Button onClick={closeDialog} disabled={createMutation.isPending || updateMutation.isPending}>
+          <Button
+            onClick={closeDialog}
+            disabled={createMutation.isPending || updateMutation.isPending}
+          >
             Cancel
           </Button>
 
@@ -1213,19 +1944,34 @@ export default function ExamsPage() {
       </Dialog>
 
       {/* VIEW DIALOG */}
-      <Dialog open={viewOpen} onClose={() => setViewOpen(false)} fullWidth maxWidth="md" PaperProps={{ sx: { borderRadius: 3 } }}>
+      <Dialog
+        open={viewOpen}
+        onClose={() => setViewOpen(false)}
+        fullWidth
+        maxWidth="md"
+        PaperProps={{ sx: { borderRadius: 3 } }}
+      >
         <DialogTitle sx={{ fontWeight: 800 }}>Exam Details</DialogTitle>
 
         <DialogContent>
           {viewExam && (
             <Stack spacing={2}>
-              <Paper elevation={0} sx={{ p: 2, borderRadius: 2, bgcolor: "#f8f5fb" }}>
-                <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" spacing={1}>
+              <Paper
+                elevation={0}
+                sx={{ p: 2, borderRadius: 2, bgcolor: "#f8f5fb" }}
+              >
+                <Stack
+                  direction={{ xs: "column", sm: "row" }}
+                  justifyContent="space-between"
+                  spacing={1}
+                >
                   <Box>
                     <Typography variant="h6" fontWeight={800}>
                       {viewExam.examName}
                     </Typography>
-                    <Typography color="text.secondary">{viewExam.examCode || "No Code"}</Typography>
+                    <Typography color="text.secondary">
+                      {viewExam.examCode || "No Code"}
+                    </Typography>
                   </Box>
                   <Chip label={viewExam.status} />
                 </Stack>
@@ -1236,14 +1982,18 @@ export default function ExamsPage() {
                   <Typography variant="caption" color="text.secondary">
                     Institution
                   </Typography>
-                  <Typography fontWeight={700}>{viewExam.institutionType}</Typography>
+                  <Typography fontWeight={700}>
+                    {viewExam.institutionType}
+                  </Typography>
                 </Grid>
 
                 <Grid size={{ xs: 6, md: 3 }}>
                   <Typography variant="caption" color="text.secondary">
                     Academic Year
                   </Typography>
-                  <Typography fontWeight={700}>{viewExam.academicYear}</Typography>
+                  <Typography fontWeight={700}>
+                    {viewExam.academicYear}
+                  </Typography>
                 </Grid>
 
                 <Grid size={{ xs: 6, md: 3 }}>
@@ -1251,7 +2001,9 @@ export default function ExamsPage() {
                     Category
                   </Typography>
                   <Typography fontWeight={700}>
-                    {EXAM_CATEGORIES.find((item) => item.value === viewExam.examCategory)?.label || viewExam.examCategory}
+                    {EXAM_CATEGORIES.find(
+                      (item) => item.value === viewExam.examCategory,
+                    )?.label || viewExam.examCategory}
                   </Typography>
                 </Grid>
 
@@ -1259,7 +2011,9 @@ export default function ExamsPage() {
                   <Typography variant="caption" color="text.secondary">
                     Total Marks
                   </Typography>
-                  <Typography fontWeight={700}>{getExamTotal(viewExam)}</Typography>
+                  <Typography fontWeight={700}>
+                    {getExamTotal(viewExam)}
+                  </Typography>
                 </Grid>
               </Grid>
 
@@ -1269,27 +2023,60 @@ export default function ExamsPage() {
 
               <Stack spacing={1.5}>
                 {viewExam.subjects?.map((subject, index) => (
-                  <Paper key={index} elevation={0} sx={{ p: 1.5, border: "1px solid #e5e5ea", borderRadius: 2 }}>
-                    <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" spacing={1}>
+                  <Paper
+                    key={index}
+                    elevation={0}
+                    sx={{
+                      p: 1.5,
+                      border: "1px solid #e5e5ea",
+                      borderRadius: 2,
+                    }}
+                  >
+                    <Stack
+                      direction={{ xs: "column", sm: "row" }}
+                      justifyContent="space-between"
+                      spacing={1}
+                    >
                       <Box>
-                        <Typography fontWeight={800}>{subject.subjectName}</Typography>
+                        <Typography fontWeight={800}>
+                          {subject.subjectName}
+                        </Typography>
                         <Typography variant="caption" color="text.secondary">
                           {subject.subjectCode} • {subject.subjectType}
                         </Typography>
                       </Box>
-                      <Chip size="small" label={`${subject.maxMarks || getSubjectTotal(subject)} Marks`} />
+                      <Chip
+                        size="small"
+                        label={`${getSubjectTotal(subject)} Marks`}
+                      />
                     </Stack>
 
-                    <Stack spacing={0.5} sx={{ mt: 1 }}>
-                      {subject.components?.map((component, componentIndex) => (
-                        <Stack key={componentIndex} direction="row" justifyContent="space-between">
-                          <Typography variant="body2">{component.name}</Typography>
-                          <Typography variant="body2" fontWeight={700}>
-                            {component.maxMarks} marks
-                          </Typography>
-                        </Stack>
-                      ))}
-                    </Stack>
+                    {subject.components?.length > 0 ? (
+                      <Stack spacing={0.5} sx={{ mt: 1 }}>
+                        {subject.components.map((component, componentIndex) => (
+                          <Stack
+                            key={componentIndex}
+                            direction="row"
+                            justifyContent="space-between"
+                          >
+                            <Typography variant="body2">
+                              {component.name}
+                            </Typography>
+                            <Typography variant="body2" fontWeight={700}>
+                              {component.maxMarks} marks
+                            </Typography>
+                          </Stack>
+                        ))}
+                      </Stack>
+                    ) : (
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        sx={{ display: "block", mt: 0.5 }}
+                      >
+                        Direct marks (no components)
+                      </Typography>
+                    )}
                   </Paper>
                 ))}
               </Stack>

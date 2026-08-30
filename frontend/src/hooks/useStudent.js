@@ -1,18 +1,21 @@
 "use client";
 
-import {
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { toast } from "react-toastify";
 
 import {
   createStudent,
   getStudents,
+  getStudentsByClass,
+  getStudentsByProgram,
+  updateStudentCredentials,
   getMyStudentProfile,
   updateMyStudentProfile,
+  uploadMyStudentAadhar,
+  getStudentStatistics,
+  getStudentsMissingDocument,
+  getStudentsMissingAadhar,
   getStudentById,
   updateStudentByAdmin,
   deleteStudent,
@@ -27,7 +30,10 @@ import {
   deleteMyStudentDocument,
   markStudentLeft,
   reactivateStudent,
-  getLeftStudents,  importStudents,
+  getLeftStudents,
+  verifyStudentProfile,
+  unverifyStudentProfile,
+  importStudents,
   exportStudents,
 } from "@/services/studentService";
 
@@ -38,10 +44,8 @@ import {
 export const studentKeys = {
   all: ["students"],
 
-  // All student lists
   lists: () => [...studentKeys.all, "list"],
 
-  // Main paginated student list
   list: (params = {}) => [
     ...studentKeys.lists(),
     {
@@ -50,12 +54,11 @@ export const studentKeys = {
       search: params.search || "",
       classId: params.classId || "",
       status: params.status || "",
+      institutionType: params.institutionType || "",
+      academicYear: params.academicYear || "",
     },
   ],
 
-  // Students by class
-  // IMPORTANT:
-  // Class filtering is now handled by the paginated /students API.
   byClass: (classId, params = {}) => [
     ...studentKeys.all,
     "by-class",
@@ -65,24 +68,59 @@ export const studentKeys = {
       limit: Number(params.limit) || 20,
       search: params.search || "",
       status: params.status || "",
+      academicYear: params.academicYear || "",
     },
   ],
 
-  // Single student
-  profile: (studentId) => [
+  byProgram: (programId, params = {}) => [
     ...studentKeys.all,
-    "profile",
-    studentId,
+    "by-program",
+    programId,
+    {
+      currentSemester: params.currentSemester || "",
+      academicYear: params.academicYear || "",
+      status: params.status || "",
+    },
   ],
 
-  // Current student
+  profile: (studentId) => [...studentKeys.all, "profile", studentId],
+
   me: ["students", "me"],
 
-  // My documents
   myDocuments: ["students", "me", "documents"],
 
-  // Left students
   left: () => [...studentKeys.all, "left"],
+
+  statistics: (params = {}) => [
+    ...studentKeys.all,
+    "statistics",
+    {
+      academicYear: params.academicYear || "",
+    },
+  ],
+
+  missingDocuments: (params = {}) => [
+    ...studentKeys.all,
+    "missing-documents",
+    {
+      page: Number(params.page) || 1,
+      limit: Number(params.limit) || 20,
+      type: params.type || "",
+      classId: params.classId || "",
+      academicYear: params.academicYear || "",
+    },
+  ],
+
+  missingAadhar: (params = {}) => [
+    ...studentKeys.all,
+    "missing-aadhar",
+    {
+      page: Number(params.page) || 1,
+      limit: Number(params.limit) || 20,
+      type: params.type || "ANY",
+      classId: params.classId || "",
+    },
+  ],
 };
 
 // ======================================================
@@ -96,6 +134,37 @@ function getErrorMessage(error, fallback) {
     error?.message ||
     fallback
   );
+}
+
+// ======================================================
+// ERROR HELPER — BLOB RESPONSES
+//
+// Endpoints using { responseType: "blob" } (PDF/XLSX downloads)
+// still return a Blob body on error responses, even when the
+// server sent JSON. getErrorMessage() can't read into a Blob
+// synchronously, so it silently falls back to the generic
+// message. This variant parses the blob first, then falls back
+// to getErrorMessage() for the non-blob case.
+//
+// Kept separate (async) instead of changing getErrorMessage()
+// itself, since that helper is called synchronously in ~20
+// other onError handlers in this file.
+// ======================================================
+
+async function getBlobErrorMessage(error, fallback) {
+  const data = error?.response?.data;
+
+  if (typeof Blob !== "undefined" && data instanceof Blob) {
+    try {
+      const text = await data.text();
+      const parsed = JSON.parse(text);
+      return parsed?.message || parsed?.error || fallback;
+    } catch {
+      // Not a JSON blob (e.g. an actual partial PDF/xlsx stream) — fall through.
+    }
+  }
+
+  return getErrorMessage(error, fallback);
 }
 
 // ======================================================
@@ -141,15 +210,30 @@ function safeFilename(value = "student") {
 }
 
 // ======================================================
-// INVALIDATE CLASS LISTS
+// INVALIDATE HELPERS
 // ======================================================
 
 function invalidateByClassLists(queryClient) {
   queryClient.invalidateQueries({
     predicate: (query) =>
-      query.queryKey?.[0] === "students" &&
-      query.queryKey?.[1] === "by-class",
+      query.queryKey?.[0] === "students" && query.queryKey?.[1] === "by-class",
   });
+}
+
+function invalidateMissingReports(queryClient) {
+  queryClient.invalidateQueries({
+    predicate: (query) =>
+      query.queryKey?.[0] === "students" &&
+      (query.queryKey?.[1] === "missing-documents" ||
+        query.queryKey?.[1] === "missing-aadhar"),
+  });
+}
+
+function invalidateStudentData(queryClient) {
+  queryClient.invalidateQueries({ queryKey: studentKeys.lists() });
+  invalidateByClassLists(queryClient);
+  queryClient.invalidateQueries({ queryKey: studentKeys.statistics() });
+  invalidateMissingReports(queryClient);
 }
 
 // ======================================================
@@ -164,20 +248,11 @@ export function useCreateStudent() {
 
     onSuccess: () => {
       toast.success("Student created successfully");
-
-      // Refresh all paginated student lists
-      queryClient.invalidateQueries({
-        queryKey: studentKeys.lists(),
-      });
-
-      // Refresh class-specific lists
-      invalidateByClassLists(queryClient);
+      invalidateStudentData(queryClient);
     },
 
     onError: (error) => {
-      toast.error(
-        getErrorMessage(error, "Failed to create student")
-      );
+      toast.error(getErrorMessage(error, "Failed to create student"));
     },
   });
 }
@@ -192,23 +267,16 @@ export function useMyStudentProfile(options = {}) {
 
     queryFn: async () => {
       const res = await getMyStudentProfile();
-
       return res?.data?.data ?? res?.data ?? null;
     },
 
     staleTime: 1000 * 60 * 5,
-
     refetchOnWindowFocus: false,
-
     retry: 1,
 
     ...options,
   });
 }
-
-// ======================================================
-// UPDATE MY PROFILE
-// ======================================================
 
 export function useUpdateMyStudentProfile() {
   const queryClient = useQueryClient();
@@ -217,30 +285,15 @@ export function useUpdateMyStudentProfile() {
     mutationFn: updateMyStudentProfile,
 
     onSuccess: (res) => {
-      toast.success(
-        res?.data?.message ||
-          "Profile updated successfully"
-      );
-
-      queryClient.invalidateQueries({
-        queryKey: studentKeys.me,
-      });
+      toast.success(res?.data?.message || "Profile updated successfully");
+      queryClient.invalidateQueries({ queryKey: studentKeys.me });
     },
 
     onError: (error) => {
-      toast.error(
-        getErrorMessage(
-          error,
-          "Failed to update profile"
-        )
-      );
+      toast.error(getErrorMessage(error, "Failed to update profile"));
     },
   });
 }
-
-// ======================================================
-// MY PROFILE PHOTO
-// ======================================================
 
 export function useUploadMyStudentProfilePhoto() {
   const queryClient = useQueryClient();
@@ -249,22 +302,29 @@ export function useUploadMyStudentProfilePhoto() {
     mutationFn: uploadMyStudentProfilePhoto,
 
     onSuccess: () => {
-      toast.success(
-        "Profile photo uploaded successfully"
-      );
-
-      queryClient.invalidateQueries({
-        queryKey: studentKeys.me,
-      });
+      toast.success("Profile photo uploaded successfully");
+      queryClient.invalidateQueries({ queryKey: studentKeys.me });
     },
 
     onError: (error) => {
-      toast.error(
-        getErrorMessage(
-          error,
-          "Failed to upload profile photo"
-        )
-      );
+      toast.error(getErrorMessage(error, "Failed to upload profile photo"));
+    },
+  });
+}
+
+export function useUploadMyStudentAadhar() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: uploadMyStudentAadhar,
+
+    onSuccess: () => {
+      toast.success("Aadhar card uploaded successfully");
+      queryClient.invalidateQueries({ queryKey: studentKeys.me });
+    },
+
+    onError: (error) => {
+      toast.error(getErrorMessage(error, "Failed to upload Aadhar card"));
     },
   });
 }
@@ -279,23 +339,16 @@ export function useMyStudentDocuments(options = {}) {
 
     queryFn: async () => {
       const res = await getMyStudentDocuments();
-
       return res?.data?.data ?? res?.data ?? [];
     },
 
     staleTime: 1000 * 60,
-
     refetchOnWindowFocus: false,
-
     retry: 1,
 
     ...options,
   });
 }
-
-// ======================================================
-// UPLOAD MY DOCUMENT
-// ======================================================
 
 export function useUploadMyStudentDocument() {
   const queryClient = useQueryClient();
@@ -304,154 +357,81 @@ export function useUploadMyStudentDocument() {
     mutationFn: uploadMyStudentDocument,
 
     onSuccess: () => {
-      toast.success(
-        "Document(s) uploaded successfully"
-      );
-
-      queryClient.invalidateQueries({
-        queryKey: studentKeys.myDocuments,
-      });
-
-      queryClient.invalidateQueries({
-        queryKey: studentKeys.me,
-      });
+      toast.success("Document(s) uploaded successfully");
+      queryClient.invalidateQueries({ queryKey: studentKeys.myDocuments });
+      queryClient.invalidateQueries({ queryKey: studentKeys.me });
+      invalidateStudentData(queryClient);
     },
 
     onError: (error) => {
-      toast.error(
-        getErrorMessage(
-          error,
-          "Failed to upload document"
-        )
-      );
+      toast.error(getErrorMessage(error, "Failed to upload document"));
     },
   });
 }
-
-// ======================================================
-// DELETE MY DOCUMENT
-// ======================================================
 
 export function useDeleteMyStudentDocument() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (documentId) =>
-      deleteMyStudentDocument(documentId),
+    mutationFn: (documentId) => deleteMyStudentDocument(documentId),
 
     onSuccess: () => {
-      toast.success(
-        "Document removed successfully"
-      );
-
-      queryClient.invalidateQueries({
-        queryKey: studentKeys.myDocuments,
-      });
-
-      queryClient.invalidateQueries({
-        queryKey: studentKeys.me,
-      });
+      toast.success("Document removed successfully");
+      queryClient.invalidateQueries({ queryKey: studentKeys.myDocuments });
+      queryClient.invalidateQueries({ queryKey: studentKeys.me });
+      invalidateStudentData(queryClient);
     },
 
     onError: (error) => {
-      toast.error(
-        getErrorMessage(
-          error,
-          "Failed to remove document"
-        )
-      );
+      toast.error(getErrorMessage(error, "Failed to remove document"));
     },
   });
 }
 
 // ======================================================
 // ALL STUDENTS
-// SERVER-SIDE PAGINATION
 // ======================================================
 
 export function useStudents(params = {}, options = {}) {
   const normalizedParams = {
-    page: Math.max(
-      Number(params.page) || 1,
-      1
-    ),
-
-    limit: Math.min(
-      Math.max(
-        Number(params.limit) || 20,
-        1
-      ),
-      100
-    ),
-
-    search:
-      params.search?.trim() || "",
-
-    classId:
-      params.classId || "",
-
-    status:
-      params.status || "",
+    page: Math.max(Number(params.page) || 1, 1),
+    limit: Math.min(Math.max(Number(params.limit) || 20, 1), 100),
+    search: params.search?.trim() || "",
+    classId: params.classId || "",
+    status: params.status || "",
+    institutionType: params.institutionType || "",
+    academicYear: params.academicYear || "",
   };
 
   return useQuery({
-    queryKey: studentKeys.list(
-      normalizedParams
-    ),
+    queryKey: studentKeys.list(normalizedParams),
 
     queryFn: async () => {
-      const res =
-        await getStudents(
-          normalizedParams
-        );
-
-      const payload =
-        res?.data?.data ??
-        res?.data ??
-        {};
+      const res = await getStudents(normalizedParams);
+      const payload = res?.data?.data ?? res?.data ?? {};
 
       return {
-        students:
-          Array.isArray(
-            payload?.students
-          )
-            ? payload.students
-            : Array.isArray(
-                payload?.data
-              )
+        students: Array.isArray(payload?.students)
+          ? payload.students
+          : Array.isArray(payload?.data)
             ? payload.data
             : [],
 
-        pagination:
-          payload?.pagination ?? {
-            page:
-              normalizedParams.page,
-
-            limit:
-              normalizedParams.limit,
-
-            total: 0,
-
-            totalPages: 0,
-          },
+        pagination: payload?.pagination ?? {
+          page: normalizedParams.page,
+          limit: normalizedParams.limit,
+          total: 0,
+          totalPages: 0,
+        },
       };
     },
 
-    enabled:
-      options.enabled !== false,
-
+    enabled: options.enabled !== false,
     staleTime: 1000 * 30,
-
     gcTime: 1000 * 60 * 10,
-
     refetchOnWindowFocus: false,
-
     retry: 1,
-
-    // Keep old page visible while next page loads
-    placeholderData:
-      (previousData) =>
-        previousData,
+    placeholderData: (previousData) => previousData,
 
     ...options,
   });
@@ -459,115 +439,183 @@ export function useStudents(params = {}, options = {}) {
 
 // ======================================================
 // STUDENTS BY CLASS
-// SERVER-SIDE PAGINATION
-//
-// IMPORTANT:
-// We DO NOT use getStudentsByClass() here.
-//
-// Backend getStudentsByClass() currently returns
-// a complete array without pagination.
-//
-// Instead we use getStudents() with classId.
-// Backend already supports:
-//
-// GET /students
-// ?page=1
-// &limit=20
-// &classId=XXXX
-// &search=
-// &status=
-//
-// Therefore class-wise pagination works correctly.
 // ======================================================
 
-export function useStudentsByClass(
-  classId,
-  params = {},
-  options = {}
-) {
+export function useStudentsByClass(classId, params = {}, options = {}) {
   const normalizedParams = {
-    page: Math.max(
-      Number(params.page) || 1,
-      1
-    ),
-
-    limit: Math.min(
-      Math.max(
-        Number(params.limit) || 20,
-        1
-      ),
-      100
-    ),
-
-    search:
-      params.search?.trim() || "",
-
-    classId:
-      classId || "",
-
-    status:
-      params.status || "",
+    page: Math.max(Number(params.page) || 1, 1),
+    limit: Math.min(Math.max(Number(params.limit) || 20, 1), 100),
+    search: params.search?.trim() || "",
+    status: params.status || "",
+    academicYear: params.academicYear || "",
   };
 
   return useQuery({
-    queryKey: studentKeys.byClass(
-      classId,
-      normalizedParams
-    ),
+    queryKey: studentKeys.byClass(classId, normalizedParams),
 
     queryFn: async () => {
-      const res =
-        await getStudents(
-          normalizedParams
-        );
-
-      const payload =
-        res?.data?.data ??
-        res?.data ??
-        {};
+      const res = await getStudentsByClass(classId, normalizedParams);
+      const payload = res?.data?.data ?? res?.data ?? {};
 
       return {
-        students:
-          Array.isArray(
-            payload?.students
-          )
-            ? payload.students
-            : Array.isArray(
-                payload?.data
-              )
-            ? payload.data
-            : [],
+        students: Array.isArray(payload?.students) ? payload.students : [],
 
-        pagination:
-          payload?.pagination ?? {
-            page:
-              normalizedParams.page,
-
-            limit:
-              normalizedParams.limit,
-
-            total: 0,
-
-            totalPages: 0,
-          },
+        pagination: payload?.pagination ?? {
+          page: normalizedParams.page,
+          limit: normalizedParams.limit,
+          total: 0,
+          totalPages: 0,
+        },
       };
     },
 
-    enabled:
-      Boolean(classId) &&
-      options.enabled !== false,
-
+    enabled: Boolean(classId) && options.enabled !== false,
     staleTime: 1000 * 30,
-
     gcTime: 1000 * 60 * 10,
-
     refetchOnWindowFocus: false,
+    retry: 1,
+    placeholderData: (previousData) => previousData,
 
+    ...options,
+  });
+}
+
+// ======================================================
+// STUDENTS BY PROGRAM (COLLEGE)
+// ======================================================
+
+export function useStudentsByProgram(programId, params = {}, options = {}) {
+  const normalizedParams = {
+    currentSemester: params.currentSemester || "",
+    academicYear: params.academicYear || "",
+    status: params.status || "ACTIVE",
+  };
+
+  return useQuery({
+    queryKey: studentKeys.byProgram(programId, normalizedParams),
+
+    queryFn: async () => {
+      const res = await getStudentsByProgram(programId, normalizedParams);
+      return res?.data?.data ?? res?.data ?? [];
+    },
+
+    enabled: Boolean(programId) && options.enabled !== false,
+    staleTime: 1000 * 30,
+    gcTime: 1000 * 60 * 10,
+    refetchOnWindowFocus: false,
     retry: 1,
 
-    placeholderData:
-      (previousData) =>
-        previousData,
+    ...options,
+  });
+}
+
+// ======================================================
+// STUDENT STATISTICS
+// ======================================================
+
+export function useStudentStatistics(params = {}, options = {}) {
+  const normalizedParams = {
+    academicYear: params.academicYear || "",
+  };
+
+  return useQuery({
+    queryKey: studentKeys.statistics(normalizedParams),
+
+    queryFn: async () => {
+      const res = await getStudentStatistics(normalizedParams);
+      return res?.data?.data ?? res?.data ?? {};
+    },
+
+    enabled: options.enabled !== false,
+    staleTime: 1000 * 60,
+    gcTime: 1000 * 60 * 10,
+    refetchOnWindowFocus: false,
+    retry: 1,
+
+    ...options,
+  });
+}
+
+// ======================================================
+// MISSING DOCUMENT REPORT
+// ======================================================
+
+export function useStudentsMissingDocument(params = {}, options = {}) {
+  const normalizedParams = {
+    page: Math.max(Number(params.page) || 1, 1),
+    limit: Math.min(Math.max(Number(params.limit) || 20, 1), 100),
+    type: params.type || "",
+    classId: params.classId || "",
+    academicYear: params.academicYear || "",
+  };
+
+  return useQuery({
+    queryKey: studentKeys.missingDocuments(normalizedParams),
+
+    queryFn: async () => {
+      const res = await getStudentsMissingDocument(normalizedParams);
+      const payload = res?.data?.data ?? res?.data ?? {};
+
+      return {
+        students: Array.isArray(payload?.students) ? payload.students : [],
+
+        pagination: payload?.pagination ?? {
+          page: normalizedParams.page,
+          limit: normalizedParams.limit,
+          total: 0,
+          totalPages: 0,
+        },
+      };
+    },
+
+    enabled: Boolean(normalizedParams.type) && options.enabled !== false,
+    staleTime: 1000 * 30,
+    gcTime: 1000 * 60 * 10,
+    refetchOnWindowFocus: false,
+    retry: 1,
+    placeholderData: (previousData) => previousData,
+
+    ...options,
+  });
+}
+
+// ======================================================
+// MISSING AADHAR REPORT
+// ======================================================
+
+export function useStudentsMissingAadhar(params = {}, options = {}) {
+  const normalizedParams = {
+    page: Math.max(Number(params.page) || 1, 1),
+    limit: Math.min(Math.max(Number(params.limit) || 20, 1), 100),
+    type: params.type || "ANY",
+    classId: params.classId || "",
+  };
+
+  return useQuery({
+    queryKey: studentKeys.missingAadhar(normalizedParams),
+
+    queryFn: async () => {
+      const res = await getStudentsMissingAadhar(normalizedParams);
+      const payload = res?.data?.data ?? res?.data ?? {};
+
+      return {
+        students: Array.isArray(payload?.students) ? payload.students : [],
+
+        pagination: payload?.pagination ?? {
+          page: normalizedParams.page,
+          limit: normalizedParams.limit,
+          total: 0,
+          totalPages: 0,
+        },
+      };
+    },
+
+    enabled: options.enabled !== false,
+    staleTime: 1000 * 30,
+    gcTime: 1000 * 60 * 10,
+    refetchOnWindowFocus: false,
+    retry: 1,
+    placeholderData: (previousData) => previousData,
 
     ...options,
   });
@@ -577,39 +625,19 @@ export function useStudentsByClass(
 // STUDENT BY ID
 // ======================================================
 
-export function useStudentById(
-  studentId,
-  options = {}
-) {
+export function useStudentById(studentId, options = {}) {
   return useQuery({
-    queryKey:
-      studentKeys.profile(
-        studentId
-      ),
+    queryKey: studentKeys.profile(studentId),
 
     queryFn: async () => {
-      const res =
-        await getStudentById(
-          studentId
-        );
-
-      return (
-        res?.data?.data ??
-        res?.data ??
-        null
-      );
+      const res = await getStudentById(studentId);
+      return res?.data?.data ?? res?.data ?? null;
     },
 
-    enabled:
-      Boolean(studentId) &&
-      options.enabled !== false,
-
+    enabled: Boolean(studentId) && options.enabled !== false,
     staleTime: 1000 * 60,
-
     gcTime: 1000 * 60 * 10,
-
     refetchOnWindowFocus: false,
-
     retry: 1,
 
     ...options,
@@ -621,58 +649,54 @@ export function useStudentById(
 // ======================================================
 
 export function useUpdateStudentByAdmin() {
-  const queryClient =
-    useQueryClient();
+  const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({
-      studentId,
-      data,
-    }) =>
-      updateStudentByAdmin(
-        studentId,
-        data
-      ),
+    mutationFn: ({ studentId, data }) => updateStudentByAdmin(studentId, data),
 
-    onSuccess: (
-      _res,
-      variables
-    ) => {
+    onSuccess: (_res, variables) => {
+      toast.success("Student updated successfully");
+      invalidateStudentData(queryClient);
+
+      queryClient.invalidateQueries({
+        queryKey: studentKeys.profile(variables.studentId),
+      });
+
+      queryClient.invalidateQueries({ queryKey: studentKeys.left() });
+    },
+
+    onError: (error) => {
+      toast.error(getErrorMessage(error, "Failed to update student"));
+    },
+  });
+}
+
+// ======================================================
+// ADMIN - UPDATE STUDENT CREDENTIALS
+// ======================================================
+
+export function useUpdateStudentCredentials() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ studentId, data }) =>
+      updateStudentCredentials(studentId, data),
+
+    onSuccess: (res, variables) => {
       toast.success(
-        "Student updated successfully"
+        res?.data?.message || "Student credentials updated successfully",
       );
 
-      // Refresh every paginated list
       queryClient.invalidateQueries({
-        queryKey: studentKeys.lists(),
+        queryKey: studentKeys.profile(variables.studentId),
       });
 
-      // Refresh single student
-      queryClient.invalidateQueries({
-        queryKey:
-          studentKeys.profile(
-            variables.studentId
-          ),
-      });
-
-      // Refresh class-wise lists
-      invalidateByClassLists(
-        queryClient
-      );
-
-      // Refresh LEFT archive
-      queryClient.invalidateQueries({
-        queryKey:
-          studentKeys.left(),
-      });
+      invalidateStudentData(queryClient);
     },
 
     onError: (error) => {
       toast.error(
-        getErrorMessage(
-          error,
-          "Failed to update student"
-        )
+        getErrorMessage(error, "Failed to update student credentials"),
       );
     },
   });
@@ -683,56 +707,24 @@ export function useUpdateStudentByAdmin() {
 // ======================================================
 
 export function useMarkStudentLeft() {
-  const queryClient =
-    useQueryClient();
+  const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({
-      studentId,
-      reason,
-    }) =>
-      markStudentLeft(
-        studentId,
-        reason
-      ),
+    mutationFn: ({ studentId, reason }) => markStudentLeft(studentId, reason),
 
-    onSuccess: (
-      _res,
-      variables
-    ) => {
-      toast.success(
-        "Student marked as left"
-      );
+    onSuccess: (_res, variables) => {
+      toast.success("Student marked as left");
+      invalidateStudentData(queryClient);
 
       queryClient.invalidateQueries({
-        queryKey:
-          studentKeys.lists(),
+        queryKey: studentKeys.profile(variables.studentId),
       });
 
-      queryClient.invalidateQueries({
-        queryKey:
-          studentKeys.profile(
-            variables.studentId
-          ),
-      });
-
-      invalidateByClassLists(
-        queryClient
-      );
-
-      queryClient.invalidateQueries({
-        queryKey:
-          studentKeys.left(),
-      });
+      queryClient.invalidateQueries({ queryKey: studentKeys.left() });
     },
 
     onError: (error) => {
-      toast.error(
-        getErrorMessage(
-          error,
-          "Failed to mark student as left"
-        )
-      );
+      toast.error(getErrorMessage(error, "Failed to mark student as left"));
     },
   });
 }
@@ -742,50 +734,24 @@ export function useMarkStudentLeft() {
 // ======================================================
 
 export function useReactivateStudent() {
-  const queryClient =
-    useQueryClient();
+  const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (studentId) =>
-      reactivateStudent(studentId),
+    mutationFn: (studentId) => reactivateStudent(studentId),
 
-    onSuccess: (
-      _res,
-      studentId
-    ) => {
-      toast.success(
-        "Student reactivated"
-      );
+    onSuccess: (_res, studentId) => {
+      toast.success("Student reactivated");
+      invalidateStudentData(queryClient);
 
       queryClient.invalidateQueries({
-        queryKey:
-          studentKeys.lists(),
+        queryKey: studentKeys.profile(studentId),
       });
 
-      queryClient.invalidateQueries({
-        queryKey:
-          studentKeys.profile(
-            studentId
-          ),
-      });
-
-      invalidateByClassLists(
-        queryClient
-      );
-
-      queryClient.invalidateQueries({
-        queryKey:
-          studentKeys.left(),
-      });
+      queryClient.invalidateQueries({ queryKey: studentKeys.left() });
     },
 
     onError: (error) => {
-      toast.error(
-        getErrorMessage(
-          error,
-          "Failed to reactivate student"
-        )
-      );
+      toast.error(getErrorMessage(error, "Failed to reactivate student"));
     },
   });
 }
@@ -794,28 +760,17 @@ export function useReactivateStudent() {
 // LEFT STUDENTS
 // ======================================================
 
-export function useLeftStudents(
-  options = {}
-) {
+export function useLeftStudents(options = {}) {
   return useQuery({
-    queryKey:
-      studentKeys.left(),
+    queryKey: studentKeys.left(),
 
     queryFn: async () => {
-      const res =
-        await getLeftStudents();
-
-      return (
-        res?.data?.data ??
-        res?.data ??
-        []
-      );
+      const res = await getLeftStudents();
+      return res?.data?.data ?? res?.data ?? [];
     },
 
     staleTime: 1000 * 30,
-
     refetchOnWindowFocus: false,
-
     retry: 1,
 
     ...options,
@@ -827,51 +782,24 @@ export function useLeftStudents(
 // ======================================================
 
 export function useUploadStudentAadhar() {
-  const queryClient =
-    useQueryClient();
+  const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({
-      studentId,
-      formData,
-    }) =>
-      uploadStudentAadhar(
-        studentId,
-        formData
-      ),
+    mutationFn: ({ studentId, formData }) =>
+      uploadStudentAadhar(studentId, formData),
 
-    onSuccess: (
-      _res,
-      variables
-    ) => {
-      toast.success(
-        "Aadhar card uploaded successfully"
-      );
+    onSuccess: (_res, variables) => {
+      toast.success("Aadhar card uploaded successfully");
 
       queryClient.invalidateQueries({
-        queryKey:
-          studentKeys.profile(
-            variables.studentId
-          ),
+        queryKey: studentKeys.profile(variables.studentId),
       });
 
-      queryClient.invalidateQueries({
-        queryKey:
-          studentKeys.lists(),
-      });
-
-      invalidateByClassLists(
-        queryClient
-      );
+      invalidateStudentData(queryClient);
     },
 
     onError: (error) => {
-      toast.error(
-        getErrorMessage(
-          error,
-          "Failed to upload Aadhar card"
-        )
-      );
+      toast.error(getErrorMessage(error, "Failed to upload Aadhar card"));
     },
   });
 }
@@ -881,51 +809,24 @@ export function useUploadStudentAadhar() {
 // ======================================================
 
 export function useUploadStudentDocument() {
-  const queryClient =
-    useQueryClient();
+  const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({
-      studentId,
-      formData,
-    }) =>
-      uploadStudentDocument(
-        studentId,
-        formData
-      ),
+    mutationFn: ({ studentId, formData }) =>
+      uploadStudentDocument(studentId, formData),
 
-    onSuccess: (
-      _res,
-      variables
-    ) => {
-      toast.success(
-        "Document(s) uploaded successfully"
-      );
+    onSuccess: (_res, variables) => {
+      toast.success("Document(s) uploaded successfully");
 
       queryClient.invalidateQueries({
-        queryKey:
-          studentKeys.profile(
-            variables.studentId
-          ),
+        queryKey: studentKeys.profile(variables.studentId),
       });
 
-      queryClient.invalidateQueries({
-        queryKey:
-          studentKeys.lists(),
-      });
-
-      invalidateByClassLists(
-        queryClient
-      );
+      invalidateStudentData(queryClient);
     },
 
     onError: (error) => {
-      toast.error(
-        getErrorMessage(
-          error,
-          "Failed to upload document"
-        )
-      );
+      toast.error(getErrorMessage(error, "Failed to upload document"));
     },
   });
 }
@@ -935,51 +836,24 @@ export function useUploadStudentDocument() {
 // ======================================================
 
 export function useDeleteStudentDocument() {
-  const queryClient =
-    useQueryClient();
+  const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({
-      studentId,
-      documentId,
-    }) =>
-      deleteStudentDocument(
-        studentId,
-        documentId
-      ),
+    mutationFn: ({ studentId, documentId }) =>
+      deleteStudentDocument(studentId, documentId),
 
-    onSuccess: (
-      _res,
-      variables
-    ) => {
-      toast.success(
-        "Document removed successfully"
-      );
+    onSuccess: (_res, variables) => {
+      toast.success("Document removed successfully");
 
       queryClient.invalidateQueries({
-        queryKey:
-          studentKeys.profile(
-            variables.studentId
-          ),
+        queryKey: studentKeys.profile(variables.studentId),
       });
 
-      queryClient.invalidateQueries({
-        queryKey:
-          studentKeys.lists(),
-      });
-
-      invalidateByClassLists(
-        queryClient
-      );
+      invalidateStudentData(queryClient);
     },
 
     onError: (error) => {
-      toast.error(
-        getErrorMessage(
-          error,
-          "Failed to remove document"
-        )
-      );
+      toast.error(getErrorMessage(error, "Failed to remove document"));
     },
   });
 }
@@ -989,53 +863,25 @@ export function useDeleteStudentDocument() {
 // ======================================================
 
 export function useDeleteStudent() {
-  const queryClient =
-    useQueryClient();
+  const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn:
-      deleteStudent,
+    mutationFn: deleteStudent,
 
-    onSuccess: (
-      _res,
-      studentId
-    ) => {
-      toast.success(
-        "Student deleted successfully"
-      );
+    onSuccess: (_res, studentId) => {
+      toast.success("Student deleted successfully");
 
       queryClient.removeQueries({
-        queryKey:
-          studentKeys.profile(
-            studentId
-          ),
+        queryKey: studentKeys.profile(studentId),
       });
 
-      // Refresh paginated lists
-      queryClient.invalidateQueries({
-        queryKey:
-          studentKeys.lists(),
-      });
+      invalidateStudentData(queryClient);
 
-      // Refresh class-wise lists
-      invalidateByClassLists(
-        queryClient
-      );
-
-      // Refresh LEFT archive
-      queryClient.invalidateQueries({
-        queryKey:
-          studentKeys.left(),
-      });
+      queryClient.invalidateQueries({ queryKey: studentKeys.left() });
     },
 
     onError: (error) => {
-      toast.error(
-        getErrorMessage(
-          error,
-          "Failed to delete student"
-        )
-      );
+      toast.error(getErrorMessage(error, "Failed to delete student"));
     },
   });
 }
@@ -1046,29 +892,14 @@ export function useDeleteStudent() {
 
 export function useDownloadStudentProfile() {
   return useMutation({
-    mutationFn: async ({
-      studentId,
-      studentName,
-    }) => {
-      const res =
-        await downloadStudentProfilePdf(
-          studentId
-        );
-
-      triggerBlobDownload(
-        res.data,
-        `${safeFilename(
-          studentName
-        )}_profile.pdf`
-      );
+    mutationFn: async ({ studentId, studentName }) => {
+      const res = await downloadStudentProfilePdf(studentId);
+      triggerBlobDownload(res.data, `${safeFilename(studentName)}_profile.pdf`);
     },
 
-    onError: (error) => {
+    onError: async (error) => {
       toast.error(
-        getErrorMessage(
-          error,
-          "Failed to download profile"
-        )
+        await getBlobErrorMessage(error, "Failed to download profile"),
       );
     },
   });
@@ -1081,21 +912,13 @@ export function useDownloadStudentProfile() {
 export function useDownloadMyStudentProfile() {
   return useMutation({
     mutationFn: async () => {
-      const res =
-        await downloadMyStudentProfilePdf();
-
-      triggerBlobDownload(
-        res.data,
-        "my_profile.pdf"
-      );
+      const res = await downloadMyStudentProfilePdf();
+      triggerBlobDownload(res.data, "my_profile.pdf");
     },
 
-    onError: (error) => {
+    onError: async (error) => {
       toast.error(
-        getErrorMessage(
-          error,
-          "Failed to download profile"
-        )
+        await getBlobErrorMessage(error, "Failed to download profile"),
       );
     },
   });
@@ -1112,28 +935,13 @@ export function useImportStudents() {
     mutationFn: (formData) => importStudents(formData),
 
     onSuccess: (res) => {
-      const message =
-        res?.data?.message ||
-        "Students imported successfully";
-
+      const message = res?.data?.message || "Students imported successfully";
       toast.success(message);
-
-      // Refresh student lists
-      queryClient.invalidateQueries({
-        queryKey: studentKeys.lists(),
-      });
-
-      // Refresh class-wise lists
-      invalidateByClassLists(queryClient);
+      invalidateStudentData(queryClient);
     },
 
     onError: (error) => {
-      toast.error(
-        getErrorMessage(
-          error,
-          "Failed to import students"
-        )
-      );
+      toast.error(getErrorMessage(error, "Failed to import students"));
     },
   });
 }
@@ -1146,20 +954,15 @@ export function useExportStudents() {
   return useMutation({
     mutationFn: async (params = {}) => {
       const res = await exportStudents(params);
-
       const blob = res.data;
-
       const url = window.URL.createObjectURL(blob);
-
       const link = document.createElement("a");
 
       link.href = url;
       link.download = "students.xlsx";
 
       document.body.appendChild(link);
-
       link.click();
-
       link.remove();
 
       setTimeout(() => {
@@ -1170,18 +973,73 @@ export function useExportStudents() {
     },
 
     onSuccess: () => {
-      toast.success(
-        "Students Excel downloaded successfully"
+      toast.success("Students Excel downloaded successfully");
+    },
+
+    onError: async (error) => {
+      toast.error(
+        await getBlobErrorMessage(error, "Failed to export students"),
       );
+    },
+  });
+}
+
+// ======================================================
+// VERIFY STUDENT
+// ======================================================
+
+export function useVerifyStudent() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (studentId) => verifyStudentProfile(studentId),
+
+    onSuccess: (_res, studentId) => {
+      toast.success("Student verified successfully");
+
+      queryClient.invalidateQueries({ queryKey: studentKeys.lists() });
+
+      queryClient.invalidateQueries({
+        queryKey: studentKeys.profile(studentId),
+      });
+
+      invalidateByClassLists(queryClient);
+
+      queryClient.invalidateQueries({ queryKey: studentKeys.statistics() });
     },
 
     onError: (error) => {
-      toast.error(
-        getErrorMessage(
-          error,
-          "Failed to export students"
-        )
-      );
+      toast.error(getErrorMessage(error, "Failed to verify student"));
+    },
+  });
+}
+
+// ======================================================
+// UNVERIFY STUDENT
+// ======================================================
+
+export function useUnverifyStudent() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (studentId) => unverifyStudentProfile(studentId),
+
+    onSuccess: (_res, studentId) => {
+      toast.success("Student unverified successfully");
+
+      queryClient.invalidateQueries({ queryKey: studentKeys.lists() });
+
+      queryClient.invalidateQueries({
+        queryKey: studentKeys.profile(studentId),
+      });
+
+      invalidateByClassLists(queryClient);
+
+      queryClient.invalidateQueries({ queryKey: studentKeys.statistics() });
+    },
+
+    onError: (error) => {
+      toast.error(getErrorMessage(error, "Failed to unverify student"));
     },
   });
 }

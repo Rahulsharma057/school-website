@@ -5,10 +5,13 @@ import PortalGuard from "@/components/PortalGuard";
 import ExcelResultImportExport from "@/components/ExcelResultImportExport";
 import {
   Avatar,
+  Badge,
   Box,
   Button,
   Chip,
   Divider,
+  InputAdornment,
+  LinearProgress,
   MenuItem,
   Paper,
   Select,
@@ -21,6 +24,7 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
   Checkbox,
   FormControlLabel,
@@ -36,6 +40,9 @@ import {
   School,
   EditRounded,
   LockRounded,
+  SearchRounded,
+  WarningAmberRounded,
+  PersonOffRounded,
 } from "@mui/icons-material";
 
 import { useMyAssignments } from "@/hooks/useTeacherAssignments";
@@ -55,6 +62,11 @@ const COLORS = {
   textDark: "#1E1B2E",
   lockedBg: "#F9FAFB",
   lockedBorder: "#E5E7EB",
+  error: "#DC2626",
+  errorBg: "#FEF2F2",
+  success: "#16A34A",
+  successBg: "#DCFCE7",
+  successText: "#166534",
 };
 
 /* =========================================================
@@ -135,6 +147,60 @@ const getSafeComponentKey = (component, componentIndex, subjectIndex) => {
   return `component-${subjectIndex}-${componentIndex}-${componentName}`;
 };
 
+/**
+ * Clamp a raw text-field value into [0, max] once the user
+ * leaves the field. We don't clamp on every keystroke because
+ * that fights the user while they're still typing (e.g. typing
+ * "15" against a max of 10 would otherwise truncate to "1").
+ */
+const clampMarkValue = (rawValue, max) => {
+  if (rawValue === "" || rawValue === null || rawValue === undefined) {
+    return "";
+  }
+
+  const numeric = Number(rawValue);
+
+  if (Number.isNaN(numeric)) {
+    return "";
+  }
+
+  let clamped = numeric;
+
+  if (clamped < 0) {
+    clamped = 0;
+  }
+
+  if (typeof max === "number" && max > 0 && clamped > max) {
+    clamped = max;
+  }
+
+  return clamped;
+};
+
+const isMarkOverMax = (rawValue, max) => {
+  if (rawValue === "" || rawValue === null || rawValue === undefined) {
+    return false;
+  }
+
+  const numeric = Number(rawValue);
+
+  if (Number.isNaN(numeric)) {
+    return false;
+  }
+
+  return typeof max === "number" && max > 0 && numeric > max;
+};
+
+const isMarkNegative = (rawValue) => {
+  if (rawValue === "" || rawValue === null || rawValue === undefined) {
+    return false;
+  }
+
+  const numeric = Number(rawValue);
+
+  return !Number.isNaN(numeric) && numeric < 0;
+};
+
 /* =========================================================
    MAIN
 ========================================================= */
@@ -170,6 +236,7 @@ function ResultsEntryContent() {
 
   const [classId, setClassId] = useState("");
   const [examId, setExamId] = useState("");
+  const [searchTerm, setSearchTerm] = useState("");
 
   const { data: examsData, isLoading: examsLoading } = useExamsByClass(classId);
 
@@ -181,8 +248,8 @@ function ResultsEntryContent() {
     return examsData?.data || examsData?.exams || [];
   }, [examsData]);
 
-  const { data: studentsData, isLoading: studentsLoading } =
-    useStudentsByClass(classId);
+const { data: studentsData, isLoading: studentsLoading } =
+  useStudentsByClass(classId, { limit: 100 });
 
   const students = Array.isArray(studentsData)
     ? studentsData
@@ -214,6 +281,7 @@ function ResultsEntryContent() {
   const [savedIds, setSavedIds] = useState({});
   const [savingIds, setSavingIds] = useState({});
   const [savingAll, setSavingAll] = useState(false);
+  const [saveAllProgress, setSaveAllProgress] = useState({ done: 0, total: 0 });
 
   /*
     LOCKED IDS
@@ -237,6 +305,49 @@ function ResultsEntryContent() {
   ===================================================== */
 
   const hydratedForRef = useRef("");
+
+  /* =====================================================
+     UNSAVED CHANGES GUARD
+     ---------------------------------------------------
+     A row counts as "dirty" once it's unlocked and not
+     yet saved. We warn before letting the teacher switch
+     class/exam and silently lose that in-progress work.
+  ===================================================== */
+
+  const hasUnsavedChanges = useMemo(() => {
+    return Object.keys(marksForm).some(
+      (studentId) => !lockedIds[studentId] && !savingAll,
+    ) && Object.values(lockedIds).some((locked) => locked === false);
+  }, [marksForm, lockedIds, savingAll]);
+
+  const guardedSetClassId = (nextClassId) => {
+    if (
+      hasUnsavedChanges &&
+      !window.confirm(
+        "You have unsaved marks for this exam. Switching class will discard them. Continue?",
+      )
+    ) {
+      return;
+    }
+
+    setClassId(nextClassId);
+    setExamId("");
+    setSearchTerm("");
+  };
+
+  const guardedSetExamId = (nextExamId) => {
+    if (
+      hasUnsavedChanges &&
+      !window.confirm(
+        "You have unsaved marks for this exam. Switching exam will discard them. Continue?",
+      )
+    ) {
+      return;
+    }
+
+    setExamId(nextExamId);
+    setSearchTerm("");
+  };
 
   /* =====================================================
      RESET
@@ -267,6 +378,12 @@ function ResultsEntryContent() {
       student?.name ||
       student?.fullName ||
       "Unknown Student"
+    );
+  };
+
+  const getStudentRoll = (student) => {
+    return (
+      student?.rollNumber || student?.rollNo || student?.admissionNumber || ""
     );
   };
 
@@ -364,16 +481,6 @@ function ResultsEntryContent() {
     }
 
     return subjectResult?.marksObtained ?? subjectResult?.marks ?? "";
-  };
-
-  /* =====================================================
-     EXISTING STATUS
-  ===================================================== */
-
-  const getExistingSubjectStatus = (studentId, subjectId) => {
-    const subjectResult = getExistingSubjectResult(studentId, subjectId);
-
-    return subjectResult?.status || "PRESENT";
   };
 
   /* =====================================================
@@ -522,6 +629,39 @@ function ResultsEntryContent() {
   };
 
   /* =====================================================
+     HANDLE MARK BLUR (clamp into 0..max)
+  ===================================================== */
+
+  const handleMarkBlur = (studentId, subjectId, componentName, max) => {
+    if (!studentId || !subjectId) {
+      return;
+    }
+
+    setMarksForm((prev) => {
+      const current = prev[studentId]?.[subjectId]?.[componentName];
+      const clamped = clampMarkValue(current, max);
+
+      if (clamped === current) {
+        return prev;
+      }
+
+      return {
+        ...prev,
+
+        [studentId]: {
+          ...prev[studentId],
+
+          [subjectId]: {
+            ...prev[studentId]?.[subjectId],
+
+            [componentName]: clamped,
+          },
+        },
+      };
+    });
+  };
+
+  /* =====================================================
      TOGGLE ABSENT
   ===================================================== */
 
@@ -544,6 +684,102 @@ function ResultsEntryContent() {
       ...prev,
       [studentId]: false,
     }));
+  };
+
+  /* =====================================================
+     ROW VALIDATION
+     ---------------------------------------------------
+     A row can't be saved while any mark exceeds its
+     subject/component max, or is negative.
+  ===================================================== */
+
+  const getRowInvalidReason = (studentId) => {
+    if (!selectedExam || absentMap[studentId]) {
+      return null;
+    }
+
+    const examSubjectsList = Array.isArray(selectedExam?.subjects)
+      ? selectedExam.subjects
+      : [];
+
+    for (const subject of examSubjectsList) {
+      const subjectId = getSubjectId(subject);
+
+      if (!subjectId) continue;
+
+      const components = Array.isArray(subject?.components)
+        ? subject.components
+        : [];
+
+      if (components.length > 0) {
+        for (const component of components) {
+          const componentName = getComponentName(component);
+          const value = marksForm?.[studentId]?.[subjectId]?.[componentName];
+
+          if (isMarkNegative(value) || isMarkOverMax(value, component?.maxMarks)) {
+            return `${componentName} exceeds allowed marks`;
+          }
+        }
+      } else {
+        const value = marksForm?.[studentId]?.[subjectId]?.Marks;
+
+        if (isMarkNegative(value) || isMarkOverMax(value, subject?.maxMarks)) {
+          return `${getSubjectName(subject)} exceeds allowed marks`;
+        }
+      }
+    }
+
+    return null;
+  };
+
+  /* =====================================================
+     ROW TOTAL (quick teacher-facing summary)
+  ===================================================== */
+
+  const getRowTotals = (studentId) => {
+    if (!selectedExam) {
+      return { obtained: 0, max: 0, hasAny: false };
+    }
+
+    const examSubjectsList = Array.isArray(selectedExam?.subjects)
+      ? selectedExam.subjects
+      : [];
+
+    let obtained = 0;
+    let max = 0;
+    let hasAny = false;
+
+    examSubjectsList.forEach((subject) => {
+      const subjectId = getSubjectId(subject);
+      if (!subjectId) return;
+
+      const components = Array.isArray(subject?.components)
+        ? subject.components
+        : [];
+
+      if (components.length > 0) {
+        components.forEach((component) => {
+          const componentName = getComponentName(component);
+          const value = marksForm?.[studentId]?.[subjectId]?.[componentName];
+          max += Number(component?.maxMarks) || 0;
+
+          if (value !== undefined && value !== null && value !== "") {
+            obtained += Number(value) || 0;
+            hasAny = true;
+          }
+        });
+      } else {
+        const value = marksForm?.[studentId]?.[subjectId]?.Marks;
+        max += Number(subject?.maxMarks) || 0;
+
+        if (value !== undefined && value !== null && value !== "") {
+          obtained += Number(value) || 0;
+          hasAny = true;
+        }
+      }
+    });
+
+    return { obtained, max, hasAny };
   };
 
   /* =====================================================
@@ -586,8 +822,10 @@ function ResultsEntryContent() {
             components: components.map((component, componentIndex) => {
               const componentName = getComponentName(component, componentIndex);
 
-              const rawValue =
-                marksForm?.[studentId]?.[subjectId]?.[componentName];
+              const rawValue = clampMarkValue(
+                marksForm?.[studentId]?.[subjectId]?.[componentName],
+                component?.maxMarks,
+              );
 
               const marksObtained =
                 rawValue === undefined || rawValue === null || rawValue === ""
@@ -620,7 +858,10 @@ function ResultsEntryContent() {
            SIMPLE SUBJECT
         ============================================= */
 
-        const rawValue = marksForm?.[studentId]?.[subjectId]?.Marks;
+        const rawValue = clampMarkValue(
+          marksForm?.[studentId]?.[subjectId]?.Marks,
+          subject?.maxMarks,
+        );
 
         const marksObtained =
           rawValue === undefined || rawValue === null || rawValue === ""
@@ -652,6 +893,10 @@ function ResultsEntryContent() {
 
   const handleSave = (studentId) => {
     if (!selectedExam || !studentId) {
+      return;
+    }
+
+    if (getRowInvalidReason(studentId)) {
       return;
     }
 
@@ -707,6 +952,10 @@ function ResultsEntryContent() {
 
   /* =====================================================
      SAVE ALL
+     ---------------------------------------------------
+     Skips locked rows and rows that currently fail
+     validation (over-max marks) so one bad row can't
+     silently block or corrupt the rest of the class.
   ===================================================== */
 
   const handleSaveAll = async () => {
@@ -714,17 +963,33 @@ function ResultsEntryContent() {
       return;
     }
 
-    setSavingAll(true);
+    const pendingStudents = students.filter((student) => {
+      const studentId = getStudentId(student);
+      return studentId && !lockedIds[studentId];
+    });
 
-    for (const student of students) {
+    if (!pendingStudents.length) {
+      return;
+    }
+
+    const invalidStudents = pendingStudents.filter((student) =>
+      getRowInvalidReason(getStudentId(student)),
+    );
+
+    if (invalidStudents.length) {
+      window.alert(
+        `${invalidStudents.length} student(s) have marks above the allowed maximum. Fix those rows before Save All.`,
+      );
+      return;
+    }
+
+    setSavingAll(true);
+    setSaveAllProgress({ done: 0, total: pendingStudents.length });
+
+    for (const student of pendingStudents) {
       const studentId = getStudentId(student);
 
       if (!studentId) {
-        continue;
-      }
-
-      // Skip rows that are already locked / saved and untouched.
-      if (lockedIds[studentId]) {
         continue;
       }
 
@@ -749,6 +1014,10 @@ function ResultsEntryContent() {
             },
 
             onSettled: () => {
+              setSaveAllProgress((prev) => ({
+                ...prev,
+                done: prev.done + 1,
+              }));
               resolve();
             },
           },
@@ -760,12 +1029,40 @@ function ResultsEntryContent() {
   };
 
   /* =====================================================
-     SAVED COUNT
+     FILTERED STUDENTS (search)
+  ===================================================== */
+
+  const filteredStudents = useMemo(() => {
+    if (!searchTerm.trim()) {
+      return students;
+    }
+
+    const query = searchTerm.trim().toLowerCase();
+
+    return students.filter((student) => {
+      const name = getStudentName(student).toLowerCase();
+      const roll = String(getStudentRoll(student)).toLowerCase();
+
+      return name.includes(query) || roll.includes(query);
+    });
+  }, [students, searchTerm]);
+
+  /* =====================================================
+     SAVED / PENDING COUNTS
   ===================================================== */
 
   const savedCount = useMemo(() => {
     return Object.values(savedIds).filter(Boolean).length;
   }, [savedIds]);
+
+  const pendingCount = useMemo(() => {
+    if (!students.length) return 0;
+
+    return students.filter((student) => {
+      const studentId = getStudentId(student);
+      return studentId && !lockedIds[studentId];
+    }).length;
+  }, [students, lockedIds]);
 
   /* =====================================================
      RENDER
@@ -787,14 +1084,8 @@ function ResultsEntryContent() {
       >
         <Avatar
           sx={{
-            width: {
-              xs: 40,
-              sm: 46,
-            },
-            height: {
-              xs: 40,
-              sm: 46,
-            },
+            width: { xs: 40, sm: 46 },
+            height: { xs: 40, sm: 46 },
             background: `linear-gradient(135deg, ${COLORS.accent}, ${COLORS.primaryDark})`,
             color: "#fff",
             boxShadow: "0 4px 14px rgba(91,33,182,0.35)",
@@ -806,11 +1097,7 @@ function ResultsEntryContent() {
         <Box>
           <Typography
             sx={{
-              fontSize: {
-                xs: 19,
-                sm: 21,
-                md: 25,
-              },
+              fontSize: { xs: 19, sm: 21, md: 25 },
               fontWeight: 800,
               color: COLORS.textDark,
             }}
@@ -818,13 +1105,7 @@ function ResultsEntryContent() {
             Enter Results
           </Typography>
 
-          <Typography
-            variant="body2"
-            sx={{
-              color: COLORS.textMuted,
-              mt: 0.3,
-            }}
-          >
+          <Typography variant="body2" sx={{ color: COLORS.textMuted, mt: 0.3 }}>
             Enter marks for your assigned classes
           </Typography>
         </Box>
@@ -837,10 +1118,7 @@ function ResultsEntryContent() {
       <Paper elevation={0} sx={cardSx}>
         <Box
           sx={{
-            px: {
-              xs: 1.5,
-              md: 2,
-            },
+            px: { xs: 1.5, md: 2 },
             py: 1.25,
             background: `linear-gradient(90deg, ${COLORS.primaryDeep}, ${COLORS.primaryDark})`,
             color: "#fff",
@@ -851,40 +1129,20 @@ function ResultsEntryContent() {
           </Typography>
         </Box>
 
-        <Box
-          sx={{
-            p: {
-              xs: 1.5,
-              md: 2,
-            },
-          }}
-        >
+        <Box sx={{ p: { xs: 1.5, md: 2 } }}>
           <Stack
-            direction={{
-              xs: "column",
-              sm: "row",
-            }}
+            direction={{ xs: "column", sm: "row" }}
             spacing={1.5}
-            alignItems={{
-              xs: "stretch",
-              sm: "center",
-            }}
+            alignItems={{ xs: "stretch", sm: "center" }}
           >
             <Select
               displayEmpty
               size="small"
               fullWidth={isMobile}
               value={classId}
-              onChange={(event) => {
-                setClassId(event.target.value);
-                setExamId("");
-              }}
+              onChange={(event) => guardedSetClassId(event.target.value)}
               disabled={assignmentsLoading}
-              sx={{
-                minWidth: {
-                  sm: 220,
-                },
-              }}
+              sx={{ minWidth: { sm: 220 } }}
             >
               <MenuItem value="" disabled>
                 {assignmentsLoading ? "Loading classes..." : "Select Class"}
@@ -909,13 +1167,9 @@ function ResultsEntryContent() {
               size="small"
               fullWidth={isMobile}
               value={examId}
-              onChange={(event) => setExamId(event.target.value)}
+              onChange={(event) => guardedSetExamId(event.target.value)}
               disabled={!classId || examsLoading}
-              sx={{
-                minWidth: {
-                  sm: 220,
-                },
-              }}
+              sx={{ minWidth: { sm: 220 } }}
             >
               <MenuItem value="" disabled>
                 {!classId
@@ -938,21 +1192,10 @@ function ResultsEntryContent() {
             {classId && (
               <Chip
                 size="small"
-                icon={
-                  <School
-                    sx={{
-                      fontSize: 16,
-                    }}
-                  />
-                }
-                label={`${students.length} student${
-                  students.length === 1 ? "" : "s"
-                }`}
+                icon={<School sx={{ fontSize: 16 }} />}
+                label={`${students.length} student${students.length === 1 ? "" : "s"}`}
                 sx={{
-                  alignSelf: {
-                    xs: "flex-start",
-                    sm: "center",
-                  },
+                  alignSelf: { xs: "flex-start", sm: "center" },
                   backgroundColor: COLORS.surfaceTint,
                   color: COLORS.primaryDark,
                   fontWeight: 700,
@@ -1024,16 +1267,10 @@ function ResultsEntryContent() {
 
           <Box
             sx={{
-              px: {
-                xs: 1.5,
-                md: 2,
-              },
+              px: { xs: 1.5, md: 2 },
               py: 1.5,
               display: "flex",
-              alignItems: {
-                xs: "flex-start",
-                sm: "center",
-              },
+              alignItems: { xs: "flex-start", sm: "center" },
               justifyContent: "space-between",
               gap: 1.5,
               flexWrap: "wrap",
@@ -1048,6 +1285,7 @@ function ResultsEntryContent() {
               <Typography variant="caption" color="text.secondary">
                 {selectedExam.subjects?.length} subject
                 {selectedExam.subjects?.length === 1 ? "" : "s"}
+                {pendingCount > 0 && ` · ${pendingCount} pending`}
               </Typography>
             </Box>
 
@@ -1061,119 +1299,140 @@ function ResultsEntryContent() {
               {savedCount > 0 && (
                 <Chip
                   size="small"
-                  icon={
-                    <CheckCircle
-                      sx={{
-                        fontSize: 16,
-                      }}
-                    />
-                  }
+                  icon={<CheckCircle sx={{ fontSize: 16 }} />}
                   label={`${savedCount} saved`}
                   sx={{
-                    backgroundColor: "#DCFCE7",
-                    color: "#166534",
+                    backgroundColor: COLORS.successBg,
+                    color: COLORS.successText,
                     fontWeight: 700,
                   }}
                 />
               )}
 
-              <Button
-                size="small"
-                variant="contained"
-                startIcon={
-                  <DoneAll
-                    sx={{
-                      fontSize: 16,
-                    }}
-                  />
+              <Tooltip
+                title={
+                  pendingCount === 0
+                    ? "Everyone in this class is already saved"
+                    : `Save marks for ${pendingCount} student(s)`
                 }
-                onClick={handleSaveAll}
-                disabled={savingAll || isPending}
-                fullWidth={isMobile}
-                sx={{
-                  ...btnSaveAll,
-                  minWidth: 140,
-                }}
               >
-                {savingAll ? "Saving All..." : "Save All"}
-              </Button>
+                <span>
+                  <Button
+                    size="small"
+                    variant="contained"
+                    startIcon={<DoneAll sx={{ fontSize: 16 }} />}
+                    onClick={handleSaveAll}
+                    disabled={savingAll || isPending || pendingCount === 0}
+                    fullWidth={isMobile}
+                    sx={{ ...btnSaveAll, minWidth: 140 }}
+                  >
+                    {savingAll
+                      ? `Saving ${saveAllProgress.done}/${saveAllProgress.total}...`
+                      : "Save All"}
+                  </Button>
+                </span>
+              </Tooltip>
             </Stack>
+          </Box>
+
+          {savingAll && (
+            <LinearProgress
+              variant="determinate"
+              value={
+                saveAllProgress.total
+                  ? (saveAllProgress.done / saveAllProgress.total) * 100
+                  : 0
+              }
+              sx={{
+                height: 3,
+                backgroundColor: COLORS.surfaceTint,
+                "& .MuiLinearProgress-bar": { backgroundColor: COLORS.accent },
+              }}
+            />
+          )}
+
+          <Divider />
+
+          {/* SEARCH */}
+
+          <Box
+            sx={{
+              px: { xs: 1.5, md: 2 },
+              py: 1.25,
+              backgroundColor: "#fff",
+            }}
+          >
+            <TextField
+              size="small"
+              fullWidth={isMobile}
+              placeholder="Search student by name or roll no."
+              value={searchTerm}
+              onChange={(event) => setSearchTerm(event.target.value)}
+              sx={{ maxWidth: { sm: 320 } }}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchRounded sx={{ fontSize: 18, color: COLORS.textMuted }} />
+                  </InputAdornment>
+                ),
+              }}
+            />
           </Box>
 
           <Divider />
 
-          {/* =================================================
-                DESKTOP
-            ================================================= */}
+          {filteredStudents.length === 0 ? (
+            <Box sx={{ p: 4, textAlign: "center" }}>
+              <Typography variant="body2" color="text.secondary">
+                No students match "{searchTerm}".
+              </Typography>
+            </Box>
+          ) : !isMobile ? (
+            /* =================================================
+                  DESKTOP
+              ================================================= */
 
-          {!isMobile ? (
-            <TableContainer
-              sx={{
-                overflowX: "auto",
-                maxHeight: 640,
-              }}
-            >
-              <Table
-                stickyHeader
-                sx={{
-                  minWidth: 720,
-                }}
-              >
+            <TableContainer sx={{ overflowX: "auto", maxHeight: 640 }}>
+              <Table stickyHeader sx={{ minWidth: 760 }}>
                 <TableHead>
                   <TableRow>
                     <TableCell sx={headCellSx}>Student</TableCell>
 
                     <TableCell sx={headCellSx}>Absent</TableCell>
 
-                    {(selectedExam.subjects || []).map(
-                      (subject, subjectIndex) => {
-                        const subjectName = getSubjectName(
-                          subject,
-                          subjectIndex,
-                        );
+                    {(selectedExam.subjects || []).map((subject, subjectIndex) => {
+                      const subjectName = getSubjectName(subject, subjectIndex);
+                      const subjectKey = getSafeSubjectKey(subject, subjectIndex);
 
-                        const subjectKey = getSafeSubjectKey(
-                          subject,
-                          subjectIndex,
-                        );
+                      return (
+                        <TableCell key={`header-${subjectKey}`} sx={headCellSx}>
+                          {subjectName}
 
-                        return (
-                          <TableCell
-                            key={`header-${subjectKey}`}
-                            sx={headCellSx}
+                          <Typography
+                            component="span"
+                            sx={{
+                              display: "block",
+                              fontWeight: 500,
+                              fontSize: 11,
+                              color: COLORS.textMuted,
+                            }}
                           >
-                            {subjectName}
+                            max {subject?.maxMarks}
+                          </Typography>
+                        </TableCell>
+                      );
+                    })}
 
-                            <Typography
-                              component="span"
-                              sx={{
-                                display: "block",
-                                fontWeight: 500,
-                                fontSize: 11,
-                                color: COLORS.textMuted,
-                              }}
-                            >
-                              max {subject?.maxMarks}
-                            </Typography>
-                          </TableCell>
-                        );
-                      },
-                    )}
+                    <TableCell sx={{ ...headCellSx, minWidth: 90 }}>Total</TableCell>
 
-                    <TableCell
-                      sx={{
-                        ...headCellSx,
-                        textAlign: "right",
-                        minWidth: 110,
-                      }}
-                    >
+                    <TableCell sx={{ ...headCellSx, textAlign: "right", minWidth: 110 }}>
                       Action
                     </TableCell>
                   </TableRow>
                 </TableHead>
 
                 <TableBody>
-                  {students.map((student, studentIndex) => {
+                  {filteredStudents.map((student, studentIndex) => {
                     const studentId = getStudentId(student);
 
                     if (!studentId) {
@@ -1181,44 +1440,36 @@ function ResultsEntryContent() {
                     }
 
                     const isSaved = savedIds[studentId];
-
                     const isRowSaving = savingIds[studentId];
-
                     const isAbsent = Boolean(absentMap[studentId]);
-
                     const isLocked = Boolean(lockedIds[studentId]);
-
                     const isDisabled = isLocked || isRowSaving || savingAll;
-
                     const name = getStudentName(student);
+                    const roll = getStudentRoll(student);
+                    const invalidReason = getRowInvalidReason(studentId);
+                    const totals = getRowTotals(studentId);
 
                     return (
                       <TableRow
                         key={`student-row-${studentId}-${examId || studentIndex}`}
                         hover={!isLocked}
                         sx={{
-                          "&:last-child td": {
-                            borderBottom: 0,
-                          },
-                          backgroundColor: isLocked
-                            ? COLORS.lockedBg
-                            : "transparent",
+                          "&:last-child td": { borderBottom: 0 },
+                          backgroundColor: invalidReason
+                            ? COLORS.errorBg
+                            : isLocked
+                              ? COLORS.lockedBg
+                              : "transparent",
                           transition: "background-color 0.15s ease",
                         }}
                       >
                         <TableCell>
-                          <Stack
-                            direction="row"
-                            spacing={1.2}
-                            alignItems="center"
-                          >
+                          <Stack direction="row" spacing={1.2} alignItems="center">
                             <Avatar
                               sx={{
                                 width: 32,
                                 height: 32,
-                                bgcolor: isLocked
-                                  ? COLORS.textMuted
-                                  : COLORS.primary,
+                                bgcolor: isLocked ? COLORS.textMuted : COLORS.primary,
                                 fontSize: 13,
                                 fontWeight: 800,
                               }}
@@ -1229,28 +1480,56 @@ function ResultsEntryContent() {
                             <Box>
                               <Typography variant="body2" fontWeight={600}>
                                 {name}
-                              </Typography>
-
-                              {isLocked && (
-                                <Stack
-                                  direction="row"
-                                  spacing={0.4}
-                                  alignItems="center"
-                                >
-                                  <LockRounded
-                                    sx={{
-                                      fontSize: 12,
-                                      color: COLORS.textMuted,
-                                    }}
-                                  />
+                                {roll ? (
                                   <Typography
+                                    component="span"
                                     variant="caption"
                                     color="text.secondary"
+                                    sx={{ ml: 0.6 }}
                                   >
-                                    Saved · locked
+                                    #{roll}
                                   </Typography>
-                                </Stack>
-                              )}
+                                ) : null}
+                              </Typography>
+
+                              <Stack direction="row" spacing={0.75} alignItems="center">
+                                {isLocked && (
+                                  <Stack direction="row" spacing={0.4} alignItems="center">
+                                    <LockRounded sx={{ fontSize: 12, color: COLORS.textMuted }} />
+                                    <Typography variant="caption" color="text.secondary">
+                                      Saved · locked
+                                    </Typography>
+                                  </Stack>
+                                )}
+
+                                {isSaved && !isLocked && (
+                                  <Chip
+                                    size="small"
+                                    icon={<CheckCircle sx={{ fontSize: 12 }} />}
+                                    label="Saved"
+                                    sx={{
+                                      height: 18,
+                                      fontSize: 10.5,
+                                      backgroundColor: COLORS.successBg,
+                                      color: COLORS.successText,
+                                      fontWeight: 700,
+                                    }}
+                                  />
+                                )}
+
+                                {invalidReason && (
+                                  <Tooltip title={invalidReason}>
+                                    <Stack direction="row" spacing={0.3} alignItems="center">
+                                      <WarningAmberRounded
+                                        sx={{ fontSize: 13, color: COLORS.error }}
+                                      />
+                                      <Typography variant="caption" sx={{ color: COLORS.error }}>
+                                        Over max
+                                      </Typography>
+                                    </Stack>
+                                  </Tooltip>
+                                )}
+                              </Stack>
                             </Box>
                           </Stack>
                         </TableCell>
@@ -1264,162 +1543,159 @@ function ResultsEntryContent() {
                           />
                         </TableCell>
 
-                        {(selectedExam.subjects || []).map(
-                          (subject, subjectIndex) => {
-                            const subjectId = getSubjectId(subject);
+                        {(selectedExam.subjects || []).map((subject, subjectIndex) => {
+                          const subjectId = getSubjectId(subject);
+                          const subjectKey = getSafeSubjectKey(subject, subjectIndex);
+                          const components = Array.isArray(subject?.components)
+                            ? subject.components
+                            : [];
 
-                            const subjectKey = getSafeSubjectKey(
-                              subject,
-                              subjectIndex,
+                          if (!subjectId) {
+                            return (
+                              <TableCell key={`missing-subject-${studentId}-${subjectKey}`}>
+                                <Typography variant="caption" color="error">
+                                  Invalid subject
+                                </Typography>
+                              </TableCell>
                             );
+                          }
 
-                            const subjectName = getSubjectName(
-                              subject,
-                              subjectIndex,
-                            );
+                          /* COMPONENT SUBJECT */
 
-                            const components = Array.isArray(
-                              subject?.components,
-                            )
-                              ? subject.components
-                              : [];
+                          if (components.length > 0) {
+                            return (
+                              <TableCell key={`cell-${studentId}-${subjectKey}`}>
+                                <Stack direction="row" spacing={0.75}>
+                                  {components.map((component, componentIndex) => {
+                                    const componentName = getComponentName(
+                                      component,
+                                      componentIndex,
+                                    );
+                                    const componentKey = getSafeComponentKey(
+                                      component,
+                                      componentIndex,
+                                      subjectIndex,
+                                    );
+                                    const value =
+                                      marksForm?.[studentId]?.[subjectId]?.[componentName] ??
+                                      getExistingComponentValue(
+                                        studentId,
+                                        subjectId,
+                                        componentName,
+                                      );
+                                    const overMax = isMarkOverMax(value, component?.maxMarks);
 
-                            /*
-                             * If backend subject ID
-                             * is missing, don't create
-                             * broken form state.
-                             */
-
-                            if (!subjectId) {
-                              return (
-                                <TableCell
-                                  key={`missing-subject-${studentId}-${subjectKey}`}
-                                >
-                                  <Typography variant="caption" color="error">
-                                    Invalid subject
-                                  </Typography>
-                                </TableCell>
-                              );
-                            }
-
-                            /* COMPONENT SUBJECT */
-
-                            if (components.length > 0) {
-                              return (
-                                <TableCell
-                                  key={`cell-${studentId}-${subjectKey}`}
-                                >
-                                  <Stack direction="row" spacing={0.75}>
-                                    {components.map(
-                                      (component, componentIndex) => {
-                                        const componentName = getComponentName(
-                                          component,
-                                          componentIndex,
-                                        );
-
-                                        const componentKey =
-                                          getSafeComponentKey(
-                                            component,
-                                            componentIndex,
-                                            subjectIndex,
-                                          );
-
-                                        const value =
-                                          marksForm?.[studentId]?.[subjectId]?.[
-                                            componentName
-                                          ] ??
-                                          getExistingComponentValue(
+                                    return (
+                                      <TextField
+                                        key={`${studentId}-${subjectKey}-${componentKey}`}
+                                        size="small"
+                                        type="number"
+                                        label={componentName}
+                                        value={isAbsent ? "" : value}
+                                        disabled={isDisabled || isAbsent}
+                                        error={overMax}
+                                        onChange={(event) =>
+                                          handleMarkChange(
                                             studentId,
                                             subjectId,
                                             componentName,
-                                          );
-
-                                        return (
-                                          <TextField
-                                            key={`${studentId}-${subjectKey}-${componentKey}`}
-                                            size="small"
-                                            type="number"
-                                            label={componentName}
-                                            value={isAbsent ? "" : value}
-                                            disabled={isDisabled || isAbsent}
-                                            onChange={(event) =>
-                                              handleMarkChange(
-                                                studentId,
-                                                subjectId,
-                                                componentName,
-                                                event.target.value,
-                                              )
-                                            }
-                                            inputProps={{
-                                              min: 0,
-                                              max: component?.maxMarks,
-                                              style: {
-                                                textAlign: "center",
-                                                width: 44,
-                                              },
-                                            }}
-                                          />
-                                        );
-                                      },
-                                    )}
-                                  </Stack>
-                                </TableCell>
-                              );
-                            }
-
-                            /* SIMPLE SUBJECT */
-
-                            const simpleValue =
-                              marksForm?.[studentId]?.[subjectId]?.Marks ??
-                              getExistingSimpleSubjectValue(
-                                studentId,
-                                subjectId,
-                              );
-
-                            return (
-                              <TableCell
-                                key={`cell-${studentId}-${subjectKey}`}
-                              >
-                                <TextField
-                                  size="small"
-                                  type="number"
-                                  label="Marks"
-                                  value={isAbsent ? "" : simpleValue}
-                                  disabled={isDisabled || isAbsent}
-                                  onChange={(event) =>
-                                    handleMarkChange(
-                                      studentId,
-                                      subjectId,
-                                      "Marks",
-                                      event.target.value,
-                                    )
-                                  }
-                                  inputProps={{
-                                    min: 0,
-                                    max: subject?.maxMarks,
-                                    style: {
-                                      textAlign: "center",
-                                      width: 60,
-                                    },
-                                  }}
-                                />
+                                            event.target.value,
+                                          )
+                                        }
+                                        onBlur={() =>
+                                          handleMarkBlur(
+                                            studentId,
+                                            subjectId,
+                                            componentName,
+                                            component?.maxMarks,
+                                          )
+                                        }
+                                        inputProps={{
+                                          min: 0,
+                                          max: component?.maxMarks,
+                                          "aria-label": `${name} - ${componentName}`,
+                                          style: { textAlign: "center", width: 44 },
+                                        }}
+                                      />
+                                    );
+                                  })}
+                                </Stack>
                               </TableCell>
                             );
-                          },
-                        )}
+                          }
+
+                          /* SIMPLE SUBJECT */
+
+                          const simpleValue =
+                            marksForm?.[studentId]?.[subjectId]?.Marks ??
+                            getExistingSimpleSubjectValue(studentId, subjectId);
+                          const overMax = isMarkOverMax(simpleValue, subject?.maxMarks);
+
+                          return (
+                            <TableCell key={`cell-${studentId}-${subjectKey}`}>
+                              <TextField
+                                size="small"
+                                type="number"
+                                label="Marks"
+                                value={isAbsent ? "" : simpleValue}
+                                disabled={isDisabled || isAbsent}
+                                error={overMax}
+                                onChange={(event) =>
+                                  handleMarkChange(
+                                    studentId,
+                                    subjectId,
+                                    "Marks",
+                                    event.target.value,
+                                  )
+                                }
+                                onBlur={() =>
+                                  handleMarkBlur(
+                                    studentId,
+                                    subjectId,
+                                    "Marks",
+                                    subject?.maxMarks,
+                                  )
+                                }
+                                inputProps={{
+                                  min: 0,
+                                  max: subject?.maxMarks,
+                                  "aria-label": `${name} - ${getSubjectName(subject)}`,
+                                  style: { textAlign: "center", width: 60 },
+                                }}
+                              />
+                            </TableCell>
+                          );
+                        })}
+
+                        <TableCell>
+                          {isAbsent ? (
+                            <Chip
+                              size="small"
+                              icon={<PersonOffRounded sx={{ fontSize: 13 }} />}
+                              label="Absent"
+                              sx={{
+                                backgroundColor: COLORS.errorBg,
+                                color: COLORS.error,
+                                fontWeight: 700,
+                              }}
+                            />
+                          ) : totals.hasAny ? (
+                            <Typography variant="body2" fontWeight={700} color={COLORS.textDark}>
+                              {totals.obtained}/{totals.max}
+                            </Typography>
+                          ) : (
+                            <Typography variant="caption" color="text.secondary">
+                              —
+                            </Typography>
+                          )}
+                        </TableCell>
 
                         <TableCell align="right">
                           {isLocked ? (
                             <Button
                               size="small"
                               variant="outlined"
-                              startIcon={
-                                <EditRounded
-                                  sx={{
-                                    fontSize: 16,
-                                  }}
-                                />
-                              }
+                              startIcon={<EditRounded sx={{ fontSize: 16 }} />}
                               onClick={() => handleEdit(studentId)}
                               disabled={savingAll}
                               sx={btnEdit}
@@ -1427,22 +1703,20 @@ function ResultsEntryContent() {
                               Edit
                             </Button>
                           ) : (
-                            <Button
-                              size="small"
-                              variant="contained"
-                              startIcon={
-                                <Save
-                                  sx={{
-                                    fontSize: 16,
-                                  }}
-                                />
-                              }
-                              onClick={() => handleSave(studentId)}
-                              disabled={isRowSaving || savingAll}
-                              sx={btnSave}
-                            >
-                              {isRowSaving ? "..." : "Save"}
-                            </Button>
+                            <Tooltip title={invalidReason || ""}>
+                              <span>
+                                <Button
+                                  size="small"
+                                  variant="contained"
+                                  startIcon={<Save sx={{ fontSize: 16 }} />}
+                                  onClick={() => handleSave(studentId)}
+                                  disabled={isRowSaving || savingAll || Boolean(invalidReason)}
+                                  sx={btnSave}
+                                >
+                                  {isRowSaving ? "..." : "Save"}
+                                </Button>
+                              </span>
+                            </Tooltip>
                           )}
                         </TableCell>
                       </TableRow>
@@ -1453,11 +1727,11 @@ function ResultsEntryContent() {
             </TableContainer>
           ) : (
             /* =================================================
-                   MOBILE
+                  MOBILE
               ================================================= */
 
             <Stack divider={<Divider />}>
-              {students.map((student, studentIndex) => {
+              {filteredStudents.map((student, studentIndex) => {
                 const studentId = getStudentId(student);
 
                 if (!studentId) {
@@ -1465,36 +1739,29 @@ function ResultsEntryContent() {
                 }
 
                 const isSaved = savedIds[studentId];
-
                 const isRowSaving = savingIds[studentId];
-
                 const isAbsent = Boolean(absentMap[studentId]);
-
                 const isLocked = Boolean(lockedIds[studentId]);
-
                 const isDisabled = isLocked || isRowSaving || savingAll;
-
                 const name = getStudentName(student);
+                const roll = getStudentRoll(student);
+                const invalidReason = getRowInvalidReason(studentId);
+                const totals = getRowTotals(studentId);
 
                 return (
                   <Box
                     key={`mobile-student-${studentId}-${examId || studentIndex}`}
                     sx={{
                       p: 1.75,
-                      backgroundColor: isLocked
-                        ? COLORS.lockedBg
-                        : "transparent",
+                      backgroundColor: invalidReason
+                        ? COLORS.errorBg
+                        : isLocked
+                          ? COLORS.lockedBg
+                          : "transparent",
                       transition: "background-color 0.15s ease",
                     }}
                   >
-                    <Stack
-                      direction="row"
-                      spacing={1.2}
-                      alignItems="center"
-                      sx={{
-                        mb: 1.25,
-                      }}
-                    >
+                    <Stack direction="row" spacing={1.2} alignItems="center" sx={{ mb: 1.25 }}>
                       <Avatar
                         sx={{
                           width: 34,
@@ -1507,51 +1774,60 @@ function ResultsEntryContent() {
                         {name.charAt(0).toUpperCase()}
                       </Avatar>
 
-                      <Box
-                        sx={{
-                          flex: 1,
-                        }}
-                      >
+                      <Box sx={{ flex: 1 }}>
                         <Typography variant="body2" fontWeight={700}>
                           {name}
+                          {roll ? (
+                            <Typography
+                              component="span"
+                              variant="caption"
+                              color="text.secondary"
+                              sx={{ ml: 0.6 }}
+                            >
+                              #{roll}
+                            </Typography>
+                          ) : null}
                         </Typography>
 
                         {isLocked && (
-                          <Stack
-                            direction="row"
-                            spacing={0.4}
-                            alignItems="center"
-                          >
-                            <LockRounded
-                              sx={{
-                                fontSize: 12,
-                                color: COLORS.textMuted,
-                              }}
-                            />
+                          <Stack direction="row" spacing={0.4} alignItems="center">
+                            <LockRounded sx={{ fontSize: 12, color: COLORS.textMuted }} />
                             <Typography variant="caption" color="text.secondary">
                               Locked
                             </Typography>
                           </Stack>
                         )}
+
+                        {invalidReason && (
+                          <Stack direction="row" spacing={0.3} alignItems="center">
+                            <WarningAmberRounded sx={{ fontSize: 13, color: COLORS.error }} />
+                            <Typography variant="caption" sx={{ color: COLORS.error }}>
+                              {invalidReason}
+                            </Typography>
+                          </Stack>
+                        )}
                       </Box>
 
-                      {isSaved && (
+                      {isAbsent ? (
                         <Chip
                           size="small"
-                          icon={
-                            <CheckCircle
-                              sx={{
-                                fontSize: 14,
-                              }}
-                            />
-                          }
-                          label="Saved"
-                          sx={{
-                            backgroundColor: "#DCFCE7",
-                            color: "#166534",
-                            fontWeight: 700,
-                          }}
+                          icon={<PersonOffRounded sx={{ fontSize: 13 }} />}
+                          label="Absent"
+                          sx={{ backgroundColor: COLORS.errorBg, color: COLORS.error, fontWeight: 700 }}
                         />
+                      ) : (
+                        isSaved && (
+                          <Chip
+                            size="small"
+                            icon={<CheckCircle sx={{ fontSize: 14 }} />}
+                            label="Saved"
+                            sx={{
+                              backgroundColor: COLORS.successBg,
+                              color: COLORS.successText,
+                              fontWeight: 700,
+                            }}
+                          />
+                        )
                       )}
                     </Stack>
 
@@ -1564,160 +1840,132 @@ function ResultsEntryContent() {
                           onChange={() => toggleAbsent(studentId)}
                         />
                       }
-                      label={
-                        <Typography variant="caption">
-                          Absent for this exam
-                        </Typography>
-                      }
-                      sx={{
-                        mb: 1,
-                      }}
+                      label={<Typography variant="caption">Absent for this exam</Typography>}
+                      sx={{ mb: 1 }}
                     />
 
-                    {(selectedExam.subjects || []).map(
-                      (subject, subjectIndex) => {
-                        const subjectId = getSubjectId(subject);
+                    {(selectedExam.subjects || []).map((subject, subjectIndex) => {
+                      const subjectId = getSubjectId(subject);
+                      const subjectKey = getSafeSubjectKey(subject, subjectIndex);
+                      const subjectName = getSubjectName(subject, subjectIndex);
+                      const components = Array.isArray(subject?.components)
+                        ? subject.components
+                        : [];
 
-                        const subjectKey = getSafeSubjectKey(
-                          subject,
-                          subjectIndex,
-                        );
-
-                        const subjectName = getSubjectName(
-                          subject,
-                          subjectIndex,
-                        );
-
-                        const components = Array.isArray(subject?.components)
-                          ? subject.components
-                          : [];
-
-                        if (!subjectId) {
-                          return (
-                            <Box
-                              key={`mobile-invalid-${studentId}-${subjectKey}`}
-                              sx={{
-                                mb: 1.25,
-                              }}
-                            >
-                              <Typography variant="caption" color="error">
-                                Invalid subject
-                              </Typography>
-                            </Box>
-                          );
-                        }
-
+                      if (!subjectId) {
                         return (
-                          <Box
-                            key={`mobile-subject-${studentId}-${subjectKey}`}
-                            sx={{
-                              mb: 1.5,
-                            }}
-                          >
-                            <Typography
-                              variant="caption"
-                              fontWeight={700}
-                              sx={{
-                                display: "block",
-                                mb: 0.6,
-                              }}
-                            >
-                              {subjectName} (max {subject?.maxMarks})
+                          <Box key={`mobile-invalid-${studentId}-${subjectKey}`} sx={{ mb: 1.25 }}>
+                            <Typography variant="caption" color="error">
+                              Invalid subject
                             </Typography>
-
-                            <Stack
-                              direction="row"
-                              spacing={1}
-                              flexWrap="wrap"
-                              useFlexGap
-                            >
-                              {components.length > 0 ? (
-                                components.map((component, componentIndex) => {
-                                  const componentName = getComponentName(
-                                    component,
-                                    componentIndex,
-                                  );
-
-                                  const componentKey = getSafeComponentKey(
-                                    component,
-                                    componentIndex,
-                                    subjectIndex,
-                                  );
-
-                                  const value =
-                                    marksForm?.[studentId]?.[subjectId]?.[
-                                      componentName
-                                    ] ??
-                                    getExistingComponentValue(
-                                      studentId,
-                                      subjectId,
-                                      componentName,
-                                    );
-
-                                  return (
-                                    <TextField
-                                      key={`mobile-${studentId}-${subjectKey}-${componentKey}`}
-                                      size="small"
-                                      type="number"
-                                      label={`${componentName} (${component?.maxMarks ?? 0})`}
-                                      disabled={isDisabled || isAbsent}
-                                      value={isAbsent ? "" : value}
-                                      onChange={(event) =>
-                                        handleMarkChange(
-                                          studentId,
-                                          subjectId,
-                                          componentName,
-                                          event.target.value,
-                                        )
-                                      }
-                                      inputProps={{
-                                        min: 0,
-                                        max: component?.maxMarks,
-                                      }}
-                                      sx={{
-                                        width: "calc(50% - 4px)",
-                                      }}
-                                    />
-                                  );
-                                })
-                              ) : (
-                                <TextField
-                                  key={`mobile-simple-${studentId}-${subjectKey}`}
-                                  size="small"
-                                  type="number"
-                                  label={`Marks (${subject?.maxMarks ?? 0})`}
-                                  disabled={isDisabled || isAbsent}
-                                  value={
-                                    isAbsent
-                                      ? ""
-                                      : (marksForm?.[studentId]?.[subjectId]
-                                          ?.Marks ??
-                                        getExistingSimpleSubjectValue(
-                                          studentId,
-                                          subjectId,
-                                        ))
-                                  }
-                                  onChange={(event) =>
-                                    handleMarkChange(
-                                      studentId,
-                                      subjectId,
-                                      "Marks",
-                                      event.target.value,
-                                    )
-                                  }
-                                  inputProps={{
-                                    min: 0,
-                                    max: subject?.maxMarks,
-                                  }}
-                                  sx={{
-                                    width: "calc(50% - 4px)",
-                                  }}
-                                />
-                              )}
-                            </Stack>
                           </Box>
                         );
-                      },
+                      }
+
+                      return (
+                        <Box key={`mobile-subject-${studentId}-${subjectKey}`} sx={{ mb: 1.5 }}>
+                          <Typography
+                            variant="caption"
+                            fontWeight={700}
+                            sx={{ display: "block", mb: 0.6 }}
+                          >
+                            {subjectName} (max {subject?.maxMarks})
+                          </Typography>
+
+                          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                            {components.length > 0 ? (
+                              components.map((component, componentIndex) => {
+                                const componentName = getComponentName(component, componentIndex);
+                                const componentKey = getSafeComponentKey(
+                                  component,
+                                  componentIndex,
+                                  subjectIndex,
+                                );
+                                const value =
+                                  marksForm?.[studentId]?.[subjectId]?.[componentName] ??
+                                  getExistingComponentValue(studentId, subjectId, componentName);
+                                const overMax = isMarkOverMax(value, component?.maxMarks);
+
+                                return (
+                                  <TextField
+                                    key={`mobile-${studentId}-${subjectKey}-${componentKey}`}
+                                    size="small"
+                                    type="number"
+                                    label={`${componentName} (${component?.maxMarks ?? 0})`}
+                                    disabled={isDisabled || isAbsent}
+                                    error={overMax}
+                                    value={isAbsent ? "" : value}
+                                    onChange={(event) =>
+                                      handleMarkChange(
+                                        studentId,
+                                        subjectId,
+                                        componentName,
+                                        event.target.value,
+                                      )
+                                    }
+                                    onBlur={() =>
+                                      handleMarkBlur(
+                                        studentId,
+                                        subjectId,
+                                        componentName,
+                                        component?.maxMarks,
+                                      )
+                                    }
+                                    inputProps={{ min: 0, max: component?.maxMarks }}
+                                    sx={{ width: "calc(50% - 4px)" }}
+                                  />
+                                );
+                              })
+                            ) : (
+                              (() => {
+                                const value =
+                                  marksForm?.[studentId]?.[subjectId]?.Marks ??
+                                  getExistingSimpleSubjectValue(studentId, subjectId);
+                                const overMax = isMarkOverMax(value, subject?.maxMarks);
+
+                                return (
+                                  <TextField
+                                    key={`mobile-simple-${studentId}-${subjectKey}`}
+                                    size="small"
+                                    type="number"
+                                    label={`Marks (${subject?.maxMarks ?? 0})`}
+                                    disabled={isDisabled || isAbsent}
+                                    error={overMax}
+                                    value={isAbsent ? "" : value}
+                                    onChange={(event) =>
+                                      handleMarkChange(
+                                        studentId,
+                                        subjectId,
+                                        "Marks",
+                                        event.target.value,
+                                      )
+                                    }
+                                    onBlur={() =>
+                                      handleMarkBlur(
+                                        studentId,
+                                        subjectId,
+                                        "Marks",
+                                        subject?.maxMarks,
+                                      )
+                                    }
+                                    inputProps={{ min: 0, max: subject?.maxMarks }}
+                                    sx={{ width: "calc(50% - 4px)" }}
+                                  />
+                                );
+                              })()
+                            )}
+                          </Stack>
+                        </Box>
+                      );
+                    })}
+
+                    {!isAbsent && totals.hasAny && (
+                      <Typography
+                        variant="caption"
+                        sx={{ display: "block", mb: 1, fontWeight: 700, color: COLORS.textDark }}
+                      >
+                        Total: {totals.obtained}/{totals.max}
+                      </Typography>
                     )}
 
                     {isLocked ? (
@@ -1725,13 +1973,7 @@ function ResultsEntryContent() {
                         fullWidth
                         size="small"
                         variant="outlined"
-                        startIcon={
-                          <EditRounded
-                            sx={{
-                              fontSize: 16,
-                            }}
-                          />
-                        }
+                        startIcon={<EditRounded sx={{ fontSize: 16 }} />}
                         onClick={() => handleEdit(studentId)}
                         disabled={savingAll}
                         sx={btnEdit}
@@ -1743,15 +1985,9 @@ function ResultsEntryContent() {
                         fullWidth
                         size="small"
                         variant="contained"
-                        startIcon={
-                          <Save
-                            sx={{
-                              fontSize: 16,
-                            }}
-                          />
-                        }
+                        startIcon={<Save sx={{ fontSize: 16 }} />}
                         onClick={() => handleSave(studentId)}
-                        disabled={isRowSaving || savingAll}
+                        disabled={isRowSaving || savingAll || Boolean(invalidReason)}
                         sx={btnSave}
                       >
                         {isRowSaving ? "Saving..." : "Save"}
@@ -1764,12 +2000,7 @@ function ResultsEntryContent() {
           )}
 
           {resultsLoading && (
-            <Box
-              sx={{
-                p: 1.5,
-                borderTop: `1px solid ${COLORS.border}`,
-              }}
-            >
+            <Box sx={{ p: 1.5, borderTop: `1px solid ${COLORS.border}` }}>
               <Typography variant="caption" color="text.secondary">
                 Loading existing results...
               </Typography>
@@ -1792,10 +2023,7 @@ function EmptyState({ title, subtitle }) {
       sx={{
         ...cardSx,
         textAlign: "center",
-        py: {
-          xs: 4.5,
-          sm: 6,
-        },
+        py: { xs: 4.5, sm: 6 },
         px: 2,
       }}
     >
@@ -1814,13 +2042,7 @@ function EmptyState({ title, subtitle }) {
 
       <Typography fontWeight={700}>{title}</Typography>
 
-      <Typography
-        variant="body2"
-        color="text.secondary"
-        sx={{
-          mt: 0.5,
-        }}
-      >
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
         {subtitle}
       </Typography>
     </Paper>
@@ -1838,23 +2060,11 @@ export default function TeacherResultsPage() {
         sx={{
           minHeight: "100vh",
           backgroundColor: COLORS.bgPage,
-          px: {
-            xs: 1,
-            sm: 2,
-            md: 3,
-          },
-          py: {
-            xs: 1.5,
-            md: 2.5,
-          },
+          px: { xs: 1, sm: 2, md: 3 },
+          py: { xs: 1.5, md: 2.5 },
         }}
       >
-        <Box
-          sx={{
-            maxWidth: 1200,
-            mx: "auto",
-          }}
-        >
+        <Box sx={{ maxWidth: 1200, mx: "auto" }}>
           <ResultsEntryContent />
         </Box>
       </Box>
@@ -1894,6 +2104,10 @@ const btnSave = {
     background: `linear-gradient(135deg, ${COLORS.primary}, ${COLORS.primaryDeep})`,
     boxShadow: "none",
   },
+  "&.Mui-disabled": {
+    background: COLORS.lockedBorder,
+    color: "#9CA3AF",
+  },
 };
 
 const btnEdit = {
@@ -1914,6 +2128,10 @@ const btnSaveAll = {
   textTransform: "none",
   fontWeight: 700,
   borderRadius: 2,
-  background: "linear-gradient(135deg, #16A34A, #15803D)",
+  background: `linear-gradient(135deg, ${COLORS.success}, #15803D)`,
   boxShadow: "none",
+  "&.Mui-disabled": {
+    background: COLORS.lockedBorder,
+    color: "#9CA3AF",
+  },
 };

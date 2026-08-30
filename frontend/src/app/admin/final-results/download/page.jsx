@@ -112,11 +112,13 @@ export default function FinalResultDownloadPage() {
   // SUBJECT NAME HELPER
   // =====================================================
 
-  const getSubjectName = (subject) =>
-    (typeof subject?.subject === "object"
-      ? subject.subject?.name || subject.subject?.subjectName
-      : subject?.subject) || "Subject";
-
+const getSubjectName = (subject) =>
+  subject?.subjectName ||
+  subject?.subjectDetails?.name ||
+  (typeof subject?.subject === "object"
+    ? subject.subject?.name || subject.subject?.subjectName
+    : subject?.subject) ||
+  "Subject";
   // =====================================================
   // EXAM NAME ABBREVIATION — the header columns are too narrow
   // for full exam names ("Half Yearly", "Annual"), so shorten
@@ -572,8 +574,8 @@ export default function FinalResultDownloadPage() {
       const subjectColsEnd = fixedColCount + subjectColumns.length * blockWidth; // exclusive, 0-indexed
       ws.columns = Array.from({ length: totalCols }, (_, c) => {
         if (c === 0) return { width: 6 };
-        if (c === 1) return { width: 19 };
-        if (c === 2) return { width: 17 };
+        if (c === 1) return { width: 17 };
+        if (c === 2) return { width: 15 };
         if (c < subjectColsEnd) return { width: 5 }; // Half/Anu/Total per subject — kept narrow
         return { width: 7 }; // Total / % / Grade / Status
       });
@@ -1214,7 +1216,7 @@ export default function FinalResultDownloadPage() {
 
                     <TableCell
                       rowSpan={3}
-                      sx={{ fontWeight: 800, width: 74, backgroundColor: "#f3f4f6" }}
+                      sx={{ fontWeight: 800, width: 50, backgroundColor: "#f3f4f6" }}
                     >
                       Student Name
                     </TableCell>

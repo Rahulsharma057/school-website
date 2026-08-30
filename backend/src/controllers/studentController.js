@@ -1,31 +1,43 @@
 const mongoose = require("mongoose");
 
+const Class = require("../models/Class");
 const User = require("../models/User");
 const StudentProfile = require("../models/StudentProfile");
+const Program = require("../models/Program");
 
 const generateRollNumber = require("../utils/generateRollNumber");
 const { hashPassword } = require("../services/authService");
 const asyncHandler = require("../helpers/asyncHandler");
 const ApiResponse = require("../helpers/ApiResponse");
+
 const uploadToCloudinary = require("../utils/uploadToCloudinary");
+const deleteFromCloudinary = require("../utils/deleteFromCloudinary");
+
 const {
   streamStudentProfilePdf,
 } = require("../utils/generateStudentProfilePdf");
 
 // ======================================================
-// NESTED FIELDS
+// CONSTANTS
 // ======================================================
 
 const NESTED_FIELD_KEYS = {
   emergencyContact: ["name", "phone", "relation"],
   address: ["street", "city", "state", "pincode"],
 };
+/* 
+const STUDENT_LIST_SELECT =
+  "user institutionType class program currentSemester academicYear rollNumber " +
+  "status profileStatus profilePhoto dateOfBirth parent admissionNumber " +
+  "admissionDate house bloodGroup phone createdAt"; */
+const STUDENT_LIST_SELECT =
+  "user institutionType class program currentSemester academicYear rollNumber " +
+  "status profileStatus profilePhoto dateOfBirth parent admissionNumber " +
+  "admissionDate house bloodGroup phone createdAt";
+const STUDENT_DETAIL_SELECT = "-__v";
 
 // ======================================================
 // SAFE UPDATE PICKER
-// IMPORTANT:
-// Nested objects are converted to dot notation so existing
-// fields do not get accidentally deleted.
 // ======================================================
 
 function pickAllowedUpdates(body = {}, allowedFields = []) {
@@ -36,6 +48,7 @@ function pickAllowedUpdates(body = {}, allowedFields = []) {
       continue;
     }
 
+    // Nested fields -> dot notation
     if (NESTED_FIELD_KEYS[field]) {
       const incoming = body[field];
 
@@ -61,6 +74,14 @@ function pickAllowedUpdates(body = {}, allowedFields = []) {
 }
 
 // ======================================================
+// OBJECT ID VALIDATOR
+// ======================================================
+
+function isValidObjectId(id) {
+  return mongoose.Types.ObjectId.isValid(id);
+}
+
+// ======================================================
 // COMMON POPULATE
 // ======================================================
 
@@ -70,12 +91,20 @@ const PROFILE_POPULATE = [
     select: "className section",
   },
   {
+    path: "program",
+    select: "name code durationYears totalSemesters status",
+  },
+  {
     path: "user",
-    select: "name email role isActive createdAt",
+    select: "name email role phone isActive createdAt",
   },
   {
     path: "parent",
-    select: "name email phone",
+    select: "name email phone role isActive",
+  },
+  {
+    path: "verifiedBy",
+    select: "name email role",
   },
 ];
 
@@ -88,7 +117,15 @@ exports.createStudent = asyncHandler(async (req, res) => {
     name,
     email,
     password,
+
+    institutionType = "SCHOOL",
+
     classId,
+    programId,
+    currentSemester,
+
+    academicYear,
+
     address,
     dateOfBirth,
 
@@ -104,26 +141,99 @@ exports.createStudent = asyncHandler(async (req, res) => {
     house,
   } = req.body;
 
-  if (!name || !email || !password || !classId) {
-    return res.status(400).json(
-      new ApiResponse(400, null, "name, email, password and classId are required"),
-    );
+  // ====================================================
+  // BASIC VALIDATION
+  // ====================================================
+
+  if (!name || !email || !password || !academicYear) {
+    return res
+      .status(400)
+      .json(
+        new ApiResponse(
+          400,
+          null,
+          "name, email, password and academicYear are required",
+        ),
+      );
   }
 
-  // FIX: classId must be a real ObjectId, otherwise the later
-  // StudentProfile.create() throws a raw CastError instead of a clean 400.
-  if (!mongoose.Types.ObjectId.isValid(classId)) {
+  if (!["SCHOOL", "COLLEGE"].includes(institutionType)) {
+    return res
+      .status(400)
+      .json(
+        new ApiResponse(400, null, "institutionType must be SCHOOL or COLLEGE"),
+      );
+  }
+
+  // ====================================================
+  // SCHOOL VALIDATION
+  // ====================================================
+
+  if (institutionType === "SCHOOL" && !classId) {
+    return res
+      .status(400)
+      .json(
+        new ApiResponse(400, null, "classId is required for school student"),
+      );
+  }
+
+  if (institutionType === "SCHOOL" && !isValidObjectId(classId)) {
     return res.status(400).json(new ApiResponse(400, null, "Invalid class ID"));
   }
 
-  // FIX: if an existing parentId is passed, it must actually exist and be
-  // a PARENT user. Previously this was never checked, so a typo'd or
-  // wrong-role ID would silently get saved as the student's parent ref.
-  if (parentId) {
-    if (!mongoose.Types.ObjectId.isValid(parentId)) {
-      return res.status(400).json(new ApiResponse(400, null, "Invalid parent ID"));
+  // ====================================================
+  // COLLEGE VALIDATION
+  // ====================================================
+
+  if (institutionType === "COLLEGE") {
+    if (!programId) {
+      return res
+        .status(400)
+        .json(
+          new ApiResponse(
+            400,
+            null,
+            "programId is required for college student",
+          ),
+        );
+    }
+
+    if (!isValidObjectId(programId)) {
+      return res
+        .status(400)
+        .json(new ApiResponse(400, null, "Invalid program ID"));
+    }
+
+    if (
+      currentSemester === undefined ||
+      currentSemester === null ||
+      Number(currentSemester) < 1
+    ) {
+      return res
+        .status(400)
+        .json(
+          new ApiResponse(
+            400,
+            null,
+            "Valid currentSemester is required for college student",
+          ),
+        );
     }
   }
+
+  // ====================================================
+  // PARENT ID VALIDATION
+  // ====================================================
+
+  if (parentId && !isValidObjectId(parentId)) {
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "Invalid parent ID"));
+  }
+
+  // ====================================================
+  // TRANSACTION
+  // ====================================================
 
   const session = await mongoose.startSession();
 
@@ -131,16 +241,83 @@ exports.createStudent = asyncHandler(async (req, res) => {
     session.startTransaction();
 
     // ==================================================
-    // CHECK STUDENT USER
+    // VALIDATE CLASS
     // ==================================================
 
+    if (institutionType === "SCHOOL") {
+      const schoolClass = await Class.findById(classId)
+        .session(session)
+        .select("_id");
+
+      if (!schoolClass) {
+        await session.abortTransaction();
+
+        return res
+          .status(400)
+          .json(new ApiResponse(400, null, "Class not found"));
+      }
+    }
+
+    // ==================================================
+    // VALIDATE PROGRAM
+    // ==================================================
+
+    let program = null;
+
+    if (institutionType === "COLLEGE") {
+      program = await Program.findById(programId)
+        .session(session)
+        .select("_id name code totalSemesters status");
+
+      if (!program) {
+        await session.abortTransaction();
+
+        return res
+          .status(400)
+          .json(new ApiResponse(400, null, "Program not found"));
+      }
+
+      if (program.status !== "ACTIVE") {
+        await session.abortTransaction();
+
+        return res
+          .status(400)
+          .json(new ApiResponse(400, null, "Selected program is inactive"));
+      }
+
+      if (Number(currentSemester) > Number(program.totalSemesters)) {
+        await session.abortTransaction();
+
+        return res
+          .status(400)
+          .json(
+            new ApiResponse(
+              400,
+              null,
+              `currentSemester cannot be greater than ${program.totalSemesters}`,
+            ),
+          );
+      }
+    }
+
+    // ==================================================
+    // CHECK STUDENT EMAIL
+    // ==================================================
+
+    const normalizedEmail = email.trim().toLowerCase();
+
     const existingUser = await User.findOne({
-      email: email.trim().toLowerCase(),
-    }).session(session);
+      email: normalizedEmail,
+    })
+      .session(session)
+      .select("_id");
 
     if (existingUser) {
       await session.abortTransaction();
-      return res.status(400).json(new ApiResponse(400, null, "Email already registered"));
+
+      return res
+        .status(400)
+        .json(new ApiResponse(400, null, "Email already registered"));
     }
 
     // ==================================================
@@ -149,11 +326,11 @@ exports.createStudent = asyncHandler(async (req, res) => {
 
     const hashedPassword = await hashPassword(password);
 
-    const newUser = await User.create(
+    const createdUsers = await User.create(
       [
         {
           name: name.trim(),
-          email: email.trim().toLowerCase(),
+          email: normalizedEmail,
           password: hashedPassword,
           role: "STUDENT",
           createdBy: req.user._id,
@@ -162,7 +339,7 @@ exports.createStudent = asyncHandler(async (req, res) => {
       { session },
     );
 
-    const createdUser = newUser[0];
+    const createdUser = createdUsers[0];
 
     // ==================================================
     // PARENT
@@ -170,44 +347,61 @@ exports.createStudent = asyncHandler(async (req, res) => {
 
     let resolvedParentId = null;
 
+    // Existing parent
     if (parentId) {
-      // FIX: validate the parent actually exists and has role PARENT
-      const existingParentUser = await User.findOne({
+      const existingParent = await User.findOne({
         _id: parentId,
         role: "PARENT",
-      }).session(session);
+      })
+        .session(session)
+        .select("_id");
 
-      if (!existingParentUser) {
+      if (!existingParent) {
         await session.abortTransaction();
-        return res.status(400).json(
-          new ApiResponse(400, null, "Parent not found with the given parentId"),
-        );
+
+        return res
+          .status(400)
+          .json(
+            new ApiResponse(
+              400,
+              null,
+              "Parent not found with the given parentId",
+            ),
+          );
       }
 
-      resolvedParentId = existingParentUser._id;
-    } else if (parentName && parentEmail) {
+      resolvedParentId = existingParent._id;
+    }
+
+    // New parent
+    else if (parentName && parentEmail) {
       const normalizedParentEmail = parentEmail.trim().toLowerCase();
 
-      const existingParent = await User.findOne({
+      const existingParentEmail = await User.findOne({
         email: normalizedParentEmail,
-      }).session(session);
+      })
+        .session(session)
+        .select("_id");
 
-      if (existingParent) {
+      if (existingParentEmail) {
         await session.abortTransaction();
-        return res.status(400).json(
-          new ApiResponse(
-            400,
-            null,
-            "A user with this parent email already exists. Please select the existing parent.",
-          ),
-        );
+
+        return res
+          .status(400)
+          .json(
+            new ApiResponse(
+              400,
+              null,
+              "A user with this parent email already exists. Please select the existing parent.",
+            ),
+          );
       }
 
       const parentHashedPassword = await hashPassword(
         parentPassword || Math.random().toString(36).slice(-10),
       );
 
-      const newParent = await User.create(
+      const createdParents = await User.create(
         [
           {
             name: parentName.trim(),
@@ -221,57 +415,115 @@ exports.createStudent = asyncHandler(async (req, res) => {
         { session },
       );
 
-      resolvedParentId = newParent[0]._id;
+      resolvedParentId = createdParents[0]._id;
     }
 
     // ==================================================
-    // EXISTING PARENT PHONE UPDATE
+    // UPDATE EXISTING PARENT PHONE
     // ==================================================
 
     if (parentId && parentPhone && resolvedParentId) {
       await User.updateOne(
-        { _id: resolvedParentId, role: "PARENT" },
-        { $set: { phone: parentPhone } },
+        {
+          _id: resolvedParentId,
+          role: "PARENT",
+        },
+        {
+          $set: {
+            phone: parentPhone,
+          },
+        },
         { session },
       );
     }
 
     // ==================================================
-    // GENERATE ROLL NUMBER
+    // ROLL NUMBER
     // ==================================================
 
-    const rollNumber = await generateRollNumber(classId);
+    let rollNumber;
+
+    if (institutionType === "SCHOOL") {
+      rollNumber = await generateRollNumber(classId);
+    } else {
+      rollNumber = req.body.rollNumber;
+
+      if (!rollNumber) {
+        await session.abortTransaction();
+
+        return res
+          .status(400)
+          .json(
+            new ApiResponse(
+              400,
+              null,
+              "rollNumber is required for college student",
+            ),
+          );
+      }
+
+      rollNumber = String(rollNumber).trim();
+    }
 
     // ==================================================
-    // CREATE STUDENT PROFILE
+    // CREATE PROFILE
     // ==================================================
 
-    const newProfile = await StudentProfile.create(
+    const createdProfiles = await StudentProfile.create(
       [
         {
           user: createdUser._id,
-          class: classId,
+
+          institutionType,
+
+          class: institutionType === "SCHOOL" ? classId : null,
+
+          program: institutionType === "COLLEGE" ? programId : null,
+
+          currentSemester:
+            institutionType === "COLLEGE" ? Number(currentSemester) : null,
+
+          academicYear: academicYear.trim(),
+
           rollNumber,
 
           address: address || {},
+
           dateOfBirth: dateOfBirth || null,
+
           parent: resolvedParentId,
 
           admissionNumber: admissionNumber || "",
+
           admissionDate: admissionDate || null,
+
           previousSchool: previousSchool || "",
+
           house: house || "",
         },
       ],
       { session },
     );
 
+    const createdProfile = createdProfiles[0];
+
     await session.commitTransaction();
+
+    // ==================================================
+    // RETURN POPULATED DATA
+    // ==================================================
+
+    const populatedProfile = await StudentProfile.findById(createdProfile._id)
+      .populate(PROFILE_POPULATE)
+      .lean();
 
     return res.status(201).json(
       new ApiResponse(
         201,
-        { user: createdUser, profile: newProfile[0] },
+        {
+          user: createdUser,
+          profile: populatedProfile,
+        },
         "Student created successfully",
       ),
     );
@@ -280,11 +532,16 @@ exports.createStudent = asyncHandler(async (req, res) => {
       await session.abortTransaction();
     }
 
-    // FIX: duplicate roll number / duplicate class+roll can also happen here
     if (error?.code === 11000) {
-      return res.status(409).json(
-        new ApiResponse(409, null, "This roll number is already assigned in this class"),
-      );
+      return res
+        .status(409)
+        .json(
+          new ApiResponse(
+            409,
+            null,
+            "This roll number is already assigned for this academic year",
+          ),
+        );
     }
 
     throw error;
@@ -300,13 +557,19 @@ exports.createStudent = asyncHandler(async (req, res) => {
 exports.getMyProfile = asyncHandler(async (req, res) => {
   const profile = await StudentProfile.findOne({
     user: req.user._id,
-  }).populate(PROFILE_POPULATE);
+  })
+    .populate(PROFILE_POPULATE)
+    .lean();
 
   if (!profile) {
-    return res.status(404).json(new ApiResponse(404, null, "Student profile not found"));
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Student profile not found"));
   }
 
-  return res.json(new ApiResponse(200, profile, "Student profile fetched successfully"));
+  return res.json(
+    new ApiResponse(200, profile, "Student profile fetched successfully"),
+  );
 });
 
 // ======================================================
@@ -314,23 +577,52 @@ exports.getMyProfile = asyncHandler(async (req, res) => {
 // ======================================================
 
 exports.updateMyProfile = asyncHandler(async (req, res) => {
-  const updates = pickAllowedUpdates(req.body, StudentProfile.SELF_EDITABLE_FIELDS);
-
-  if (Object.keys(updates).length === 0) {
-    return res.status(400).json(new ApiResponse(400, null, "No editable fields provided"));
-  }
-
-  const profile = await StudentProfile.findOneAndUpdate(
-    { user: req.user._id },
-    { $set: updates },
-    { new: true, runValidators: true },
-  ).populate(PROFILE_POPULATE);
+  const profile = await StudentProfile.findOne({
+    user: req.user._id,
+  });
 
   if (!profile) {
-    return res.status(404).json(new ApiResponse(404, null, "Student profile not found"));
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Student profile not found"));
   }
 
-  return res.json(new ApiResponse(200, profile, "Profile updated successfully"));
+  if (profile.profileStatus === "VERIFIED") {
+    return res
+      .status(403)
+      .json(
+        new ApiResponse(
+          403,
+          null,
+          "Your profile has been verified and locked. Only admin can update it.",
+        ),
+      );
+  }
+
+  const updates = pickAllowedUpdates(
+    req.body,
+    StudentProfile.SELF_EDITABLE_FIELDS,
+  );
+
+  if (Object.keys(updates).length === 0) {
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "No editable fields provided"));
+  }
+
+  // set() dot-notation ("address.city") sahi se handle karta hai
+  profile.set(updates);
+
+  // ab pre("validate") hook trigger hoga
+  await profile.save();
+
+  const populatedProfile = await StudentProfile.findById(profile._id)
+    .populate(PROFILE_POPULATE)
+    .lean();
+
+  return res.json(
+    new ApiResponse(200, populatedProfile, "Profile updated successfully"),
+  );
 });
 
 // ======================================================
@@ -340,31 +632,52 @@ exports.updateMyProfile = asyncHandler(async (req, res) => {
 exports.updateStudentByAdmin = asyncHandler(async (req, res) => {
   const { studentId } = req.params;
 
-  if (!mongoose.Types.ObjectId.isValid(studentId)) {
-    return res.status(400).json(new ApiResponse(400, null, "Invalid student ID"));
+  if (!isValidObjectId(studentId)) {
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "Invalid student ID"));
   }
 
-  const updates = pickAllowedUpdates(req.body, StudentProfile.ADMIN_ONLY_FIELDS);
+  const updates = pickAllowedUpdates(
+    req.body,
+    StudentProfile.ADMIN_ONLY_FIELDS,
+  );
 
   if (Object.keys(updates).length === 0) {
-    return res.status(400).json(new ApiResponse(400, null, "No admin-editable fields provided"));
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "No admin-editable fields provided"));
   }
 
-  // FIX: if `parent` is being reassigned here, validate it exists and is a PARENT
-  // (same rule createStudent enforces — previously this route had no such check).
-  if (Object.prototype.hasOwnProperty.call(updates, "parent") && updates.parent) {
-    if (!mongoose.Types.ObjectId.isValid(updates.parent)) {
-      return res.status(400).json(new ApiResponse(400, null, "Invalid parent ID"));
+  // ====================================================
+  // PARENT VALIDATION
+  // ====================================================
+
+  if (
+    Object.prototype.hasOwnProperty.call(updates, "parent") &&
+    updates.parent
+  ) {
+    if (!isValidObjectId(updates.parent)) {
+      return res
+        .status(400)
+        .json(new ApiResponse(400, null, "Invalid parent ID"));
     }
-    const parentUser = await User.findOne({ _id: updates.parent, role: "PARENT" });
-    if (!parentUser) {
-      return res.status(400).json(new ApiResponse(400, null, "Parent not found with the given ID"));
+
+    const parent = await User.findOne({
+      _id: updates.parent,
+      role: "PARENT",
+    }).select("_id");
+
+    if (!parent) {
+      return res
+        .status(400)
+        .json(new ApiResponse(400, null, "Parent not found with the given ID"));
     }
   }
 
-  // ==================================================
-  // STATUS CONSISTENCY
-  // ==================================================
+  // ====================================================
+  // STATUS
+  // ====================================================
 
   if (updates.status === "ACTIVE") {
     updates.leftDate = null;
@@ -375,52 +688,71 @@ exports.updateStudentByAdmin = asyncHandler(async (req, res) => {
     updates.leftDate = new Date();
   }
 
-  // ==================================================
-  // UPDATE
-  // FIX: wrapped in a transaction so the profile update and the linked
-  // User.isActive toggle either both happen or neither does. Previously,
-  // changing `status` here (e.g. PATCH /:studentId { status: "LEFT" })
-  // updated the profile but left the student's login (User.isActive)
-  // untouched — only the separate mark-left endpoint did that, so the
-  // two "leave a student" code paths disagreed with each other.
-  // ==================================================
+  // ====================================================
+  // TRANSACTION
+  // ====================================================
 
   const session = await mongoose.startSession();
 
   try {
     session.startTransaction();
 
-    const profile = await StudentProfile.findByIdAndUpdate(
-      studentId,
-      { $set: updates },
-      { new: true, runValidators: true, session },
-    );
+    const profile = await StudentProfile.findById(studentId).session(session);
 
     if (!profile) {
       await session.abortTransaction();
-      return res.status(404).json(new ApiResponse(404, null, "Student profile not found"));
+
+      return res
+        .status(404)
+        .json(new ApiResponse(404, null, "Student profile not found"));
     }
 
+    profile.set(updates);
+
+    // pre("validate") hook ab trigger hoga — institutionType/class/program
+    // consistency properly enforce hogi
+    await profile.save({ session });
+
     if (updates.status === "LEFT") {
-      await User.findByIdAndUpdate(profile.user, { isActive: false }, { session });
-    } else if (updates.status === "ACTIVE") {
-      await User.findByIdAndUpdate(profile.user, { isActive: true }, { session });
+      await User.findByIdAndUpdate(
+        profile.user,
+        { $set: { isActive: false } },
+        { session },
+      );
+    }
+
+    if (updates.status === "ACTIVE") {
+      await User.findByIdAndUpdate(
+        profile.user,
+        { $set: { isActive: true } },
+        { session },
+      );
     }
 
     await session.commitTransaction();
 
-    const populated = await StudentProfile.findById(profile._id).populate(PROFILE_POPULATE);
+    const populated = await StudentProfile.findById(profile._id)
+      .populate(PROFILE_POPULATE)
+      .lean();
 
-    return res.json(new ApiResponse(200, populated, "Student updated successfully"));
+    return res.json(
+      new ApiResponse(200, populated, "Student updated successfully"),
+    );
   } catch (error) {
     if (session.inTransaction()) {
       await session.abortTransaction();
     }
 
     if (error?.code === 11000) {
-      return res.status(409).json(
-        new ApiResponse(409, null, "This roll number is already assigned in this class"),
-      );
+      return res
+        .status(409)
+        .json(
+          new ApiResponse(
+            409,
+            null,
+            "This roll number is already assigned for this academic year",
+          ),
+        );
     }
 
     throw error;
@@ -429,56 +761,304 @@ exports.updateStudentByAdmin = asyncHandler(async (req, res) => {
   }
 });
 
-// ======================================================
-// GET ALL STUDENTS (admin, paginated + search + filters)
-// FIX: the frontend studentService already called GET "/students" with
-// page/limit/search/classId/status params, but no route or controller
-// for it existed on the backend — every call would have 404'd. Added here.
+// GET ALL STUDENTS
+// ADMIN — PAGINATED + SEARCH + FILTER
 // ======================================================
 
+/* exports.getAllStudents = asyncHandler(async (req, res) => {
+  const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);
+
+  const limit = Math.min(
+    Math.max(Number.parseInt(req.query.limit, 10) || 20, 1),
+    100,
+  );
+
+  const {
+    search = "",
+    classId = "",
+    programId = "",
+    status = "",
+    institutionType = "",
+    academicYear = "",
+  } = req.query;
+
+  const filter = {};
+
+  // ------------------------------------------------------
+  // CLASS FILTER
+  // ------------------------------------------------------
+
+  if (classId) {
+    if (!mongoose.Types.ObjectId.isValid(classId)) {
+      return res
+        .status(400)
+        .json(new ApiResponse(400, null, "Invalid class ID"));
+    }
+
+    filter.class = classId;
+  }
+
+  // ------------------------------------------------------
+  // PROGRAM FILTER
+  // ------------------------------------------------------
+
+  if (programId) {
+    if (!mongoose.Types.ObjectId.isValid(programId)) {
+      return res
+        .status(400)
+        .json(new ApiResponse(400, null, "Invalid program ID"));
+    }
+
+    filter.program = programId;
+  }
+
+  // ------------------------------------------------------
+  // STATUS
+  // ------------------------------------------------------
+
+  if (status) {
+    filter.status = status;
+  }
+
+  // ------------------------------------------------------
+  // INSTITUTION TYPE
+  // ------------------------------------------------------
+
+  if (institutionType) {
+    if (!["SCHOOL", "COLLEGE"].includes(institutionType)) {
+      return res
+        .status(400)
+        .json(
+          new ApiResponse(
+            400,
+            null,
+            "institutionType must be SCHOOL or COLLEGE",
+          ),
+        );
+    }
+
+    filter.institutionType = institutionType;
+  }
+
+  // ------------------------------------------------------
+  // ACADEMIC YEAR
+  // ------------------------------------------------------
+
+  if (academicYear.trim()) {
+    filter.academicYear = academicYear.trim();
+  }
+
+  // ------------------------------------------------------
+  // SEARCH
+  // Searches:
+  // student name
+  // email
+  // roll number
+  // admission number
+  // ------------------------------------------------------
+
+  if (search.trim()) {
+    const term = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+    const regex = new RegExp(term, "i");
+
+    const matchingUsers = await User.find({
+      role: "STUDENT",
+      $or: [{ name: regex }, { email: regex }],
+    })
+      .select("_id")
+      .lean();
+
+    filter.$or = [
+      { rollNumber: regex },
+      { admissionNumber: regex },
+      {
+        user: {
+          $in: matchingUsers.map((user) => user._id),
+        },
+      },
+    ];
+  }
+
+  const skip = (page - 1) * limit;
+
+  const [students, total] = await Promise.all([
+    StudentProfile.find(filter)
+    .select(
+  [
+    "user",
+    "institutionType",
+    "class",
+    "program",
+    "currentSemester",
+    "rollNumber",
+    "academicYear",
+    "parent",
+    "dateOfBirth",
+    "status",
+    "profileStatus",
+    "profilePhoto",
+    "phone",    "bloodGroup",    
+    "admissionNumber",
+    "admissionDate",
+
+    // Personal details
+    "fatherName",
+    "motherName",
+    "guardianOccupation",
+    "category",
+    "religion",
+    "nationality",
+
+    // Address / contact
+    "address",
+    "emergencyContact",
+
+    // Other details
+    "previousSchool",
+    "house",
+    "transportMode",
+    "busRoute",
+    "medicalConditions",
+    "bio",
+
+    // Aadhaar/documents
+    "aadharNumber",
+    "aadharFrontUrl",
+    "aadharBackUrl",
+    "documents",
+
+    "createdAt",
+  ].join(" "),
+)
+      .populate("user", "name email role isActive")
+      .populate("parent", "name email phone")
+      .populate("class", "className section")
+      .populate("program", "name code totalSemesters")
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+
+    StudentProfile.countDocuments(filter),
+  ]);
+
+  return res.json(
+    new ApiResponse(
+      200,
+      {
+        students,
+
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages: Math.ceil(total / limit),
+          hasNextPage: page < Math.ceil(total / limit),
+          hasPrevPage: page > 1,
+        },
+      },
+      "Students fetched successfully",
+    ),
+  );
+}); */
+
 exports.getAllStudents = asyncHandler(async (req, res) => {
-  const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
-  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
-  const { search = "", classId = "", status = "" } = req.query;
+  const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);
+
+  const limit = Math.min(
+    Math.max(Number.parseInt(req.query.limit, 10) || 20, 1),
+    100,
+  );
+
+  const {
+    search = "",
+    classId = "",
+    programId = "",
+    status = "",
+    institutionType = "",
+    academicYear = "",
+  } = req.query;
 
   const filter = {};
 
   if (classId) {
     if (!mongoose.Types.ObjectId.isValid(classId)) {
-      return res.status(400).json(new ApiResponse(400, null, "Invalid class ID"));
+      return res
+        .status(400)
+        .json(new ApiResponse(400, null, "Invalid class ID"));
     }
     filter.class = classId;
+  }
+
+  if (programId) {
+    if (!mongoose.Types.ObjectId.isValid(programId)) {
+      return res
+        .status(400)
+        .json(new ApiResponse(400, null, "Invalid program ID"));
+    }
+    filter.program = programId;
   }
 
   if (status) {
     filter.status = status;
   }
 
-  if (search && search.trim()) {
-    // Escape regex special characters so a search term like "a.b" or "(x)"
-    // can't break the query or be (ab)used as a regex-injection.
+  if (institutionType) {
+    if (!["SCHOOL", "COLLEGE"].includes(institutionType)) {
+      return res
+        .status(400)
+        .json(
+          new ApiResponse(
+            400,
+            null,
+            "institutionType must be SCHOOL or COLLEGE",
+          ),
+        );
+    }
+    filter.institutionType = institutionType;
+  }
+
+  if (academicYear.trim()) {
+    filter.academicYear = academicYear.trim();
+  }
+
+  if (search.trim()) {
     const term = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const regex = new RegExp(term, "i");
 
     const matchingUsers = await User.find({
       role: "STUDENT",
       $or: [{ name: regex }, { email: regex }],
-    }).select("_id");
+    })
+      .select("_id")
+      .lean();
 
     filter.$or = [
       { rollNumber: regex },
-      { user: { $in: matchingUsers.map((u) => u._id) } },
+      { admissionNumber: regex },
+      {
+        user: {
+          $in: matchingUsers.map((user) => user._id),
+        },
+      },
     ];
   }
 
+  const skip = (page - 1) * limit;
+
   const [students, total] = await Promise.all([
     StudentProfile.find(filter)
+      .select(STUDENT_LIST_SELECT)   // ← fix: heavy fields hata diye, ab sirf list ke zaroori fields
       .populate("user", "name email role isActive")
       .populate("parent", "name email phone")
       .populate("class", "className section")
+      .populate("program", "name code totalSemesters")
       .sort({ createdAt: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit),
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+
     StudentProfile.countDocuments(filter),
   ]);
 
@@ -491,16 +1071,57 @@ exports.getAllStudents = asyncHandler(async (req, res) => {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit) || 0,
+          totalPages: Math.ceil(total / limit),
+          hasNextPage: page < Math.ceil(total / limit),
+          hasPrevPage: page > 1,
         },
       },
       "Students fetched successfully",
     ),
   );
 });
+// ======================================================
+// GET STUDENT BY ID
+// FULL DETAIL VIEW
+// ======================================================
+
+exports.getStudentById = asyncHandler(async (req, res) => {
+  const { studentId } = req.params;
+
+  if (!isValidObjectId(studentId)) {
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "Invalid student ID"));
+  }
+
+  const profile = await StudentProfile.findById(studentId)
+    .select(STUDENT_DETAIL_SELECT)
+    .populate(PROFILE_POPULATE)
+    .lean();
+
+  if (!profile) {
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Student profile not found"));
+  }
+
+  return res.json(
+    new ApiResponse(200, profile, "Student profile fetched successfully"),
+  );
+});
 
 // ======================================================
 // GET STUDENTS BY CLASS
+//
+// Examples:
+//
+// GET /students/class/:classId
+// GET /students/class/:classId?page=1&limit=50
+// GET /students/class/:classId?all=true
+//
+// all=true:
+// attendance/result generation jaise cases ke liye
+// saare active students return karega.
 // ======================================================
 
 exports.getStudentsByClass = asyncHandler(async (req, res) => {
@@ -510,279 +1131,682 @@ exports.getStudentsByClass = asyncHandler(async (req, res) => {
     return res.status(400).json(new ApiResponse(400, null, "Invalid class ID"));
   }
 
-  const students = await StudentProfile.find({
+  const classData = await Class.findById(classId)
+    .select("className section")
+    .lean();
+
+  if (!classData) {
+    return res.status(404).json(new ApiResponse(404, null, "Class not found"));
+  }
+
+  // ------------------------------------------------------
+  // ALL STUDENTS MODE
+  // Attendance / Result / Bulk operations
+  // ------------------------------------------------------
+
+  if (req.query.all === "true") {
+    const students = await StudentProfile.find({
+      class: classId,
+      institutionType: "SCHOOL",
+      status: "ACTIVE",
+    })
+      .select(
+        [
+          "user",
+          "class",
+          "rollNumber",
+          "academicYear",
+          "status",
+          "profileStatus",
+          "profilePhoto",
+        ].join(" "),
+      )
+      .populate("user", "name email isActive")
+      .populate("class", "className section")
+      .sort({ rollNumber: 1 })
+      .lean();
+
+    return res.json(
+      new ApiResponse(
+        200,
+        {
+          class: classData,
+          students,
+          total: students.length,
+        },
+        "Class students fetched successfully",
+      ),
+    );
+  }
+
+  // ------------------------------------------------------
+  // PAGINATED MODE
+  // Student list/table
+  // ------------------------------------------------------
+
+  const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);
+
+  const limit = Math.min(
+    Math.max(Number.parseInt(req.query.limit, 10) || 50, 1),
+    100,
+  );
+
+  const skip = (page - 1) * limit;
+
+  const filter = {
     class: classId,
+    institutionType: "SCHOOL",
     status: "ACTIVE",
-  })
-    .populate("user", "name email role isActive")
+  };
+
+  const search = req.query.search?.trim();
+
+  if (search) {
+    const term = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+    const regex = new RegExp(term, "i");
+
+    const matchingUsers = await User.find({
+      role: "STUDENT",
+      $or: [{ name: regex }, { email: regex }],
+    })
+      .select("_id")
+      .lean();
+
+    filter.$or = [
+      { rollNumber: regex },
+      { admissionNumber: regex },
+      {
+        user: {
+          $in: matchingUsers.map((user) => user._id),
+        },
+      },
+    ];
+  }
+
+  const [students, total] = await Promise.all([
+    StudentProfile.find(filter)
+      .select(
+        [
+          "user",
+          "class",
+          "rollNumber",
+          "academicYear",
+          "status",
+          "profileStatus",
+          "profilePhoto",
+          "phone",
+          "admissionNumber",
+        ].join(" "),
+      )
+      .populate("user", "name email role isActive")
+      .populate("class", "className section")
+      .sort({ rollNumber: 1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+
+    StudentProfile.countDocuments(filter),
+  ]);
+
+  const totalPages = Math.ceil(total / limit);
+
+  return res.json(
+    new ApiResponse(
+      200,
+      {
+        class: classData,
+
+        students,
+
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages,
+          hasNextPage: page < totalPages,
+          hasPrevPage: page > 1,
+        },
+      },
+      "Class students fetched successfully",
+    ),
+  );
+});
+// ======================================================
+// GET STUDENTS BY PROGRAM
+// COLLEGE
+// ======================================================
+
+exports.getStudentsByProgram = asyncHandler(async (req, res) => {
+  const { programId } = req.params;
+
+  if (!isValidObjectId(programId)) {
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "Invalid program ID"));
+  }
+
+  const {
+    currentSemester = "",
+    academicYear = "",
+    status = "ACTIVE",
+  } = req.query;
+
+  const filter = {
+    program: programId,
+    institutionType: "COLLEGE",
+  };
+
+  if (status) {
+    filter.status = status;
+  }
+
+  if (currentSemester) {
+    filter.currentSemester = Number(currentSemester);
+  }
+
+  if (academicYear.trim()) {
+    filter.academicYear = academicYear.trim();
+  }
+
+  const students = await StudentProfile.find(filter)
+    .select(
+      "user program currentSemester rollNumber " +
+        "academicYear status profilePhoto",
+    )
+    .populate("user", "name email isActive")
+    .populate("program", "name code durationYears totalSemesters")
     .populate("parent", "name email phone")
-    .populate("class", "className section")
-    .sort({ rollNumber: 1 });
+    .sort({
+      currentSemester: 1,
+      rollNumber: 1,
+      _id: 1,
+    })
+    .lean();
 
-  return res.json(new ApiResponse(200, students, "Students fetched successfully"));
+  return res.json(
+    new ApiResponse(200, students, "Students fetched successfully"),
+  );
 });
 
 // ======================================================
-// GET STUDENT BY ID
-// ======================================================
-
-exports.getStudentById = asyncHandler(async (req, res) => {
-  const { studentId } = req.params;
-
-  if (!mongoose.Types.ObjectId.isValid(studentId)) {
-    return res.status(400).json(new ApiResponse(400, null, "Invalid student ID"));
-  }
-
-  const profile = await StudentProfile.findById(studentId).populate(PROFILE_POPULATE);
-
-  if (!profile) {
-    return res.status(404).json(new ApiResponse(404, null, "Student profile not found"));
-  }
-
-  return res.json(new ApiResponse(200, profile, "Student profile fetched successfully"));
-});
-
-// ======================================================
-// UPLOAD AADHAR FRONT/BACK
+// UPLOAD AADHAR
 // ======================================================
 
 exports.uploadStudentAadhar = asyncHandler(async (req, res) => {
   const { studentId } = req.params;
 
-  if (!mongoose.Types.ObjectId.isValid(studentId)) {
-    return res.status(400).json(new ApiResponse(400, null, "Invalid student ID"));
+  if (!isValidObjectId(studentId)) {
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "Invalid student ID"));
   }
 
   const frontFile = req.files?.aadharFront?.[0];
+
   const backFile = req.files?.aadharBack?.[0];
 
   if (!frontFile && !backFile) {
-    return res.status(400).json(
-      new ApiResponse(400, null, "Upload at least one of: aadharFront, aadharBack"),
-    );
+    return res
+      .status(400)
+      .json(
+        new ApiResponse(
+          400,
+          null,
+          "Upload at least one of: aadharFront, aadharBack",
+        ),
+      );
   }
 
   const profile = await StudentProfile.findById(studentId);
 
   if (!profile) {
-    return res.status(404).json(new ApiResponse(404, null, "Student profile not found"));
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Student profile not found"));
   }
 
-  if (frontFile) {
-    const result = await uploadToCloudinary(frontFile, {
-      folder: "school-website/aadhar-cards/students",
-      resourceType: "auto",
-    });
-    profile.aadharFrontUrl = result.secure_url;
+  const oldFrontPublicId = profile.aadharFrontPublicId;
+
+  const oldBackPublicId = profile.aadharBackPublicId;
+
+  const uploadedNewFiles = [];
+
+  try {
+    let frontResult = null;
+    let backResult = null;
+
+    if (frontFile) {
+      frontResult = await uploadToCloudinary(frontFile, {
+        folder: "school-website/aadhar-cards/students",
+        resourceType: "auto",
+      });
+
+      uploadedNewFiles.push(frontResult.public_id);
+    }
+
+    if (backFile) {
+      backResult = await uploadToCloudinary(backFile, {
+        folder: "school-website/aadhar-cards/students",
+        resourceType: "auto",
+      });
+
+      uploadedNewFiles.push(backResult.public_id);
+    }
+
+    if (frontResult) {
+      profile.aadharFrontUrl = frontResult.secure_url;
+
+      profile.aadharFrontPublicId = frontResult.public_id;
+    }
+
+    if (backResult) {
+      profile.aadharBackUrl = backResult.secure_url;
+
+      profile.aadharBackPublicId = backResult.public_id;
+    }
+
+    await profile.save();
+
+    const oldFiles = [];
+
+    if (frontResult && oldFrontPublicId) {
+      oldFiles.push(oldFrontPublicId);
+    }
+
+    if (backResult && oldBackPublicId) {
+      oldFiles.push(oldBackPublicId);
+    }
+
+    for (const publicId of oldFiles) {
+      try {
+        await deleteFromCloudinary(publicId);
+      } catch (error) {
+        console.error(`Failed to delete old Aadhar file: ${publicId}`, error);
+      }
+    }
+
+    return res.json(
+      new ApiResponse(
+        200,
+        {
+          aadharFrontUrl: profile.aadharFrontUrl,
+
+          aadharBackUrl: profile.aadharBackUrl,
+        },
+        "Aadhar card uploaded successfully",
+      ),
+    );
+  } catch (error) {
+    for (const publicId of uploadedNewFiles) {
+      try {
+        await deleteFromCloudinary(publicId);
+      } catch (cleanupError) {
+        console.error(
+          `Failed to cleanup Cloudinary file: ${publicId}`,
+          cleanupError,
+        );
+      }
+    }
+
+    throw error;
   }
-
-  if (backFile) {
-    const result = await uploadToCloudinary(backFile, {
-      folder: "school-website/aadhar-cards/students",
-      resourceType: "auto",
-    });
-    profile.aadharBackUrl = result.secure_url;
-  }
-
-  await profile.save();
-
-  return res.json(
-    new ApiResponse(
-      200,
-      { aadharFrontUrl: profile.aadharFrontUrl, aadharBackUrl: profile.aadharBackUrl },
-      "Aadhar card uploaded successfully",
-    ),
-  );
 });
 
 // ======================================================
-// UPLOAD OTHER DOCUMENTS (admin, on behalf of a student)
+// UPLOAD STUDENT DOCUMENT — ADMIN
 // ======================================================
 
 exports.uploadStudentDocument = asyncHandler(async (req, res) => {
   const { studentId } = req.params;
 
   const type = req.body.type || "OTHER";
+
   const label = req.body.label || "";
 
-  if (!mongoose.Types.ObjectId.isValid(studentId)) {
-    return res.status(400).json(new ApiResponse(400, null, "Invalid student ID"));
+  if (!isValidObjectId(studentId)) {
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "Invalid student ID"));
   }
 
   if (!req.files || req.files.length === 0) {
-    return res.status(400).json(new ApiResponse(400, null, "No files uploaded"));
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "No files uploaded"));
   }
 
   if (!StudentProfile.DOCUMENT_TYPES.includes(type)) {
-    return res.status(400).json(
-      new ApiResponse(400, null, `Invalid document type. Allowed: ${StudentProfile.DOCUMENT_TYPES.join(", ")}`),
-    );
+    return res
+      .status(400)
+      .json(
+        new ApiResponse(
+          400,
+          null,
+          `Invalid document type. Allowed: ${StudentProfile.DOCUMENT_TYPES.join(", ")}`,
+        ),
+      );
   }
 
-  if (type === "OTHER" && label.trim().length === 0) {
-    return res.status(400).json(new ApiResponse(400, null, "Label is required when document type is OTHER"));
+  if (type === "OTHER" && !label.trim()) {
+    return res
+      .status(400)
+      .json(
+        new ApiResponse(
+          400,
+          null,
+          "Label is required when document type is OTHER",
+        ),
+      );
   }
 
   const profile = await StudentProfile.findById(studentId);
 
   if (!profile) {
-    return res.status(404).json(new ApiResponse(404, null, "Student profile not found"));
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Student profile not found"));
   }
 
   const uploaded = [];
+  const uploadedPublicIds = [];
 
-  for (const file of req.files) {
-    const result = await uploadToCloudinary(file, {
-      folder: "school-website/documents/students",
-      resourceType: "auto",
-    });
+  try {
+    for (const file of req.files) {
+      const result = await uploadToCloudinary(file, {
+        folder: "school-website/documents/students",
+        resourceType: "auto",
+      });
 
-    const doc = {
-      type,
-      label: label.trim(),
-      url: result.secure_url,
-      originalName: file.originalname || "",
-      uploadedBy: req.user._id,
-      uploadedAt: new Date(),
-    };
+      const doc = {
+        type,
+        label: label.trim(),
+        url: result.secure_url,
+        publicId: result.public_id,
+        originalName: file.originalname || "",
+        uploadedBy: req.user._id,
+        uploadedAt: new Date(),
+      };
 
-    profile.documents.push(doc);
-    uploaded.push(doc);
+      uploaded.push(doc);
+      uploadedPublicIds.push(result.public_id);
+    }
+
+    profile.documents.push(...uploaded);
+
+    await profile.save();
+
+    return res.status(201).json(
+      new ApiResponse(
+        201,
+        {
+          documents: profile.documents,
+          uploaded,
+        },
+        "Document(s) uploaded successfully",
+      ),
+    );
+  } catch (error) {
+    for (const publicId of uploadedPublicIds) {
+      try {
+        await deleteFromCloudinary(publicId);
+      } catch (cleanupError) {
+        console.error(
+          `Failed to cleanup Cloudinary file: ${publicId}`,
+          cleanupError,
+        );
+      }
+    }
+
+    throw error;
   }
-
-  await profile.save();
-
-  return res.status(201).json(
-    new ApiResponse(201, { documents: profile.documents, uploaded }, "Document(s) uploaded successfully"),
-  );
 });
 
 // ======================================================
-// DELETE OTHER DOCUMENT (admin)
+// DELETE STUDENT DOCUMENT — ADMIN
 // ======================================================
 
 exports.deleteStudentDocument = asyncHandler(async (req, res) => {
   const { studentId, documentId } = req.params;
 
-  if (!mongoose.Types.ObjectId.isValid(studentId) || !mongoose.Types.ObjectId.isValid(documentId)) {
-    return res.status(400).json(new ApiResponse(400, null, "Invalid student ID or document ID"));
+  if (!isValidObjectId(studentId) || !isValidObjectId(documentId)) {
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "Invalid student ID or document ID"));
   }
 
   const profile = await StudentProfile.findById(studentId);
 
   if (!profile) {
-    return res.status(404).json(new ApiResponse(404, null, "Student profile not found"));
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Student profile not found"));
   }
 
   const doc = profile.documents.id(documentId);
 
   if (!doc) {
-    return res.status(404).json(new ApiResponse(404, null, "Document not found"));
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Document not found"));
   }
 
+  const publicId = doc.publicId;
+
   doc.deleteOne();
+
   await profile.save();
 
-  return res.json(new ApiResponse(200, { documents: profile.documents }, "Document removed successfully"));
+  // DB success ke baad cloud delete
+  if (publicId) {
+    try {
+      await deleteFromCloudinary(publicId);
+    } catch (error) {
+      console.error("Failed to delete Cloudinary document:", publicId, error);
+    }
+  }
+
+  return res.json(
+    new ApiResponse(
+      200,
+      {
+        documents: profile.documents,
+      },
+      "Document removed successfully",
+    ),
+  );
 });
 
 // ======================================================
-// MY DOCUMENTS — student self-service (view / add / remove own uploads)
-// FIX: previously students could only *see* their documents indirectly
-// through getMyProfile, and had no way to add or remove one themselves.
+// GET MY DOCUMENTS
 // ======================================================
 
 exports.getMyDocuments = asyncHandler(async (req, res) => {
-  const profile = await StudentProfile.findOne({ user: req.user._id }).select("documents");
+  const profile = await StudentProfile.findOne({
+    user: req.user._id,
+  })
+    .select("documents")
+    .lean();
 
   if (!profile) {
-    return res.status(404).json(new ApiResponse(404, null, "Student profile not found"));
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Student profile not found"));
   }
 
-  return res.json(new ApiResponse(200, profile.documents, "Documents fetched successfully"));
+  return res.json(
+    new ApiResponse(200, profile.documents, "Documents fetched successfully"),
+  );
 });
+
+// ======================================================
+// UPLOAD MY DOCUMENT
+// ======================================================
 
 exports.uploadMyDocument = asyncHandler(async (req, res) => {
   const type = req.body.type || "OTHER";
+
   const label = req.body.label || "";
 
   if (!req.files || req.files.length === 0) {
-    return res.status(400).json(new ApiResponse(400, null, "No files uploaded"));
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "No files uploaded"));
   }
 
   if (!StudentProfile.DOCUMENT_TYPES.includes(type)) {
-    return res.status(400).json(
-      new ApiResponse(400, null, `Invalid document type. Allowed: ${StudentProfile.DOCUMENT_TYPES.join(", ")}`),
-    );
+    return res
+      .status(400)
+      .json(
+        new ApiResponse(
+          400,
+          null,
+          `Invalid document type. Allowed: ${StudentProfile.DOCUMENT_TYPES.join(", ")}`,
+        ),
+      );
   }
 
-  if (type === "OTHER" && label.trim().length === 0) {
-    return res.status(400).json(new ApiResponse(400, null, "Label is required when document type is OTHER"));
+  if (type === "OTHER" && !label.trim()) {
+    return res
+      .status(400)
+      .json(
+        new ApiResponse(
+          400,
+          null,
+          "Label is required when document type is OTHER",
+        ),
+      );
   }
 
-  const profile = await StudentProfile.findOne({ user: req.user._id });
+  const profile = await StudentProfile.findOne({
+    user: req.user._id,
+  });
 
   if (!profile) {
-    return res.status(404).json(new ApiResponse(404, null, "Student profile not found"));
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Student profile not found"));
   }
 
   const uploaded = [];
+  const uploadedPublicIds = [];
 
-  for (const file of req.files) {
-    const result = await uploadToCloudinary(file, {
-      folder: "school-website/documents/students",
-      resourceType: "auto",
-    });
+  try {
+    for (const file of req.files) {
+      const result = await uploadToCloudinary(file, {
+        folder: "school-website/documents/students",
+        resourceType: "auto",
+      });
 
-    const doc = {
-      type,
-      label: label.trim(),
-      url: result.secure_url,
-      originalName: file.originalname || "",
-      uploadedBy: req.user._id,
-      uploadedAt: new Date(),
-    };
+      const doc = {
+        type,
+        label: label.trim(),
+        url: result.secure_url,
+        publicId: result.public_id,
+        originalName: file.originalname || "",
+        uploadedBy: req.user._id,
+        uploadedAt: new Date(),
+      };
 
-    profile.documents.push(doc);
-    uploaded.push(doc);
+      profile.documents.push(doc);
+      uploaded.push(doc);
+      uploadedPublicIds.push(result.public_id);
+    }
+
+    await profile.save();
+
+    return res.status(201).json(
+      new ApiResponse(
+        201,
+        {
+          documents: profile.documents,
+          uploaded,
+        },
+        "Document(s) uploaded successfully",
+      ),
+    );
+  } catch (error) {
+    for (const publicId of uploadedPublicIds) {
+      try {
+        await deleteFromCloudinary(publicId);
+      } catch (cleanupError) {
+        console.error(
+          `Failed to cleanup Cloudinary file: ${publicId}`,
+          cleanupError,
+        );
+      }
+    }
+
+    throw error;
   }
-
-  await profile.save();
-
-  return res.status(201).json(
-    new ApiResponse(201, { documents: profile.documents, uploaded }, "Document(s) uploaded successfully"),
-  );
 });
+
+// ======================================================
+// DELETE MY DOCUMENT
+// ======================================================
 
 exports.deleteMyDocument = asyncHandler(async (req, res) => {
   const { documentId } = req.params;
 
-  if (!mongoose.Types.ObjectId.isValid(documentId)) {
-    return res.status(400).json(new ApiResponse(400, null, "Invalid document ID"));
+  if (!isValidObjectId(documentId)) {
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "Invalid document ID"));
   }
 
-  const profile = await StudentProfile.findOne({ user: req.user._id });
+  const profile = await StudentProfile.findOne({
+    user: req.user._id,
+  });
 
   if (!profile) {
-    return res.status(404).json(new ApiResponse(404, null, "Student profile not found"));
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Student profile not found"));
   }
 
   const doc = profile.documents.id(documentId);
 
   if (!doc) {
-    return res.status(404).json(new ApiResponse(404, null, "Document not found"));
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Document not found"));
   }
 
-  // FIX: a student may only delete a document they themselves uploaded —
-  // not admin-uploaded/verified certificates (birth certificate, marksheet, etc).
   if (String(doc.uploadedBy) !== String(req.user._id)) {
-    return res.status(403).json(new ApiResponse(403, null, "You can only delete documents you uploaded"));
+    return res
+      .status(403)
+      .json(
+        new ApiResponse(
+          403,
+          null,
+          "You can only delete documents you uploaded",
+        ),
+      );
   }
+
+  const publicId = doc.publicId;
 
   doc.deleteOne();
+
   await profile.save();
 
-  return res.json(new ApiResponse(200, { documents: profile.documents }, "Document removed successfully"));
+  if (publicId) {
+    try {
+      await deleteFromCloudinary(publicId);
+    } catch (error) {
+      console.error("Failed to delete Cloudinary document:", publicId, error);
+    }
+  }
+
+  return res.json(
+    new ApiResponse(
+      200,
+      {
+        documents: profile.documents,
+      },
+      "Document removed successfully",
+    ),
+  );
 });
 
 // ======================================================
@@ -792,14 +1816,19 @@ exports.deleteMyDocument = asyncHandler(async (req, res) => {
 exports.downloadStudentProfileByAdmin = asyncHandler(async (req, res) => {
   const { studentId } = req.params;
 
-  if (!mongoose.Types.ObjectId.isValid(studentId)) {
-    return res.status(400).json(new ApiResponse(400, null, "Invalid student ID"));
+  if (!isValidObjectId(studentId)) {
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "Invalid student ID"));
   }
 
-  const profile = await StudentProfile.findById(studentId).populate(PROFILE_POPULATE);
+  const profile =
+    await StudentProfile.findById(studentId).populate(PROFILE_POPULATE);
 
   if (!profile) {
-    return res.status(404).json(new ApiResponse(404, null, "Student profile not found"));
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Student profile not found"));
   }
 
   const safeName = (profile.user?.name || "student")
@@ -807,7 +1836,11 @@ exports.downloadStudentProfileByAdmin = asyncHandler(async (req, res) => {
     .slice(0, 100);
 
   res.setHeader("Content-Type", "application/pdf");
-  res.setHeader("Content-Disposition", `attachment; filename="${safeName}_profile.pdf"`);
+
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="${safeName}_profile.pdf"`,
+  );
 
   await streamStudentProfilePdf(profile.toObject(), res, {
     schoolName: process.env.SCHOOL_NAME || "School",
@@ -815,14 +1848,18 @@ exports.downloadStudentProfileByAdmin = asyncHandler(async (req, res) => {
 });
 
 // ======================================================
-// DOWNLOAD MY PROFILE PDF
+// DOWNLOAD MY PROFILE
 // ======================================================
 
 exports.downloadMyProfile = asyncHandler(async (req, res) => {
-  const profile = await StudentProfile.findOne({ user: req.user._id }).populate(PROFILE_POPULATE);
+  const profile = await StudentProfile.findOne({
+    user: req.user._id,
+  }).populate(PROFILE_POPULATE);
 
   if (!profile) {
-    return res.status(404).json(new ApiResponse(404, null, "Student profile not found"));
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Student profile not found"));
   }
 
   const safeName = (profile.user?.name || "my_profile")
@@ -830,7 +1867,11 @@ exports.downloadMyProfile = asyncHandler(async (req, res) => {
     .slice(0, 100);
 
   res.setHeader("Content-Type", "application/pdf");
-  res.setHeader("Content-Disposition", `attachment; filename="${safeName}_profile.pdf"`);
+
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="${safeName}_profile.pdf"`,
+  );
 
   await streamStudentProfilePdf(profile.toObject(), res, {
     schoolName: process.env.SCHOOL_NAME || "School",
@@ -843,25 +1884,62 @@ exports.downloadMyProfile = asyncHandler(async (req, res) => {
 
 exports.uploadMyProfilePhoto = asyncHandler(async (req, res) => {
   if (!req.file) {
-    return res.status(400).json(new ApiResponse(400, null, "No profile photo uploaded"));
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "No profile photo uploaded"));
   }
 
-  const profile = await StudentProfile.findOne({ user: req.user._id });
+  const profile = await StudentProfile.findOne({
+    user: req.user._id,
+  });
 
   if (!profile) {
-    return res.status(404).json(new ApiResponse(404, null, "Student profile not found"));
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Student profile not found"));
   }
+
+  const oldPublicId = profile.profilePhotoPublicId;
 
   const result = await uploadToCloudinary(req.file, {
     folder: "school-website/profile-photos/students",
     resourceType: "image",
   });
 
-  profile.profilePhoto = result.secure_url;
-  await profile.save();
+  try {
+    profile.profilePhoto = result.secure_url;
+
+    profile.profilePhotoPublicId = result.public_id;
+
+    await profile.save();
+  } catch (error) {
+    try {
+      await deleteFromCloudinary(result.public_id);
+    } catch (cleanupError) {
+      console.error("Failed to cleanup new profile photo", cleanupError);
+    }
+
+    throw error;
+  }
+
+  if (oldPublicId) {
+    try {
+      await deleteFromCloudinary(oldPublicId);
+    } catch (error) {
+      console.error("Failed to delete old profile photo", oldPublicId, error);
+    }
+  }
 
   return res.json(
-    new ApiResponse(200, { profilePhoto: profile.profilePhoto }, "Profile photo uploaded successfully"),
+    new ApiResponse(
+      200,
+      {
+        profilePhoto: profile.profilePhoto,
+
+        profilePhotoPublicId: profile.profilePhotoPublicId,
+      },
+      "Profile photo uploaded successfully",
+    ),
   );
 });
 
@@ -872,8 +1950,10 @@ exports.uploadMyProfilePhoto = asyncHandler(async (req, res) => {
 exports.deleteStudent = asyncHandler(async (req, res) => {
   const { studentId } = req.params;
 
-  if (!mongoose.Types.ObjectId.isValid(studentId)) {
-    return res.status(400).json(new ApiResponse(400, null, "Invalid student ID"));
+  if (!isValidObjectId(studentId)) {
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "Invalid student ID"));
   }
 
   const session = await mongoose.startSession();
@@ -885,21 +1965,69 @@ exports.deleteStudent = asyncHandler(async (req, res) => {
 
     if (!profile) {
       await session.abortTransaction();
-      return res.status(404).json(new ApiResponse(404, null, "Student profile not found"));
+
+      return res
+        .status(404)
+        .json(new ApiResponse(404, null, "Student profile not found"));
     }
 
     const userId = profile.user;
 
-    await StudentProfile.deleteOne({ _id: profile._id }).session(session);
-    await User.deleteOne({ _id: userId, role: "STUDENT" }).session(session);
+    const cloudinaryPublicIds = [];
+
+    if (profile.profilePhotoPublicId) {
+      cloudinaryPublicIds.push(profile.profilePhotoPublicId);
+    }
+
+    if (profile.aadharFrontPublicId) {
+      cloudinaryPublicIds.push(profile.aadharFrontPublicId);
+    }
+
+    if (profile.aadharBackPublicId) {
+      cloudinaryPublicIds.push(profile.aadharBackPublicId);
+    }
+
+    for (const doc of profile.documents || []) {
+      if (doc.publicId) {
+        cloudinaryPublicIds.push(doc.publicId);
+      }
+    }
+
+    // Remove duplicate public IDs
+    const uniquePublicIds = [...new Set(cloudinaryPublicIds)];
+
+    await StudentProfile.deleteOne({
+      _id: profile._id,
+    }).session(session);
+
+    await User.deleteOne({
+      _id: userId,
+      role: "STUDENT",
+    }).session(session);
 
     await session.commitTransaction();
 
-    return res.json(new ApiResponse(200, null, "Student deleted successfully"));
+    // Cloudinary cleanup after transaction
+    for (const publicId of uniquePublicIds) {
+      try {
+        await deleteFromCloudinary(publicId);
+      } catch (error) {
+        console.error(`Failed to delete Cloudinary file: ${publicId}`, error);
+      }
+    }
+
+    return res.json(
+      new ApiResponse(
+        200,
+        null,
+        "Student and associated files deleted successfully",
+      ),
+    );
   } catch (error) {
     if (session.inTransaction()) {
       await session.abortTransaction();
     }
+
     throw error;
   } finally {
     await session.endSession();
@@ -907,19 +2035,18 @@ exports.deleteStudent = asyncHandler(async (req, res) => {
 });
 
 // ======================================================
-// LIFECYCLE — MARK LEFT / REACTIVATE / LIST LEFT STUDENTS
-// FIX: merged in from the separate studentLifecycleController so status
-// changes and the linked User.isActive toggle always happen atomically
-// (previously two sequential, non-transactional writes — if the second
-// one failed, the profile and the login state could end up out of sync).
+// MARK STUDENT LEFT
 // ======================================================
 
 exports.markStudentLeft = asyncHandler(async (req, res) => {
   const { reason } = req.body;
+
   const { id } = req.params;
 
-  if (!mongoose.Types.ObjectId.isValid(id)) {
-    return res.status(400).json(new ApiResponse(400, null, "Invalid student ID"));
+  if (!isValidObjectId(id)) {
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "Invalid student ID"));
   }
 
   const session = await mongoose.startSession();
@@ -931,39 +2058,65 @@ exports.markStudentLeft = asyncHandler(async (req, res) => {
 
     if (!profile) {
       await session.abortTransaction();
-      return res.status(404).json(new ApiResponse(404, null, "Student profile not found"));
+
+      return res
+        .status(404)
+        .json(new ApiResponse(404, null, "Student profile not found"));
     }
 
     if (profile.status === "LEFT") {
       await session.abortTransaction();
-      return res.status(400).json(new ApiResponse(400, null, "Student already marked as left"));
+
+      return res
+        .status(400)
+        .json(new ApiResponse(400, null, "Student already marked as left"));
     }
 
     profile.status = "LEFT";
     profile.leftReason = reason || "";
     profile.leftDate = new Date();
-    await profile.save({ session });
 
-    await User.findByIdAndUpdate(profile.user, { isActive: false }, { session });
+    await profile.save({
+      session,
+    });
+
+    await User.findByIdAndUpdate(
+      profile.user,
+      {
+        $set: {
+          isActive: false,
+        },
+      },
+      { session },
+    );
 
     await session.commitTransaction();
 
-    return res.json(new ApiResponse(200, profile, "Student marked as left successfully"));
+    return res.json(
+      new ApiResponse(200, profile, "Student marked as left successfully"),
+    );
   } catch (error) {
     if (session.inTransaction()) {
       await session.abortTransaction();
     }
+
     throw error;
   } finally {
     await session.endSession();
   }
 });
 
+// ======================================================
+// REACTIVATE STUDENT
+// ======================================================
+
 exports.reactivateStudent = asyncHandler(async (req, res) => {
   const { id } = req.params;
 
-  if (!mongoose.Types.ObjectId.isValid(id)) {
-    return res.status(400).json(new ApiResponse(400, null, "Invalid student ID"));
+  if (!isValidObjectId(id)) {
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "Invalid student ID"));
   }
 
   const session = await mongoose.startSession();
@@ -975,39 +2128,1170 @@ exports.reactivateStudent = asyncHandler(async (req, res) => {
 
     if (!profile) {
       await session.abortTransaction();
-      return res.status(404).json(new ApiResponse(404, null, "Student profile not found"));
+
+      return res
+        .status(404)
+        .json(new ApiResponse(404, null, "Student profile not found"));
     }
 
     if (profile.status === "ACTIVE") {
       await session.abortTransaction();
-      return res.status(400).json(new ApiResponse(400, null, "Student is already active"));
+
+      return res
+        .status(400)
+        .json(new ApiResponse(400, null, "Student is already active"));
     }
 
     profile.status = "ACTIVE";
     profile.leftReason = "";
     profile.leftDate = null;
-    await profile.save({ session });
 
-    await User.findByIdAndUpdate(profile.user, { isActive: true }, { session });
+    await profile.save({
+      session,
+    });
+
+    await User.findByIdAndUpdate(
+      profile.user,
+      {
+        $set: {
+          isActive: true,
+        },
+      },
+      { session },
+    );
 
     await session.commitTransaction();
 
-    return res.json(new ApiResponse(200, profile, "Student reactivated successfully"));
+    return res.json(
+      new ApiResponse(200, profile, "Student reactivated successfully"),
+    );
   } catch (error) {
     if (session.inTransaction()) {
       await session.abortTransaction();
     }
+
     throw error;
   } finally {
     await session.endSession();
   }
 });
 
-exports.getLeftStudents = asyncHandler(async (req, res) => {
-  const students = await StudentProfile.find({ status: "LEFT" })
-    .populate("user", "name email")
-    .populate("class", "className section")
-    .sort({ leftDate: -1 });
+// ======================================================
+// GET LEFT STUDENTS
+// ======================================================
 
-  return res.json(new ApiResponse(200, students, "Left students fetched successfully"));
+exports.getLeftStudents = asyncHandler(async (req, res) => {
+  const students = await StudentProfile.find({
+    status: "LEFT",
+  })
+    .select(
+      "user class program rollNumber academicYear " +
+        "status leftReason leftDate profilePhoto",
+    )
+    .populate("user", "name email isActive")
+    .populate("class", "className section")
+    .populate("program", "name code")
+    .sort({
+      leftDate: -1,
+      _id: -1,
+    })
+    .lean();
+
+  return res.json(
+    new ApiResponse(200, students, "Left students fetched successfully"),
+  );
+});
+
+// ======================================================
+// VERIFY STUDENT PROFILE
+// ======================================================
+
+exports.verifyStudentProfile = asyncHandler(async (req, res) => {
+  const { studentId } = req.params;
+
+  if (!isValidObjectId(studentId)) {
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "Invalid student ID"));
+  }
+
+  const profile = await StudentProfile.findById(studentId);
+
+  if (!profile) {
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Student profile not found"));
+  }
+
+  if (profile.profileStatus === "VERIFIED") {
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "Student profile is already verified"));
+  }
+
+  profile.profileStatus = "VERIFIED";
+
+  profile.verifiedAt = new Date();
+
+  profile.verifiedBy = req.user._id;
+
+  profile.rejectionReason = "";
+
+  await profile.save();
+
+  const populatedProfile = await StudentProfile.findById(profile._id)
+    .populate(PROFILE_POPULATE)
+    .lean();
+
+  return res.json(
+    new ApiResponse(
+      200,
+      populatedProfile,
+      "Student profile verified successfully",
+    ),
+  );
+});
+
+// ======================================================
+// UNVERIFY STUDENT PROFILE
+// ======================================================
+
+exports.unverifyStudentProfile = asyncHandler(async (req, res) => {
+  const { studentId } = req.params;
+
+  if (!isValidObjectId(studentId)) {
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "Invalid student ID"));
+  }
+
+  const profile = await StudentProfile.findById(studentId);
+
+  if (!profile) {
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Student profile not found"));
+  }
+
+  profile.profileStatus = "PENDING";
+
+  profile.verifiedAt = null;
+  profile.verifiedBy = null;
+
+  await profile.save();
+
+  return res.json(
+    new ApiResponse(200, profile, "Student profile unlocked successfully"),
+  );
+});
+
+// ======================================================
+// STUDENT STATISTICS
+//
+// GET /students/statistics
+//
+// Optional:
+// ?academicYear=2026-27
+//
+// Returns:
+// - total school students
+// - total active students
+// - total left students
+// - class-wise student count
+// - missing Aadhaar
+// - missing Aadhaar front
+// - missing Aadhaar back
+// - missing documents
+// ======================================================
+
+exports.getStudentStatistics = asyncHandler(async (req, res) => {
+  const academicYear = req.query.academicYear?.trim();
+
+  const baseMatch = {
+    institutionType: "SCHOOL",
+  };
+
+  if (academicYear) {
+    baseMatch.academicYear = academicYear;
+  }
+
+  const [overall, classWise, missingAadhar, documentStatistics] =
+    await Promise.all([
+      // ==================================================
+      // OVERALL
+      // ==================================================
+
+      StudentProfile.aggregate([
+        {
+          $match: baseMatch,
+        },
+        {
+          $group: {
+            _id: null,
+
+            totalStudents: {
+              $sum: 1,
+            },
+
+            activeStudents: {
+              $sum: {
+                $cond: [{ $eq: ["$status", "ACTIVE"] }, 1, 0],
+              },
+            },
+
+            leftStudents: {
+              $sum: {
+                $cond: [{ $eq: ["$status", "LEFT"] }, 1, 0],
+              },
+            },
+
+            graduatedStudents: {
+              $sum: {
+                $cond: [{ $eq: ["$status", "GRADUATED"] }, 1, 0],
+              },
+            },
+
+            verifiedProfiles: {
+              $sum: {
+                $cond: [
+                  {
+                    $eq: ["$profileStatus", "VERIFIED"],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+
+            pendingProfiles: {
+              $sum: {
+                $cond: [
+                  {
+                    $ne: ["$profileStatus", "VERIFIED"],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+          },
+        },
+      ]),
+
+      // ==================================================
+      // CLASS-WISE COUNT
+      // ==================================================
+
+      StudentProfile.aggregate([
+        {
+          $match: {
+            ...baseMatch,
+            class: {
+              $ne: null,
+            },
+          },
+        },
+
+        {
+          $group: {
+            _id: "$class",
+
+            totalStudents: {
+              $sum: 1,
+            },
+
+            activeStudents: {
+              $sum: {
+                $cond: [{ $eq: ["$status", "ACTIVE"] }, 1, 0],
+              },
+            },
+
+            leftStudents: {
+              $sum: {
+                $cond: [{ $eq: ["$status", "LEFT"] }, 1, 0],
+              },
+            },
+
+            missingAadhar: {
+              $sum: {
+                $cond: [
+                  {
+                    $or: [
+                      {
+                        $eq: [
+                          {
+                            $ifNull: ["$aadharNumber", ""],
+                          },
+                          "",
+                        ],
+                      },
+                      {
+                        $eq: [
+                          {
+                            $ifNull: ["$aadharFrontUrl", ""],
+                          },
+                          "",
+                        ],
+                      },
+                      {
+                        $eq: [
+                          {
+                            $ifNull: ["$aadharBackUrl", ""],
+                          },
+                          "",
+                        ],
+                      },
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+          },
+        },
+
+        {
+          $lookup: {
+            from: "classes",
+            localField: "_id",
+            foreignField: "_id",
+            as: "class",
+          },
+        },
+
+        {
+          $unwind: {
+            path: "$class",
+            preserveNullAndEmptyArrays: true,
+          },
+        },
+
+        {
+          $project: {
+            _id: 0,
+
+            classId: "$_id",
+
+            className: "$class.className",
+
+            section: "$class.section",
+
+            totalStudents: 1,
+
+            activeStudents: 1,
+
+            leftStudents: 1,
+
+            missingAadhar: 1,
+          },
+        },
+
+        {
+          $sort: {
+            className: 1,
+            section: 1,
+          },
+        },
+      ]),
+
+      // ==================================================
+      // AADHAAR STATISTICS
+      // ==================================================
+
+      StudentProfile.aggregate([
+        {
+          $match: baseMatch,
+        },
+
+        {
+          $group: {
+            _id: null,
+
+            total: {
+              $sum: 1,
+            },
+
+            missingAadharNumber: {
+              $sum: {
+                $cond: [
+                  {
+                    $eq: [
+                      {
+                        $ifNull: ["$aadharNumber", ""],
+                      },
+                      "",
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+
+            missingAadharFront: {
+              $sum: {
+                $cond: [
+                  {
+                    $eq: [
+                      {
+                        $ifNull: ["$aadharFrontUrl", ""],
+                      },
+                      "",
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+
+            missingAadharBack: {
+              $sum: {
+                $cond: [
+                  {
+                    $eq: [
+                      {
+                        $ifNull: ["$aadharBackUrl", ""],
+                      },
+                      "",
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+
+            completeAadharMissing: {
+              $sum: {
+                $cond: [
+                  {
+                    $or: [
+                      {
+                        $eq: [
+                          {
+                            $ifNull: ["$aadharNumber", ""],
+                          },
+                          "",
+                        ],
+                      },
+                      {
+                        $eq: [
+                          {
+                            $ifNull: ["$aadharFrontUrl", ""],
+                          },
+                          "",
+                        ],
+                      },
+                      {
+                        $eq: [
+                          {
+                            $ifNull: ["$aadharBackUrl", ""],
+                          },
+                          "",
+                        ],
+                      },
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+
+            completeAadhar: {
+              $sum: {
+                $cond: [
+                  {
+                    $and: [
+                      {
+                        $ne: [
+                          {
+                            $ifNull: ["$aadharNumber", ""],
+                          },
+                          "",
+                        ],
+                      },
+                      {
+                        $ne: [
+                          {
+                            $ifNull: ["$aadharFrontUrl", ""],
+                          },
+                          "",
+                        ],
+                      },
+                      {
+                        $ne: [
+                          {
+                            $ifNull: ["$aadharBackUrl", ""],
+                          },
+                          "",
+                        ],
+                      },
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+          },
+        },
+      ]),
+
+      // ==================================================
+      // DOCUMENT STATISTICS
+      // ==================================================
+
+      StudentProfile.aggregate([
+        {
+          $match: baseMatch,
+        },
+
+        {
+          $unwind: {
+            path: "$documents",
+            preserveNullAndEmptyArrays: true,
+          },
+        },
+
+        {
+          $group: {
+            _id: "$documents.type",
+
+            count: {
+              $sum: {
+                $cond: [
+                  {
+                    $ne: ["$documents", null],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+          },
+        },
+      ]),
+    ]);
+
+  const overallData = overall[0] || {
+    totalStudents: 0,
+    activeStudents: 0,
+    leftStudents: 0,
+    graduatedStudents: 0,
+    verifiedProfiles: 0,
+    pendingProfiles: 0,
+  };
+
+  const aadharData = missingAadhar[0] || {
+    total: 0,
+    missingAadharNumber: 0,
+    missingAadharFront: 0,
+    missingAadharBack: 0,
+    completeAadharMissing: 0,
+    completeAadhar: 0,
+  };
+
+  // ------------------------------------------------------
+  // DOCUMENT COUNT
+  // ------------------------------------------------------
+
+  const documentCounts = {};
+
+  for (const item of documentStatistics) {
+    if (item._id) {
+      documentCounts[item._id] = item.count;
+    }
+  }
+
+  // ------------------------------------------------------
+  // REQUIRED DOCUMENT TYPES
+  // ------------------------------------------------------
+
+  const requiredDocumentTypes = StudentProfile.DOCUMENT_TYPES.filter(
+    (type) => type !== "OTHER",
+  );
+
+  const missingDocumentCounts = {};
+
+  for (const type of requiredDocumentTypes) {
+    missingDocumentCounts[type] = Math.max(
+      overallData.totalStudents - (documentCounts[type] || 0),
+      0,
+    );
+  }
+
+  return res.json(
+    new ApiResponse(
+      200,
+      {
+        overview: overallData,
+
+        aadhar: {
+          totalStudents: aadharData.total,
+
+          complete: aadharData.completeAadhar,
+
+          missing: aadharData.completeAadharMissing,
+
+          missingNumber: aadharData.missingAadharNumber,
+
+          missingFront: aadharData.missingAadharFront,
+
+          missingBack: aadharData.missingAadharBack,
+        },
+
+        classes: classWise,
+
+        documents: {
+          uploaded: documentCounts,
+
+          missing: missingDocumentCounts,
+        },
+      },
+      "Student statistics fetched successfully",
+    ),
+  );
+});
+
+// ======================================================
+// GET STUDENTS WITH MISSING DOCUMENT
+//
+// Examples:
+//
+// /students/missing-documents?type=BIRTH_CERTIFICATE
+// /students/missing-documents?type=MARKSHEET&classId=xxx
+// /students/missing-documents?type=CASTE_CERTIFICATE&page=1&limit=20
+// ======================================================
+
+exports.getStudentsWithMissingDocument = asyncHandler(async (req, res) => {
+  const {
+    type,
+    classId = "",
+    academicYear = "",
+    page: pageQuery = 1,
+    limit: limitQuery = 20,
+  } = req.query;
+
+  if (!type || !StudentProfile.DOCUMENT_TYPES.includes(type)) {
+    return res
+      .status(400)
+      .json(
+        new ApiResponse(
+          400,
+          null,
+          `Valid document type is required. Allowed: ${StudentProfile.DOCUMENT_TYPES.join(
+            ", ",
+          )}`,
+        ),
+      );
+  }
+
+  const page = Math.max(Number.parseInt(pageQuery, 10) || 1, 1);
+
+  const limit = Math.min(
+    Math.max(Number.parseInt(limitQuery, 10) || 20, 1),
+    100,
+  );
+
+  const match = {
+    institutionType: "SCHOOL",
+  };
+
+  if (classId) {
+    if (!mongoose.Types.ObjectId.isValid(classId)) {
+      return res
+        .status(400)
+        .json(new ApiResponse(400, null, "Invalid class ID"));
+    }
+
+    match.class = new mongoose.Types.ObjectId(classId);
+  }
+
+  if (academicYear.trim()) {
+    match.academicYear = academicYear.trim();
+  }
+
+  // ----------------------------------------------------
+  // OTHER DOCUMENT
+  //
+  // OTHER is not a fixed required document.
+  // So missing OTHER is not meaningful.
+  // ----------------------------------------------------
+
+  if (type === "OTHER") {
+    return res
+      .status(400)
+      .json(
+        new ApiResponse(
+          400,
+          null,
+          "OTHER cannot be used as a required missing document type",
+        ),
+      );
+  }
+
+  const skip = (page - 1) * limit;
+
+  const pipeline = [
+    {
+      $match: match,
+    },
+
+    {
+      $match: {
+        documents: {
+          $not: {
+            $elemMatch: {
+              type,
+            },
+          },
+        },
+      },
+    },
+
+    {
+      $lookup: {
+        from: "users",
+        localField: "user",
+        foreignField: "_id",
+        as: "user",
+      },
+    },
+
+    {
+      $unwind: {
+        path: "$user",
+        preserveNullAndEmptyArrays: true,
+      },
+    },
+
+    {
+      $lookup: {
+        from: "classes",
+        localField: "class",
+        foreignField: "_id",
+        as: "class",
+      },
+    },
+
+    {
+      $unwind: {
+        path: "$class",
+        preserveNullAndEmptyArrays: true,
+      },
+    },
+
+    {
+      $project: {
+        _id: 1,
+
+        rollNumber: 1,
+
+        academicYear: 1,
+
+        status: 1,
+
+        profileStatus: 1,
+
+        profilePhoto: 1,
+
+        user: {
+          _id: "$user._id",
+          name: "$user.name",
+          email: "$user.email",
+        },
+
+        class: {
+          _id: "$class._id",
+          className: "$class.className",
+          section: "$class.section",
+        },
+      },
+    },
+
+    {
+      $sort: {
+        rollNumber: 1,
+      },
+    },
+
+    {
+      $facet: {
+        students: [
+          {
+            $skip: skip,
+          },
+          {
+            $limit: limit,
+          },
+        ],
+
+        total: [
+          {
+            $count: "count",
+          },
+        ],
+      },
+    },
+  ];
+
+  const result = await StudentProfile.aggregate(pipeline);
+
+  const data = result[0] || {
+    students: [],
+    total: [],
+  };
+
+  const total = data.total[0]?.count || 0;
+
+  const totalPages = Math.ceil(total / limit);
+
+  return res.json(
+    new ApiResponse(
+      200,
+      {
+        documentType: type,
+
+        students: data.students,
+
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages,
+
+          hasNextPage: page < totalPages,
+
+          hasPrevPage: page > 1,
+        },
+      },
+      "Students with missing document fetched successfully",
+    ),
+  );
+});
+// ======================================================
+// GET STUDENTS WITH MISSING AADHAAR
+//
+// Examples:
+//
+// /students/missing-aadhar
+// /students/missing-aadhar?classId=xxx
+// /students/missing-aadhar?type=NUMBER
+// /students/missing-aadhar?type=FRONT
+// /students/missing-aadhar?type=BACK
+// /students/missing-aadhar?type=ANY
+// ======================================================
+
+exports.getStudentsWithMissingAadhar = asyncHandler(async (req, res) => {
+  const {
+    classId = "",
+    type = "ANY",
+    page: pageQuery = 1,
+    limit: limitQuery = 20,
+  } = req.query;
+
+  const allowedTypes = ["ANY", "NUMBER", "FRONT", "BACK"];
+
+  if (!allowedTypes.includes(type)) {
+    return res
+      .status(400)
+      .json(
+        new ApiResponse(
+          400,
+          null,
+          `type must be one of: ${allowedTypes.join(", ")}`,
+        ),
+      );
+  }
+
+  const page = Math.max(Number.parseInt(pageQuery, 10) || 1, 1);
+
+  const limit = Math.min(
+    Math.max(Number.parseInt(limitQuery, 10) || 20, 1),
+    100,
+  );
+
+  const filter = {
+    institutionType: "SCHOOL",
+  };
+
+  if (classId) {
+    if (!mongoose.Types.ObjectId.isValid(classId)) {
+      return res
+        .status(400)
+        .json(new ApiResponse(400, null, "Invalid class ID"));
+    }
+
+    filter.class = classId;
+  }
+
+  const empty = (field) => ({
+    $or: [{ [field]: { $exists: false } }, { [field]: null }, { [field]: "" }],
+  });
+
+  // ----------------------------------------------------
+  // WHAT IS MISSING?
+  // ----------------------------------------------------
+
+  if (type === "NUMBER") {
+    Object.assign(filter, empty("aadharNumber"));
+  }
+
+  if (type === "FRONT") {
+    Object.assign(filter, empty("aadharFrontUrl"));
+  }
+
+  if (type === "BACK") {
+    Object.assign(filter, empty("aadharBackUrl"));
+  }
+
+  if (type === "ANY") {
+    filter.$or = [
+      empty("aadharNumber"),
+      empty("aadharFrontUrl"),
+      empty("aadharBackUrl"),
+    ];
+  }
+
+  const skip = (page - 1) * limit;
+
+  const [students, total] = await Promise.all([
+    StudentProfile.find(filter)
+      .select(
+        [
+          "user",
+          "class",
+          "rollNumber",
+          "academicYear",
+          "status",
+          "profileStatus",
+          "aadharNumber",
+          "aadharFrontUrl",
+          "aadharBackUrl",
+          "profilePhoto",
+        ].join(" "),
+      )
+      .populate("user", "name email isActive")
+      .populate("class", "className section")
+      .sort({
+        rollNumber: 1,
+      })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+
+    StudentProfile.countDocuments(filter),
+  ]);
+
+  const totalPages = Math.ceil(total / limit);
+
+  return res.json(
+    new ApiResponse(
+      200,
+      {
+        type,
+
+        students,
+
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages,
+          hasNextPage: page < totalPages,
+          hasPrevPage: page > 1,
+        },
+      },
+      "Students with missing Aadhaar fetched successfully",
+    ),
+  );
+});
+
+exports.updateStudentCredentials = asyncHandler(async (req, res) => {
+  const { studentId } = req.params;
+  const { email, password } = req.body;
+
+  if (!isValidObjectId(studentId)) {
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "Invalid student ID"));
+  }
+
+  const student = await StudentProfile.findById(studentId).select("user");
+
+  if (!student) {
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Student not found"));
+  }
+
+  const user = await User.findById(student.user);
+
+  if (!user) {
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Student user not found"));
+  }
+
+  // ====================================================
+  // EMAIL UPDATE
+  // ====================================================
+
+  if (email) {
+    const normalizedEmail = email.trim().toLowerCase();
+
+    const existingUser = await User.findOne({
+      email: normalizedEmail,
+      _id: { $ne: user._id },
+    }).select("_id");
+
+    if (existingUser) {
+      return res
+        .status(409)
+        .json(new ApiResponse(409, null, "Email already exists"));
+    }
+
+    user.email = normalizedEmail;
+  }
+
+  // ====================================================
+  // PASSWORD UPDATE — hashed, kabhi plaintext nahi
+  // ====================================================
+
+  if (password) {
+    user.password = await hashPassword(password);
+  }
+
+  if (!email && !password) {
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "email or password is required"));
+  }
+
+  await user.save();
+
+  return res.json(
+    new ApiResponse(200, null, "Student credentials updated successfully"),
+  );
+});
+
+// ======================================================
+// UPLOAD MY AADHAR — SELF SERVICE
+// ======================================================
+
+exports.uploadMyAadhar = asyncHandler(async (req, res) => {
+  const frontFile = req.files?.aadharFront?.[0];
+  const backFile = req.files?.aadharBack?.[0];
+
+  if (!frontFile && !backFile) {
+    return res
+      .status(400)
+      .json(
+        new ApiResponse(
+          400,
+          null,
+          "Upload at least one of: aadharFront, aadharBack",
+        ),
+      );
+  }
+
+  const profile = await StudentProfile.findOne({ user: req.user._id });
+
+  if (!profile) {
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Student profile not found"));
+  }
+
+  if (profile.profileStatus === "VERIFIED") {
+    return res
+      .status(403)
+      .json(
+        new ApiResponse(
+          403,
+          null,
+          "Your profile has been verified and locked. Only admin can update it.",
+        ),
+      );
+  }
+
+  const oldFrontPublicId = profile.aadharFrontPublicId;
+  const oldBackPublicId = profile.aadharBackPublicId;
+
+  const uploadedNewFiles = [];
+
+  try {
+    let frontResult = null;
+    let backResult = null;
+
+    if (frontFile) {
+      frontResult = await uploadToCloudinary(frontFile, {
+        folder: "school-website/aadhar-cards/students",
+        resourceType: "auto",
+      });
+
+      uploadedNewFiles.push(frontResult.public_id);
+    }
+
+    if (backFile) {
+      backResult = await uploadToCloudinary(backFile, {
+        folder: "school-website/aadhar-cards/students",
+        resourceType: "auto",
+      });
+
+      uploadedNewFiles.push(backResult.public_id);
+    }
+
+    if (frontResult) {
+      profile.aadharFrontUrl = frontResult.secure_url;
+      profile.aadharFrontPublicId = frontResult.public_id;
+    }
+
+    if (backResult) {
+      profile.aadharBackUrl = backResult.secure_url;
+      profile.aadharBackPublicId = backResult.public_id;
+    }
+
+    await profile.save();
+
+    const oldFiles = [];
+
+    if (frontResult && oldFrontPublicId) oldFiles.push(oldFrontPublicId);
+    if (backResult && oldBackPublicId) oldFiles.push(oldBackPublicId);
+
+    for (const publicId of oldFiles) {
+      try {
+        await deleteFromCloudinary(publicId);
+      } catch (error) {
+        console.error(`Failed to delete old Aadhar file: ${publicId}`, error);
+      }
+    }
+
+    return res.json(
+      new ApiResponse(
+        200,
+        {
+          aadharFrontUrl: profile.aadharFrontUrl,
+          aadharBackUrl: profile.aadharBackUrl,
+        },
+        "Aadhar card uploaded successfully",
+      ),
+    );
+  } catch (error) {
+    for (const publicId of uploadedNewFiles) {
+      try {
+        await deleteFromCloudinary(publicId);
+      } catch (cleanupError) {
+        console.error(
+          `Failed to cleanup Cloudinary file: ${publicId}`,
+          cleanupError,
+        );
+      }
+    }
+
+    throw error;
+  }
 });

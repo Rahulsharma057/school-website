@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import PortalGuard from "@/components/PortalGuard";
 
 import {
   Avatar,
   Box,
+  Button,
   Chip,
   Divider,
   Paper,
@@ -20,28 +22,54 @@ import {
 } from "@mui/material";
 
 import {
+  Download,
   EmojiEvents,
   WorkspacePremium,
   School,
+  Person,
+  CalendarMonth,
+  Numbers,
+  CheckCircle,
+  Cancel,
+  TrendingUp,
 } from "@mui/icons-material";
 
 import { useMyResults } from "@/hooks/useResult";
 import { useMyFinalResults } from "@/hooks/useFinalResult";
 
+/* =====================================================
+   COLORS
+===================================================== */
+
 const COLORS = {
   primary: "#5B21B6",
   primaryDark: "#4C1D95",
-  primaryDeep: "#3B0764",
+  primaryDeep: "#2E1065",
   accent: "#7C3AED",
-  surfaceTint: "#FAF5FF",
-  border: "#E9D5FF",
-  bgPage: "#F8F7FC",
-  textMuted: "#6B7280",
-  textDark: "#1E1B2E",
-  success: "#166534",
+
+  bgPage: "#F6F7FB",
+  surface: "#FFFFFF",
+  surfaceSoft: "#FAF5FF",
+  surfaceBlue: "#EFF6FF",
+
+  border: "#E5E7EB",
+  purpleBorder: "#E9D5FF",
+
+  textDark: "#18181B",
+  textSecondary: "#6B7280",
+  textLight: "#9CA3AF",
+
+  success: "#15803D",
   successBg: "#DCFCE7",
+
   danger: "#B91C1C",
   dangerBg: "#FEE2E2",
+
+  warning: "#B45309",
+  warningBg: "#FEF3C7",
+
+  blue: "#1D4ED8",
+  blueBg: "#DBEAFE",
 };
 
 /* =====================================================
@@ -51,8 +79,7 @@ const COLORS = {
 function getExamResult(results, category) {
   return (
     results.find(
-      (item) =>
-        item?.exam?.examCategory === category
+      (item) => item?.exam?.examCategory === category
     ) || null
   );
 }
@@ -63,9 +90,8 @@ function getSubjectMark(examResult, subjectId) {
   return (
     examResult.marks.find(
       (item) =>
-        String(
-          item?.subject?._id || item?.subject
-        ) === String(subjectId)
+        String(item?.subject?._id || item?.subject) ===
+        String(subjectId)
     ) || null
   );
 }
@@ -77,41 +103,31 @@ function formatMarks(obtained, max) {
 function getGradeColor(grade) {
   if (!grade) {
     return {
-      color: COLORS.textMuted,
+      color: COLORS.textSecondary,
       backgroundColor: "#F3F4F6",
     };
   }
 
-  if (
-    ["A+", "A", "A1"].includes(
-      String(grade).toUpperCase()
-    )
-  ) {
+  const normalized = String(grade).toUpperCase();
+
+  if (["A+", "A", "A1"].includes(normalized)) {
     return {
-      color: "#166534",
-      backgroundColor: "#DCFCE7",
+      color: COLORS.success,
+      backgroundColor: COLORS.successBg,
     };
   }
 
-  if (
-    ["B+", "B"].includes(
-      String(grade).toUpperCase()
-    )
-  ) {
+  if (["B+", "B"].includes(normalized)) {
     return {
-      color: "#1D4ED8",
-      backgroundColor: "#DBEAFE",
+      color: COLORS.blue,
+      backgroundColor: COLORS.blueBg,
     };
   }
 
-  if (
-    ["C+", "C"].includes(
-      String(grade).toUpperCase()
-    )
-  ) {
+  if (["C+", "C"].includes(normalized)) {
     return {
-      color: "#92400E",
-      backgroundColor: "#FEF3C7",
+      color: COLORS.warning,
+      backgroundColor: COLORS.warningBg,
     };
   }
 
@@ -119,6 +135,254 @@ function getGradeColor(grade) {
     color: COLORS.danger,
     backgroundColor: COLORS.dangerBg,
   };
+}
+
+/* =====================================================
+   INFO ITEM
+===================================================== */
+
+function InfoItem({ icon, label, value }) {
+  return (
+    <Box
+      sx={{
+        display: "flex",
+        alignItems: "center",
+        gap: 1.25,
+        p: 1.5,
+        minHeight: 70,
+        borderRadius: 2.5,
+        border: `1px solid ${COLORS.border}`,
+        backgroundColor: "#fff",
+        transition: "all .2s ease",
+
+        "&:hover": {
+          borderColor: COLORS.purpleBorder,
+          backgroundColor: COLORS.surfaceSoft,
+        },
+      }}
+    >
+      <Box
+        sx={{
+          width: 38,
+          height: 38,
+          minWidth: 38,
+          borderRadius: 2,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: COLORS.surfaceSoft,
+          color: COLORS.primary,
+        }}
+      >
+        {icon}
+      </Box>
+
+      <Box sx={{ minWidth: 0 }}>
+        <Typography
+          sx={{
+            fontSize: 10.5,
+            fontWeight: 800,
+            color: COLORS.textSecondary,
+            textTransform: "uppercase",
+            letterSpacing: ".04em",
+          }}
+        >
+          {label}
+        </Typography>
+
+        <Typography
+          sx={{
+            mt: 0.25,
+            fontSize: 14,
+            fontWeight: 800,
+            color: COLORS.textDark,
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {value || "—"}
+        </Typography>
+      </Box>
+    </Box>
+  );
+}
+
+/* =====================================================
+   SUMMARY CARD
+===================================================== */
+
+function SummaryCard({
+  icon,
+  label,
+  value,
+  success = false,
+  danger = false,
+}) {
+  let iconColor = COLORS.primary;
+  let iconBg = COLORS.surfaceSoft;
+  let valueColor = COLORS.primaryDeep;
+
+  if (success) {
+    iconColor = COLORS.success;
+    iconBg = COLORS.successBg;
+    valueColor = COLORS.success;
+  }
+
+  if (danger) {
+    iconColor = COLORS.danger;
+    iconBg = COLORS.dangerBg;
+    valueColor = COLORS.danger;
+  }
+
+  return (
+    <Box
+      sx={{
+        p: 2,
+        borderRadius: 2.5,
+        border: `1px solid ${COLORS.border}`,
+        backgroundColor: "#fff",
+        minHeight: 105,
+      }}
+    >
+      <Stack
+        direction="row"
+        alignItems="center"
+        spacing={1.25}
+      >
+        <Box
+          sx={{
+            width: 38,
+            height: 38,
+            minWidth: 38,
+            borderRadius: 2,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: iconBg,
+            color: iconColor,
+          }}
+        >
+          {icon}
+        </Box>
+
+        <Box>
+          <Typography
+            sx={{
+              fontSize: 11,
+              fontWeight: 700,
+              color: COLORS.textSecondary,
+            }}
+          >
+            {label}
+          </Typography>
+
+          <Typography
+            sx={{
+              mt: 0.25,
+              fontSize: 19,
+              fontWeight: 900,
+              color: valueColor,
+              lineHeight: 1.2,
+            }}
+          >
+            {value}
+          </Typography>
+        </Box>
+      </Stack>
+    </Box>
+  );
+}
+
+/* =====================================================
+   EXAM MARK CELL
+===================================================== */
+
+function ExamMarkCell({ mark }) {
+  if (!mark) {
+    return (
+      <Typography
+        sx={{
+          fontSize: 13,
+          color: COLORS.textLight,
+          fontWeight: 600,
+        }}
+      >
+        —
+      </Typography>
+    );
+  }
+
+  return (
+    <Stack
+      spacing={0.25}
+      alignItems="center"
+    >
+      <Typography
+        sx={{
+          fontSize: 13,
+          fontWeight: 800,
+          color: COLORS.textDark,
+        }}
+      >
+        {mark.marksObtained ?? 0}
+      </Typography>
+
+      <Typography
+        sx={{
+          fontSize: 10,
+          color: COLORS.textSecondary,
+        }}
+      >
+        Max {mark.maxMarks ?? 0}
+      </Typography>
+    </Stack>
+  );
+}
+
+/* =====================================================
+   WEIGHTAGE ITEM
+===================================================== */
+
+function WeightageItem({ label, value }) {
+  return (
+    <Box
+      sx={{
+        flex: 1,
+        p: 1.5,
+        borderRadius: 2,
+        border: `1px solid ${COLORS.border}`,
+        backgroundColor: "#fff",
+      }}
+    >
+      <Stack
+        direction="row"
+        alignItems="center"
+        justifyContent="space-between"
+        spacing={2}
+      >
+        <Typography
+          sx={{
+            fontSize: 12,
+            fontWeight: 700,
+            color: COLORS.textSecondary,
+          }}
+        >
+          {label}
+        </Typography>
+
+        <Typography
+          sx={{
+            fontSize: 15,
+            fontWeight: 900,
+            color: COLORS.primary,
+          }}
+        >
+          {value}
+        </Typography>
+      </Stack>
+    </Box>
+  );
 }
 
 /* =====================================================
@@ -134,17 +398,19 @@ function ReportCard({
 
   const halfYearlyWeightage =
     finalResult?.sourceExams?.find(
-      (exam) => exam.examCategory === "HALF_YEARLY"
+      (exam) =>
+        exam.examCategory === "HALF_YEARLY"
     )?.weightage ?? 50;
 
   const annualWeightage =
     finalResult?.sourceExams?.find(
-      (exam) => exam.examCategory === "ANNUAL"
+      (exam) =>
+        exam.examCategory === "ANNUAL"
     )?.weightage ?? 50;
 
-  // =====================================================
-  // STUDENT DETAILS
-  // =====================================================
+  /* ===================================================
+     STUDENT DETAILS
+  =================================================== */
 
   const studentName =
     finalResult?.studentName ||
@@ -179,72 +445,201 @@ function ReportCard({
 
   const classDisplay =
     className !== "—"
-      ? `${className} - ${section}`
+      ? `${className}${section !== "—" ? ` - ${section}` : ""}`
       : "—";
+
+  const isPassed =
+    finalResult?.status === "PASS";
+
+  const isFailed =
+    finalResult?.status === "FAIL";
 
   return (
     <Paper
       elevation={0}
       sx={{
-        border: `1px solid ${COLORS.border}`,
-        borderRadius: 3,
+        borderRadius: 4,
         overflow: "hidden",
+        border: `1px solid ${COLORS.border}`,
         backgroundColor: "#fff",
+        boxShadow:
+          "0 8px 30px rgba(24,24,27,0.05)",
       }}
     >
       {/* =================================================
-          REPORT CARD HEADER
+          HEADER
       ================================================= */}
 
       <Box
         sx={{
+          position: "relative",
+          overflow: "hidden",
           background: `linear-gradient(
             135deg,
-            ${COLORS.primaryDeep},
-            ${COLORS.primaryDark}
+            ${COLORS.primaryDeep} 0%,
+            ${COLORS.primaryDark} 55%,
+            ${COLORS.primary} 100%
           )`,
           color: "#fff",
           px: { xs: 2, sm: 3, md: 4 },
-          py: { xs: 2.5, md: 3 },
+          py: { xs: 2.5, md: 3.25 },
         }}
       >
+        {/* Decorative circles */}
+
+        <Box
+          sx={{
+            position: "absolute",
+            width: 180,
+            height: 180,
+            borderRadius: "50%",
+            backgroundColor:
+              "rgba(255,255,255,.05)",
+            right: -70,
+            top: -80,
+          }}
+        />
+
+        <Box
+          sx={{
+            position: "absolute",
+            width: 100,
+            height: 100,
+            borderRadius: "50%",
+            backgroundColor:
+              "rgba(255,255,255,.04)",
+            right: 100,
+            bottom: -60,
+          }}
+        />
+
         <Stack
-          direction="row"
+          direction={{
+            xs: "column",
+            sm: "row",
+          }}
           spacing={2}
-          alignItems="center"
+          alignItems={{
+            xs: "flex-start",
+            sm: "center",
+          }}
+          justifyContent="space-between"
+          sx={{ position: "relative" }}
         >
-          <Avatar
-            sx={{
-              width: 52,
-              height: 52,
-              bgcolor: "rgba(255,255,255,.15)",
-            }}
+          <Stack
+            direction="row"
+            spacing={1.75}
+            alignItems="center"
           >
-            <School />
-          </Avatar>
-
-          <Box>
-            <Typography
-              fontSize={{
-                xs: 18,
-                sm: 21,
-              }}
-              fontWeight={900}
-            >
-              ANNUAL FINAL REPORT CARD
-            </Typography>
-
-            <Typography
+            <Avatar
               sx={{
-                mt: 0.3,
-                color: "rgba(255,255,255,.78)",
-                fontSize: 13,
+                width: 58,
+                height: 58,
+                backgroundColor:
+                  "rgba(255,255,255,.13)",
+                border:
+                  "1px solid rgba(255,255,255,.18)",
               }}
             >
-              Session:{" "}
-              {finalResult?.academicYear || "—"}
-            </Typography>
-          </Box>
+              <School />
+            </Avatar>
+
+            <Box>
+              <Typography
+                sx={{
+                  fontSize: {
+                    xs: 17,
+                    sm: 21,
+                  },
+                  fontWeight: 900,
+                  letterSpacing: ".02em",
+                }}
+              >
+                ANNUAL FINAL REPORT CARD
+              </Typography>
+
+              <Typography
+                sx={{
+                  mt: 0.4,
+                  fontSize: 12.5,
+                  color:
+                    "rgba(255,255,255,.72)",
+                }}
+              >
+                Academic Session{" "}
+                <Box
+                  component="span"
+                  sx={{
+                    color: "#fff",
+                    fontWeight: 800,
+                  }}
+                >
+                  {finalResult?.academicYear ||
+                    "—"}
+                </Box>
+              </Typography>
+            </Box>
+          </Stack>
+
+          <Stack
+            direction="row"
+            spacing={1}
+            alignItems="center"
+          >
+          {/*   <Chip
+              icon={
+                isPassed ? (
+                  <CheckCircle />
+                ) : isFailed ? (
+                  <Cancel />
+                ) : (
+                  <WorkspacePremium />
+                )
+              }
+              label={
+                finalResult?.status ||
+                "PUBLISHED"
+              }
+              sx={{
+                height: 34,
+                fontWeight: 900,
+                color: "#fff",
+                backgroundColor: isPassed
+                  ? "rgba(34,197,94,.18)"
+                  : isFailed
+                  ? "rgba(239,68,68,.18)"
+                  : "rgba(255,255,255,.12)",
+                border:
+                  "1px solid rgba(255,255,255,.15)",
+                "& .MuiChip-icon": {
+                  color: "#fff",
+                },
+              }}
+            /> */}
+
+            <Button
+              component={Link}
+              href="/portal/final-results/pdf"
+              variant="contained"
+              startIcon={<Download />}
+              sx={{
+                minHeight: 34,
+                borderRadius: 2,
+                px: 1.75,
+                backgroundColor: "#fff",
+                color: COLORS.primaryDark,
+                fontWeight: 800,
+                boxShadow: "none",
+
+                "&:hover": {
+                  backgroundColor: "#F5F3FF",
+                  boxShadow: "none",
+                },
+              }}
+            >
+             Download PDF
+            </Button>
+          </Stack>
         </Stack>
       </Box>
 
@@ -258,34 +653,51 @@ function ReportCard({
           py: 2.5,
         }}
       >
+        <Typography
+          sx={{
+            mb: 1.5,
+            fontSize: 12,
+            fontWeight: 900,
+            color: COLORS.textSecondary,
+            textTransform: "uppercase",
+            letterSpacing: ".06em",
+          }}
+        >
+          Student Information
+        </Typography>
+
         <Box
           sx={{
             display: "grid",
             gridTemplateColumns: {
               xs: "1fr",
               sm: "repeat(2, 1fr)",
-              md: "repeat(4, 1fr)",
+              lg: "repeat(4, 1fr)",
             },
-            gap: 1.5,
+            gap: 1.25,
           }}
         >
           <InfoItem
+            icon={<Person fontSize="small" />}
             label="Student Name"
             value={studentName}
           />
 
           <InfoItem
+            icon={<Person fontSize="small" />}
             label="Father Name"
             value={fatherName}
           />
 
           <InfoItem
+            icon={<School fontSize="small" />}
             label="Class / Section"
             value={classDisplay}
           />
 
           <InfoItem
-            label="Roll No"
+            icon={<Numbers fontSize="small" />}
+            label="Roll Number"
             value={rollNo}
           />
         </Box>
@@ -294,85 +706,189 @@ function ReportCard({
       <Divider />
 
       {/* =================================================
-          MARKS TABLE
+          MARKS SECTION
       ================================================= */}
+
+      <Box
+        sx={{
+          px: { xs: 2, sm: 3, md: 4 },
+          pt: 2.5,
+          pb: 1.5,
+        }}
+      >
+        <Stack
+          direction="row"
+          alignItems="center"
+          justifyContent="space-between"
+        >
+          <Box>
+            <Typography
+              sx={{
+                fontSize: 16,
+                fontWeight: 900,
+                color: COLORS.textDark,
+              }}
+            >
+              Subject-wise Performance
+            </Typography>
+
+            <Typography
+              sx={{
+                mt: 0.25,
+                fontSize: 12,
+                color: COLORS.textSecondary,
+              }}
+            >
+              Examination marks and final assessment
+            </Typography>
+          </Box>
+
+          <Chip
+            size="small"
+            icon={<TrendingUp />}
+            label={`${subjects.length} Subjects`}
+            sx={{
+              fontWeight: 800,
+              color: COLORS.primary,
+              backgroundColor:
+                COLORS.surfaceSoft,
+              "& .MuiChip-icon": {
+                color: COLORS.primary,
+              },
+            }}
+          />
+        </Stack>
+      </Box>
 
       <TableContainer
         sx={{
           overflowX: "auto",
+          px: { xs: 1, sm: 2, md: 3 },
+          pb: 1.5,
         }}
       >
         <Table
           sx={{
-            minWidth: 720,
+            minWidth: 760,
+            borderCollapse: "separate",
+            borderSpacing: 0,
           }}
         >
           <TableHead>
-            <TableRow
-              sx={{
-                backgroundColor:
-                  COLORS.surfaceTint,
-              }}
-            >
+            <TableRow>
               <TableCell
                 sx={{
                   ...headCellSx,
-                  minWidth: 150,
+                  borderBottom:
+                    `1px solid ${COLORS.border}`,
+                  borderTop:
+                    `1px solid ${COLORS.border}`,
+                  borderLeft:
+                    `1px solid ${COLORS.border}`,
+                  borderTopLeftRadius: 10,
+                  minWidth: 180,
                 }}
               >
-                Subject
+                SUBJECT
               </TableCell>
 
               <TableCell
                 align="center"
-                sx={headCellSx}
+                sx={{
+                  ...headCellSx,
+                  backgroundColor:
+                    "#F8FAFC",
+                  borderTop:
+                    `1px solid ${COLORS.border}`,
+                  borderBottom:
+                    `1px solid ${COLORS.border}`,
+                }}
               >
-                Half Yearly
+                HALF YEARLY
+
                 <Typography
-                  component="span"
-                  display="block"
-                  fontSize={10}
-                  color={COLORS.textMuted}
+                  sx={{
+                    display: "block",
+                    mt: 0.25,
+                    fontSize: 9.5,
+                    color: COLORS.textMuted,
+                    fontWeight: 600,
+                  }}
                 >
-                  Obt / Max
+                  OBTAINED / MAX
                 </Typography>
               </TableCell>
 
               <TableCell
                 align="center"
-                sx={headCellSx}
+                sx={{
+                  ...headCellSx,
+                  backgroundColor:
+                    "#F8FAFC",
+                  borderTop:
+                    `1px solid ${COLORS.border}`,
+                  borderBottom:
+                    `1px solid ${COLORS.border}`,
+                }}
               >
-                Annual
+                ANNUAL
+
                 <Typography
-                  component="span"
-                  display="block"
-                  fontSize={10}
-                  color={COLORS.textMuted}
+                  sx={{
+                    display: "block",
+                    mt: 0.25,
+                    fontSize: 9.5,
+                    color: COLORS.textMuted,
+                    fontWeight: 600,
+                  }}
                 >
-                  Obt / Max
+                  OBTAINED / MAX
                 </Typography>
               </TableCell>
 
               <TableCell
                 align="center"
-                sx={headCellSx}
+                sx={{
+                  ...headCellSx,
+                  backgroundColor:
+                    COLORS.surfaceSoft,
+                  color: COLORS.primaryDark,
+                  borderTop:
+                    `1px solid ${COLORS.purpleBorder}`,
+                  borderBottom:
+                    `1px solid ${COLORS.purpleBorder}`,
+                }}
               >
-                Final Total
+                FINAL TOTAL
+
                 <Typography
-                  component="span"
-                  display="block"
-                  fontSize={10}
-                  color={COLORS.textMuted}
+                  sx={{
+                    display: "block",
+                    mt: 0.25,
+                    fontSize: 9.5,
+                    color: COLORS.textMuted,
+                    fontWeight: 600,
+                  }}
                 >
-                  Obt / Max
+                  OBTAINED / MAX
                 </Typography>
               </TableCell>
 
               <TableCell
                 align="center"
-                sx={headCellSx}
+                sx={{
+                  ...headCellSx,
+                  borderTop:
+                    `1px solid ${COLORS.border}`,
+                  borderBottom:
+                    `1px solid ${COLORS.border}`,
+                  borderRight:
+                    `1px solid ${COLORS.border}`,
+                  borderTopRightRadius: 10,
+                  minWidth: 90,
+                }}
               >
-                Grade
+                GRADE
               </TableCell>
             </TableRow>
           </TableHead>
@@ -404,49 +920,104 @@ function ReportCard({
                   key={
                     subjectId || index
                   }
-                  hover
+                  sx={{
+                    "&:hover": {
+                      backgroundColor:
+                        "#FAFAFA",
+                    },
+                  }}
                 >
                   <TableCell
                     sx={{
-                      fontWeight: 700,
-                      color:
-                        COLORS.textDark,
+                      py: 1.75,
+                      borderBottom:
+                        `1px solid ${COLORS.border}`,
+                      fontWeight: 800,
+                      color: COLORS.textDark,
                     }}
                   >
-                    {subject?.subjectName ||
-                      subject?.subjectDetails
-                        ?.name ||
-                      "—"}
-                  </TableCell>
-
-                  <TableCell align="center">
-                    <Typography
-                      fontSize={13}
-                      fontWeight={600}
+                    <Stack
+                      direction="row"
+                      spacing={1}
+                      alignItems="center"
                     >
-                      {formatMarks(
-                        halfMark?.marksObtained,
-                        halfMark?.maxMarks
-                      )}
-                    </Typography>
+                      <Box
+                        sx={{
+                          width: 30,
+                          height: 30,
+                          borderRadius: 1.5,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          backgroundColor:
+                            COLORS.surfaceSoft,
+                          color:
+                            COLORS.primary,
+                          fontSize: 12,
+                          fontWeight: 900,
+                        }}
+                      >
+                        {index + 1}
+                      </Box>
+
+                      <Typography
+                        sx={{
+                          fontSize: 13.5,
+                          fontWeight: 800,
+                        }}
+                      >
+                        {subject?.subjectName ||
+                          subject
+                            ?.subjectDetails
+                            ?.name ||
+                          "—"}
+                      </Typography>
+                    </Stack>
                   </TableCell>
 
-                  <TableCell align="center">
-                    <Typography
-                      fontSize={13}
-                      fontWeight={600}
-                    >
-                      {formatMarks(
-                        annualMark?.marksObtained,
-                        annualMark?.maxMarks
-                      )}
-                    </Typography>
+                  <TableCell
+                    align="center"
+                    sx={{
+                      py: 1.75,
+                      borderBottom:
+                        `1px solid ${COLORS.border}`,
+                    }}
+                  >
+                    <ExamMarkCell
+                      mark={halfMark}
+                    />
                   </TableCell>
 
-                  <TableCell align="center">
+                  <TableCell
+                    align="center"
+                    sx={{
+                      py: 1.75,
+                      borderBottom:
+                        `1px solid ${COLORS.border}`,
+                    }}
+                  >
+                    <ExamMarkCell
+                      mark={annualMark}
+                    />
+                  </TableCell>
+
+                  <TableCell
+                    align="center"
+                    sx={{
+                      py: 1.75,
+                      backgroundColor:
+                        "#FCFAFF",
+                      borderBottom:
+                        `1px solid ${COLORS.purpleBorder}`,
+                    }}
+                  >
                     <Typography
-                      fontSize={13}
-                      fontWeight={800}
+                      sx={{
+                        fontSize: 14,
+                        fontWeight: 900,
+                        color:
+                          COLORS.primaryDeep,
+                      }}
                     >
                       {formatMarks(
                         subject?.marksObtained,
@@ -455,14 +1026,22 @@ function ReportCard({
                     </Typography>
                   </TableCell>
 
-                  <TableCell align="center">
+                  <TableCell
+                    align="center"
+                    sx={{
+                      py: 1.75,
+                      borderBottom:
+                        `1px solid ${COLORS.border}`,
+                    }}
+                  >
                     <Chip
                       size="small"
                       label={
                         subject?.grade || "-"
                       }
                       sx={{
-                        fontWeight: 800,
+                        minWidth: 48,
+                        fontWeight: 900,
                         color:
                           gradeStyle.color,
                         backgroundColor:
@@ -479,13 +1058,15 @@ function ReportCard({
             <TableRow
               sx={{
                 backgroundColor:
-                  COLORS.surfaceTint,
+                  COLORS.surfaceSoft,
               }}
             >
               <TableCell
                 sx={{
+                  py: 1.75,
                   fontWeight: 900,
                   color: COLORS.textDark,
+                  borderBottom: "none",
                 }}
               >
                 TOTAL
@@ -495,6 +1076,7 @@ function ReportCard({
                 align="center"
                 sx={{
                   fontWeight: 900,
+                  borderBottom: "none",
                 }}
               >
                 {formatMarks(
@@ -507,6 +1089,7 @@ function ReportCard({
                 align="center"
                 sx={{
                   fontWeight: 900,
+                  borderBottom: "none",
                 }}
               >
                 {formatMarks(
@@ -520,6 +1103,9 @@ function ReportCard({
                 sx={{
                   fontWeight: 900,
                   color: COLORS.primary,
+                  backgroundColor:
+                    "#F3E8FF",
+                  borderBottom: "none",
                 }}
               >
                 {formatMarks(
@@ -528,7 +1114,11 @@ function ReportCard({
                 )}
               </TableCell>
 
-              <TableCell />
+              <TableCell
+                sx={{
+                  borderBottom: "none",
+                }}
+              />
             </TableRow>
           </TableBody>
         </Table>
@@ -542,76 +1132,112 @@ function ReportCard({
 
       <Box
         sx={{
-          p: { xs: 2, sm: 3 },
+          p: { xs: 2, sm: 3, md: 4 },
           backgroundColor:
-            COLORS.surfaceTint,
+            "#FCFBFE",
         }}
       >
+        <Typography
+          sx={{
+            mb: 1.5,
+            fontSize: 12,
+            fontWeight: 900,
+            color: COLORS.textSecondary,
+            textTransform: "uppercase",
+            letterSpacing: ".06em",
+          }}
+        >
+          Final Result Summary
+        </Typography>
+
         <Box
           sx={{
             display: "grid",
             gridTemplateColumns: {
               xs: "1fr",
               sm: "repeat(2, 1fr)",
-              md: "repeat(4, 1fr)",
+              lg: "repeat(4, 1fr)",
             },
-            gap: 1.5,
+            gap: 1.25,
           }}
         >
           <SummaryCard
+            icon={<TrendingUp fontSize="small" />}
             label="Final Percentage"
             value={`${finalResult?.percentage ?? 0}%`}
           />
 
           <SummaryCard
+            icon={
+              <WorkspacePremium fontSize="small" />
+            }
             label="Overall Grade"
             value={
-              finalResult?.overallGrade || "-"
+              finalResult?.overallGrade ||
+              "-"
             }
           />
 
           <SummaryCard
-            label="Result"
+            icon={
+              isPassed ? (
+                <CheckCircle fontSize="small" />
+              ) : (
+                <Cancel fontSize="small" />
+              )
+            }
+            label="Result Status"
             value={
               finalResult?.status || "-"
             }
-            success={
-              finalResult?.status === "PASS"
-            }
+            success={isPassed}
+            danger={isFailed}
           />
 
           <SummaryCard
+            icon={<EmojiEvents fontSize="small" />}
             label="Final Marks"
             value={`${finalResult?.totalObtained ?? 0}/${finalResult?.totalMax ?? 0}`}
           />
         </Box>
 
-        {/* WEIGHTAGE */}
+        {/* =================================================
+            WEIGHTAGE
+        ================================================= */}
 
-        <Box
-          sx={{
-            mt: 2,
-            p: 1.75,
-            borderRadius: 2,
-            border: `1px solid ${COLORS.border}`,
-            backgroundColor: "#fff",
-          }}
-        >
-          <Typography
-            fontSize={12}
-            fontWeight={800}
-            color={COLORS.textMuted}
-            sx={{ mb: 1 }}
+        <Box sx={{ mt: 2.5 }}>
+          <Stack
+            direction="row"
+            spacing={1}
+            alignItems="center"
+            sx={{ mb: 1.25 }}
           >
-            EXAM WEIGHTAGE
-          </Typography>
+            <CalendarMonth
+              sx={{
+                fontSize: 18,
+                color: COLORS.primary,
+              }}
+            />
+
+            <Typography
+              sx={{
+                fontSize: 12,
+                fontWeight: 900,
+                color: COLORS.textSecondary,
+                textTransform: "uppercase",
+                letterSpacing: ".05em",
+              }}
+            >
+              Examination Weightage
+            </Typography>
+          </Stack>
 
           <Stack
             direction={{
               xs: "column",
               sm: "row",
             }}
-            spacing={2}
+            spacing={1.25}
           >
             <WeightageItem
               label="Half Yearly"
@@ -624,9 +1250,10 @@ function ReportCard({
             />
 
             <WeightageItem
-              label="Total"
-              value={`${Number(halfYearlyWeightage) +
-                Number(annualWeightage)}%`}
+              label="Total Weightage"
+              value={`${Number(
+                halfYearlyWeightage
+              ) + Number(annualWeightage)}%`}
             />
           </Stack>
         </Box>
@@ -636,116 +1263,146 @@ function ReportCard({
 }
 
 /* =====================================================
-   SMALL COMPONENTS
+   LOADING STATE
 ===================================================== */
 
-function InfoItem({ label, value }) {
+function ResultsLoading() {
   return (
-    <Box
-      sx={{
-        p: 1.5,
-        borderRadius: 2,
-        backgroundColor:
-          COLORS.surfaceTint,
-        border: `1px solid ${COLORS.border}`,
-      }}
-    >
-      <Typography
-        fontSize={11}
-        fontWeight={700}
-        color={COLORS.textMuted}
-      >
-        {label}
-      </Typography>
+    <Stack spacing={2}>
+      <Skeleton
+        variant="rounded"
+        height={120}
+        animation="wave"
+      />
 
-      <Typography
-        fontSize={14}
-        fontWeight={800}
-        color={COLORS.textDark}
-        sx={{ mt: 0.25 }}
-      >
-        {value}
-      </Typography>
-    </Box>
-  );
-}
+      <Skeleton
+        variant="rounded"
+        height={75}
+        animation="wave"
+      />
 
-function SummaryCard({
-  label,
-  value,
-  success = false,
-}) {
-  return (
-    <Box
-      sx={{
-        p: 1.75,
-        borderRadius: 2,
-        backgroundColor: "#fff",
-        border: `1px solid ${COLORS.border}`,
-      }}
-    >
-      <Typography
-        fontSize={11}
-        fontWeight={700}
-        color={COLORS.textMuted}
-      >
-        {label}
-      </Typography>
-
-      <Typography
-        fontSize={18}
-        fontWeight={900}
-        color={
-          success
-            ? COLORS.success
-            : COLORS.primaryDeep
-        }
-        sx={{ mt: 0.4 }}
-      >
-        {value}
-      </Typography>
-    </Box>
-  );
-}
-
-function WeightageItem({
-  label,
-  value,
-}) {
-  return (
-    <Box
-      sx={{
-        flex: 1,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        px: 1.5,
-        py: 1,
-        borderRadius: 1.5,
-        backgroundColor:
-          COLORS.surfaceTint,
-      }}
-    >
-      <Typography
-        fontSize={13}
-        fontWeight={600}
-      >
-        {label}
-      </Typography>
-
-      <Typography
-        fontSize={13}
-        fontWeight={900}
-        color={COLORS.primary}
-      >
-        {value}
-      </Typography>
-    </Box>
+      <Skeleton
+        variant="rounded"
+        height={500}
+        animation="wave"
+      />
+    </Stack>
   );
 }
 
 /* =====================================================
-   MAIN PAGE
+   ERROR STATE
+===================================================== */
+
+function ResultsError() {
+  return (
+    <Paper
+      elevation={0}
+      sx={{
+        border: `1px solid ${COLORS.border}`,
+        borderRadius: 4,
+        p: { xs: 4, sm: 6 },
+        textAlign: "center",
+        backgroundColor: "#fff",
+      }}
+    >
+      <Avatar
+        sx={{
+          mx: "auto",
+          mb: 1.5,
+          width: 56,
+          height: 56,
+          bgcolor: COLORS.dangerBg,
+          color: COLORS.danger,
+        }}
+      >
+        <EmojiEvents />
+      </Avatar>
+
+      <Typography
+        sx={{
+          fontWeight: 900,
+          fontSize: 18,
+          color: COLORS.textDark,
+        }}
+      >
+        Unable to load final results
+      </Typography>
+
+      <Typography
+        sx={{
+          mt: 0.75,
+          fontSize: 13,
+          color: COLORS.textSecondary,
+        }}
+      >
+        Something went wrong while loading
+        your results. Please try again later.
+      </Typography>
+    </Paper>
+  );
+}
+
+/* =====================================================
+   EMPTY STATE
+===================================================== */
+
+function ResultsEmpty() {
+  return (
+    <Paper
+      elevation={0}
+      sx={{
+        border: `1px solid ${COLORS.border}`,
+        borderRadius: 4,
+        textAlign: "center",
+        py: { xs: 6, sm: 8 },
+        px: 2,
+        backgroundColor: "#fff",
+      }}
+    >
+      <Avatar
+        sx={{
+          mx: "auto",
+          mb: 1.75,
+          width: 62,
+          height: 62,
+          bgcolor: COLORS.surfaceSoft,
+          color: COLORS.primary,
+        }}
+      >
+        <EmojiEvents />
+      </Avatar>
+
+      <Typography
+        sx={{
+          fontWeight: 900,
+          fontSize: 18,
+          color: COLORS.textDark,
+        }}
+      >
+        No Final Results Published
+      </Typography>
+
+      <Typography
+        sx={{
+          mt: 0.75,
+          maxWidth: 450,
+          mx: "auto",
+          fontSize: 13,
+          lineHeight: 1.6,
+          color: COLORS.textSecondary,
+        }}
+      >
+        Your annual final report card will
+        appear here once your result has
+        been published by the school.
+      </Typography>
+    </Paper>
+  );
+}
+
+/* =====================================================
+   MAIN CONTENT
 ===================================================== */
 
 function ResultsContent() {
@@ -765,111 +1422,24 @@ function ResultsContent() {
     examLoading || finalLoading;
 
   if (isLoading) {
-    return (
-      <Stack spacing={2}>
-        <Skeleton
-          variant="rounded"
-          height={120}
-        />
-
-        <Skeleton
-          variant="rounded"
-          height={80}
-        />
-
-        <Skeleton
-          variant="rounded"
-          height={420}
-        />
-      </Stack>
-    );
+    return <ResultsLoading />;
   }
 
   if (examError || finalError) {
-    return (
-      <Paper
-        elevation={0}
-        sx={{
-          border: `1px solid ${COLORS.border}`,
-          borderRadius: 3,
-          p: 5,
-          textAlign: "center",
-        }}
-      >
-        <Avatar
-          sx={{
-            mx: "auto",
-            mb: 1.5,
-            bgcolor: COLORS.surfaceTint,
-            color: COLORS.primary,
-          }}
-        >
-          <EmojiEvents />
-        </Avatar>
-
-        <Typography fontWeight={800}>
-          Unable to load final results
-        </Typography>
-
-        <Typography
-          variant="body2"
-          color="text.secondary"
-          sx={{ mt: 0.5 }}
-        >
-          Please try again later.
-        </Typography>
-      </Paper>
-    );
+    return <ResultsError />;
   }
 
   if (
     !Array.isArray(finalResults) ||
     finalResults.length === 0
   ) {
-    return (
-      <Paper
-        elevation={0}
-        sx={{
-          border: `1px solid ${COLORS.border}`,
-          borderRadius: 3,
-          textAlign: "center",
-          py: 7,
-          px: 2,
-        }}
-      >
-        <Avatar
-          sx={{
-            mx: "auto",
-            mb: 1.5,
-            width: 52,
-            height: 52,
-            bgcolor: COLORS.surfaceTint,
-            color: COLORS.primary,
-          }}
-        >
-          <EmojiEvents />
-        </Avatar>
-
-        <Typography fontWeight={800}>
-          No final results published yet
-        </Typography>
-
-        <Typography
-          variant="body2"
-          color="text.secondary"
-          sx={{ mt: 0.5 }}
-        >
-          Your annual final report card will
-          appear here once it is published.
-        </Typography>
-      </Paper>
-    );
+    return <ResultsEmpty />;
   }
 
   return (
     <Stack spacing={3}>
       {finalResults.map(
-        (finalResult) => {
+        (finalResult, index) => {
           const halfYearly =
             getExamResult(
               examResults,
@@ -884,7 +1454,10 @@ function ResultsContent() {
 
           return (
             <ReportCard
-              key={finalResult._id}
+              key={
+                finalResult?._id ||
+                `final-result-${index}`
+              }
               finalResult={finalResult}
               halfYearly={halfYearly}
               annual={annual}
@@ -922,60 +1495,112 @@ export default function FinalResultsPage() {
       >
         <Box
           sx={{
-            maxWidth: 1100,
+            maxWidth: 1180,
             mx: "auto",
           }}
         >
-          {/* PAGE TITLE */}
+          {/* =================================================
+              PAGE HEADER
+          ================================================= */}
 
-          <Box sx={{ mb: 2.5 }}>
+          {/* <Paper
+            elevation={0}
+            sx={{
+              mb: 2.5,
+              p: {
+                xs: 2,
+                sm: 2.5,
+              },
+              borderRadius: 3,
+              border: `1px solid ${COLORS.border}`,
+              backgroundColor: "#fff",
+            }}
+          >
             <Stack
-              direction="row"
-              spacing={1.2}
-              alignItems="center"
+              direction={{
+                xs: "column",
+                sm: "row",
+              }}
+              spacing={1.5}
+              alignItems={{
+                xs: "flex-start",
+                sm: "center",
+              }}
+              justifyContent="space-between"
             >
-              <Avatar
+              <Stack
+                direction="row"
+                spacing={1.25}
+                alignItems="center"
+              >
+                <Avatar
+                  sx={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 2.5,
+                    backgroundColor:
+                      COLORS.surfaceSoft,
+                    color: COLORS.primary,
+                  }}
+                >
+                  <WorkspacePremium />
+                </Avatar>
+
+                <Box>
+                  <Typography
+                    sx={{
+                      fontSize: {
+                        xs: 19,
+                        sm: 22,
+                      },
+                      fontWeight: 900,
+                      color: COLORS.textDark,
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    My Final Results
+                  </Typography>
+
+                  <Typography
+                    sx={{
+                      mt: 0.35,
+                      fontSize: 12.5,
+                      color:
+                        COLORS.textSecondary,
+                    }}
+                  >
+                    View your published annual
+                    final report card
+                  </Typography>
+                </Box>
+              </Stack>
+
+              <Button
+                component={Link}
+                href="/portal/final-results/pdf"
+                variant="contained"
+                startIcon={<Download />}
                 sx={{
-                  width: 38,
-                  height: 38,
-                  bgcolor:
-                    COLORS.surfaceTint,
-                  color: COLORS.primary,
+                  borderRadius: 2,
+                  px: 2,
+                  minHeight: 38,
+                  backgroundColor:
+                    COLORS.primary,
+                  fontWeight: 800,
+                  boxShadow: "none",
+
+                  "&:hover": {
+                    backgroundColor:
+                      COLORS.primaryDark,
+                    boxShadow: "none",
+                  },
                 }}
               >
-                <WorkspacePremium fontSize="small" />
-              </Avatar>
-
-              <Box>
-                <Typography
-                  sx={{
-                    fontSize: {
-                      xs: 19,
-                      sm: 22,
-                    },
-                    fontWeight: 900,
-                    color:
-                      COLORS.textDark,
-                  }}
-                >
-                  My Final Results
-                </Typography>
-
-                <Typography
-                  variant="body2"
-                  sx={{
-                    color:
-                      COLORS.textMuted,
-                    mt: 0.2,
-                  }}
-                >
-                  Your published annual
-                  final report card
-                </Typography>
-              </Box>
+                Download PDF
+              </Button>
             </Stack>
-          </Box>
-
+          </Paper>
+ */}
           <ResultsContent />
         </Box>
       </Box>
@@ -989,7 +1614,7 @@ export default function FinalResultsPage() {
 
 const headCellSx = {
   fontWeight: 900,
-  fontSize: 12.5,
+  fontSize: 11,
   color: COLORS.textDark,
   whiteSpace: "nowrap",
   py: 1.5,

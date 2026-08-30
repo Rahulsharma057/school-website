@@ -53,7 +53,7 @@ const userSchema = new mongoose.Schema(
       ref: "User",
       default: null,
     },
-lastLogin: { type: Date, default: null },
+    lastLogin: { type: Date, default: null },
   },
 
   {
@@ -62,6 +62,3 @@ lastLogin: { type: Date, default: null },
 );
 
 module.exports = mongoose.model("User", userSchema);
-
-
-

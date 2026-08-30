@@ -21,7 +21,8 @@ export const changeUserStatus = (id, isActive) => {
   });
 };
 
-// UPDATE CORE INFO (name/email/phone) — SUPER_ADMIN, ADMIN, PRINCIPAL
+// UPDATE USER CORE INFO
+// name + email + phone + password
 export const updateUserCoreInfo = (id, data) => {
   return api.patch(`/user-management/${id}/core-info`, data);
 };

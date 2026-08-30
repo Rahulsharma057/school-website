@@ -21,6 +21,10 @@ const examSubjectSchema = new mongoose.Schema(
       default: "COMPULSORY",
     },
     optionalGroup: { type: String, trim: true, default: null },
+    // components: component-based subjects (e.g. Theory + Practical) ke
+    // liye. Direct-marks subjects (e.g. Maths seedha 100 marks) ke liye
+    // ye empty array rehta hai — maxMarks/passingMarks controller mein
+    // seedhe subject-level fields se liye jaate hain.
     components: { type: [examComponentSchema], default: [] },
     maxMarks: { type: Number, required: true, min: 0 },
     passingMarks: { type: Number, default: 0, min: 0 },
@@ -69,7 +73,7 @@ const examSchema = new mongoose.Schema(
     passingType: { type: String, enum: ["NONE", "PERCENTAGE", "MARKS"], default: "NONE" },
     passingPercentage: { type: Number, default: 0, min: 0, max: 100 },
 
-    // NEW — final-result combination ke liye zaroori (resultController isko use karta hai)
+    // final-result combination ke liye zaroori (resultController isko use karta hai)
     resultContribution: {
       type: Boolean,
       default: true, // false = ye exam sirf practice hai, final result mein count nahi hoga
@@ -85,9 +89,15 @@ const examSchema = new mongoose.Schema(
     isFinal: {
       type: Boolean,
       default: false, // true = ye saal/semester ka aakhri exam hai (Annual / End Semester)
+      // NOTE: controller isFinal:true + resultContribution:false ko
+      // reject karta hai — final exam hamesha result mein count hona chahiye.
     },
 
     status: { type: String, enum: ["DRAFT", "OPEN", "PUBLISHED", "LOCKED"], default: "DRAFT" },
+    // NOTE: status PUBLISHED hone ke baad controller sirf status, dates
+    // aur basic metadata (examName, examCode, periodName,
+    // syllabusDescription) ko editable rakhta hai — subjects/weightage/
+    // calculationMethod/etc structurally frozen ho jaate hain.
 
     startDate: { type: Date, default: null },
     endDate: { type: Date, default: null },
@@ -101,5 +111,8 @@ examSchema.index({ institutionType: 1, academicYear: 1 });
 examSchema.index({ institutionType: 1, class: 1, academicYear: 1 });
 examSchema.index({ institutionType: 1, program: 1, semester: 1, academicYear: 1 });
 examSchema.index({ examCategory: 1 });
+// FIX: naya — examCode duplicate-check lookup ko fast banane ke liye
+// (controller ab har create/update pe is combination pe query karta hai).
+examSchema.index({ institutionType: 1, academicYear: 1, examCode: 1 });
 
 module.exports = mongoose.models.Exam || mongoose.model("Exam", examSchema);
