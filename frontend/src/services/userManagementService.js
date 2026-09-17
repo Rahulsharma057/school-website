@@ -1,33 +1,31 @@
 import api from "./api";
 
-// GET ALL USERS
-export const getAllUsers = (params) => {
+export const createUser = (data) => {
+  return api.post("/user-management", data);
+};
+
+export const getAllUsers = ({ search, role, page = 1, limit = 10 } = {}) => {
   return api.get("/user-management", {
-    params,
+    params: { search, role, page, limit },
   });
 };
 
-// CHANGE ROLE
 export const changeUserRole = (id, role) => {
-  return api.patch(`/user-management/${id}/role`, {
-    role,
-  });
+  return api.patch(`/user-management/${id}/role`, { role });
 };
 
-// CHANGE STATUS
 export const changeUserStatus = (id, isActive) => {
-  return api.patch(`/user-management/${id}/status`, {
-    isActive,
-  });
+  return api.patch(`/user-management/${id}/status`, { isActive });
 };
 
-// UPDATE USER CORE INFO
-// name + email + phone + password
 export const updateUserCoreInfo = (id, data) => {
   return api.patch(`/user-management/${id}/core-info`, data);
 };
 
-// DELETE USER
 export const deleteUser = (id) => {
   return api.delete(`/user-management/${id}`);
+};
+
+export const bulkDeleteUsers = (ids) => {
+  return api.delete("/user-management/bulk", { data: { ids } });
 };

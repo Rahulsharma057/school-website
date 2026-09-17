@@ -33,6 +33,10 @@ const resultRoutes = require("./resultRoutes");
 const holidayRoutes = require("./holidayRoutes");
 const teacherAttendanceRoutes = require("./teacherAttendanceRoutes");
 const salaryRoutes = require("./salaryRoutes");
+const schoolRoutes = require("./schoolRoutes");
+const academicSessionRoutes = require("./academicSessionRoutes");
+const sectionRoutes = require("./sectionRoutes");
+const studentEnrollmentRoutes = require("./studentEnrollmentRoutes");
 // AUTH
 router.use("/auth", authRoutes);
 // USER PROFILE
@@ -93,9 +97,14 @@ router.use("/subjects", require("./subjectRoutes"));
 router.use("/subjects", require("./subjectRoutes"));
 router.use("/programs", require("./programRoutes"));
 router.use("/final-results", require("./finalResultRoutes"));
+router.use("/school", schoolRoutes);
+router.use("/academic-sessions", academicSessionRoutes);
+router.use("/sections", sectionRoutes);
+router.use("/enrollments", studentEnrollmentRoutes);
 router.get("/", (req, res) => {
   res.json({
     success: true,
+
     message: "School Website API v1 Running",
   });
 });

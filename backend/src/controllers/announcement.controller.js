@@ -2,7 +2,10 @@ const Announcement = require("../models/Announcement");
 
 const uploadToCloudinary = require("../utils/uploadToCloudinary");
 const deleteFromCloudinary = require("../utils/deleteFromCloudinary");
-
+const AcademicSession = require("../models/AcademicSession");
+const StudentEnrollment = require("../models/StudentEnrollment");
+const generateRollNumber = require("../utils/generateRollNumber");
+const { syncProfileFromEnrollment } = require("../services/enrollmentSyncService");
 const asyncHandler = require("../helpers/asyncHandler");
 const ApiResponse = require("../helpers/ApiResponse");
 const ApiError = require("../helpers/ApiError");

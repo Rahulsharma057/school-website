@@ -4,7 +4,11 @@ const Class = require("../models/Class");
 const User = require("../models/User");
 const StudentProfile = require("../models/StudentProfile");
 const Program = require("../models/Program");
-
+const StudentEnrollment = require("../models/StudentEnrollment");
+const AcademicSession = require("../models/AcademicSession");
+const {
+  syncProfileFromEnrollment,
+} = require("../services/enrollmentSyncService");
 const generateRollNumber = require("../utils/generateRollNumber");
 const { hashPassword } = require("../services/authService");
 const asyncHandler = require("../helpers/asyncHandler");
@@ -121,10 +125,11 @@ exports.createStudent = asyncHandler(async (req, res) => {
     institutionType = "SCHOOL",
 
     classId,
+    section, // NEW — section bhi ab yahin se pass hoga
     programId,
     currentSemester,
 
-    academicYear,
+    academicSession, // FIX: academicYear (string) ki jagah — asli source of truth
 
     address,
     dateOfBirth,
@@ -139,20 +144,18 @@ exports.createStudent = asyncHandler(async (req, res) => {
     admissionDate,
     previousSchool,
     house,
+
+    rollNumber: manualRollNumber, // NEW — optional override, warna auto-generate
   } = req.body;
 
-  // ====================================================
-  // BASIC VALIDATION
-  // ====================================================
-
-  if (!name || !email || !password || !academicYear) {
+  if (!name || !email || !password || !academicSession) {
     return res
       .status(400)
       .json(
         new ApiResponse(
           400,
           null,
-          "name, email, password and academicYear are required",
+          "name, email, password and academicSession are required",
         ),
       );
   }
@@ -165,43 +168,35 @@ exports.createStudent = asyncHandler(async (req, res) => {
       );
   }
 
-  // ====================================================
-  // SCHOOL VALIDATION
-  // ====================================================
+  if (!isValidObjectId(academicSession)) {
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "Invalid academic session ID"));
+  }
 
-  if (institutionType === "SCHOOL" && !classId) {
+  if (institutionType === "SCHOOL" && (!classId || !isValidObjectId(classId))) {
     return res
       .status(400)
       .json(
-        new ApiResponse(400, null, "classId is required for school student"),
+        new ApiResponse(
+          400,
+          null,
+          "A valid classId is required for school student",
+        ),
       );
   }
 
-  if (institutionType === "SCHOOL" && !isValidObjectId(classId)) {
-    return res.status(400).json(new ApiResponse(400, null, "Invalid class ID"));
-  }
-
-  // ====================================================
-  // COLLEGE VALIDATION
-  // ====================================================
-
   if (institutionType === "COLLEGE") {
-    if (!programId) {
+    if (!programId || !isValidObjectId(programId)) {
       return res
         .status(400)
         .json(
           new ApiResponse(
             400,
             null,
-            "programId is required for college student",
+            "A valid programId is required for college student",
           ),
         );
-    }
-
-    if (!isValidObjectId(programId)) {
-      return res
-        .status(400)
-        .json(new ApiResponse(400, null, "Invalid program ID"));
     }
 
     if (
@@ -221,46 +216,64 @@ exports.createStudent = asyncHandler(async (req, res) => {
     }
   }
 
-  // ====================================================
-  // PARENT ID VALIDATION
-  // ====================================================
-
   if (parentId && !isValidObjectId(parentId)) {
     return res
       .status(400)
       .json(new ApiResponse(400, null, "Invalid parent ID"));
   }
 
-  // ====================================================
-  // TRANSACTION
-  // ====================================================
-
   const session = await mongoose.startSession();
 
   try {
     session.startTransaction();
 
-    // ==================================================
-    // VALIDATE CLASS
-    // ==================================================
+    const sessionExists =
+      await AcademicSession.findById(academicSession).session(session);
+
+    if (!sessionExists) {
+      await session.abortTransaction();
+      return res
+        .status(400)
+        .json(new ApiResponse(400, null, "Academic session not found"));
+    }
+
+    let sectionDoc = null;
 
     if (institutionType === "SCHOOL") {
-      const schoolClass = await Class.findById(classId)
-        .session(session)
-        .select("_id");
+      const schoolClass = await Class.findById(classId).session(session);
 
       if (!schoolClass) {
         await session.abortTransaction();
-
         return res
           .status(400)
           .json(new ApiResponse(400, null, "Class not found"));
       }
-    }
 
-    // ==================================================
-    // VALIDATE PROGRAM
-    // ==================================================
+      if (schoolClass.hasSections) {
+        if (!section) {
+          await session.abortTransaction();
+          return res
+            .status(400)
+            .json(
+              new ApiResponse(
+                400,
+                null,
+                "Section is required for a class that has sections",
+              ),
+            );
+        }
+
+        const Section = require("../models/Section");
+        sectionDoc = await Section.findById(section).session(session);
+
+        if (!sectionDoc || sectionDoc.class.toString() !== classId.toString()) {
+          await session.abortTransaction();
+          return res
+            .status(400)
+            .json(new ApiResponse(400, null, "Invalid section for this class"));
+        }
+      }
+    }
 
     let program = null;
 
@@ -271,7 +284,6 @@ exports.createStudent = asyncHandler(async (req, res) => {
 
       if (!program) {
         await session.abortTransaction();
-
         return res
           .status(400)
           .json(new ApiResponse(400, null, "Program not found"));
@@ -279,7 +291,6 @@ exports.createStudent = asyncHandler(async (req, res) => {
 
       if (program.status !== "ACTIVE") {
         await session.abortTransaction();
-
         return res
           .status(400)
           .json(new ApiResponse(400, null, "Selected program is inactive"));
@@ -287,7 +298,6 @@ exports.createStudent = asyncHandler(async (req, res) => {
 
       if (Number(currentSemester) > Number(program.totalSemesters)) {
         await session.abortTransaction();
-
         return res
           .status(400)
           .json(
@@ -300,29 +310,18 @@ exports.createStudent = asyncHandler(async (req, res) => {
       }
     }
 
-    // ==================================================
-    // CHECK STUDENT EMAIL
-    // ==================================================
-
     const normalizedEmail = email.trim().toLowerCase();
 
-    const existingUser = await User.findOne({
-      email: normalizedEmail,
-    })
+    const existingUser = await User.findOne({ email: normalizedEmail })
       .session(session)
       .select("_id");
 
     if (existingUser) {
       await session.abortTransaction();
-
       return res
         .status(400)
         .json(new ApiResponse(400, null, "Email already registered"));
     }
-
-    // ==================================================
-    // CREATE STUDENT USER
-    // ==================================================
 
     const hashedPassword = await hashPassword(password);
 
@@ -342,12 +341,11 @@ exports.createStudent = asyncHandler(async (req, res) => {
     const createdUser = createdUsers[0];
 
     // ==================================================
-    // PARENT
+    // PARENT (unchanged logic)
     // ==================================================
 
     let resolvedParentId = null;
 
-    // Existing parent
     if (parentId) {
       const existingParent = await User.findOne({
         _id: parentId,
@@ -358,7 +356,6 @@ exports.createStudent = asyncHandler(async (req, res) => {
 
       if (!existingParent) {
         await session.abortTransaction();
-
         return res
           .status(400)
           .json(
@@ -371,10 +368,7 @@ exports.createStudent = asyncHandler(async (req, res) => {
       }
 
       resolvedParentId = existingParent._id;
-    }
-
-    // New parent
-    else if (parentName && parentEmail) {
+    } else if (parentName && parentEmail) {
       const normalizedParentEmail = parentEmail.trim().toLowerCase();
 
       const existingParentEmail = await User.findOne({
@@ -385,7 +379,6 @@ exports.createStudent = asyncHandler(async (req, res) => {
 
       if (existingParentEmail) {
         await session.abortTransaction();
-
         return res
           .status(400)
           .json(
@@ -418,52 +411,37 @@ exports.createStudent = asyncHandler(async (req, res) => {
       resolvedParentId = createdParents[0]._id;
     }
 
-    // ==================================================
-    // UPDATE EXISTING PARENT PHONE
-    // ==================================================
-
     if (parentId && parentPhone && resolvedParentId) {
       await User.updateOne(
-        {
-          _id: resolvedParentId,
-          role: "PARENT",
-        },
-        {
-          $set: {
-            phone: parentPhone,
-          },
-        },
+        { _id: resolvedParentId, role: "PARENT" },
+        { $set: { phone: parentPhone } },
         { session },
       );
     }
 
     // ==================================================
-    // ROLL NUMBER
+    // ROLL NUMBER — centralized util, scoped by session+class+section
+    // (or session+program+semester), SAME logic enrollmentController
+    // uses. Fixes: profile aur enrollment pehle alag-alag roll number
+    // generate kar sakte the.
     // ==================================================
 
-    let rollNumber;
-
-    if (institutionType === "SCHOOL") {
-      rollNumber = await generateRollNumber(classId);
-    } else {
-      rollNumber = req.body.rollNumber;
-
-      if (!rollNumber) {
-        await session.abortTransaction();
-
-        return res
-          .status(400)
-          .json(
-            new ApiResponse(
-              400,
-              null,
-              "rollNumber is required for college student",
-            ),
-          );
-      }
-
-      rollNumber = String(rollNumber).trim();
-    }
+    const rollNumber = manualRollNumber
+      ? String(manualRollNumber).trim()
+      : await generateRollNumber(
+          institutionType === "SCHOOL"
+            ? {
+                academicSession,
+                class: classId,
+                section: sectionDoc?._id || null,
+              }
+            : {
+                academicSession,
+                program: programId,
+                currentSemester: Number(currentSemester),
+              },
+          session,
+        );
 
     // ==================================================
     // CREATE PROFILE
@@ -473,32 +451,20 @@ exports.createStudent = asyncHandler(async (req, res) => {
       [
         {
           user: createdUser._id,
-
           institutionType,
-
           class: institutionType === "SCHOOL" ? classId : null,
-
+          section:
+            institutionType === "SCHOOL" ? sectionDoc?._id || null : null,
           program: institutionType === "COLLEGE" ? programId : null,
-
           currentSemester:
             institutionType === "COLLEGE" ? Number(currentSemester) : null,
-
-          academicYear: academicYear.trim(),
-
           rollNumber,
-
           address: address || {},
-
           dateOfBirth: dateOfBirth || null,
-
           parent: resolvedParentId,
-
           admissionNumber: admissionNumber || "",
-
           admissionDate: admissionDate || null,
-
           previousSchool: previousSchool || "",
-
           house: house || "",
         },
       ],
@@ -507,26 +473,50 @@ exports.createStudent = asyncHandler(async (req, res) => {
 
     const createdProfile = createdProfiles[0];
 
-    await session.commitTransaction();
+    // ==================================================
+    // NEW — same transaction ke andar StudentEnrollment bhi ban
+    // jaata hai, taaki profile aur enrollment din-1 se sync mein
+    // rahein (pehle enrollment sirf alag /enrollments API se
+    // banta tha, kabhi createStudent ke saath connect nahi tha)
+    // ==================================================
 
-    // ==================================================
-    // RETURN POPULATED DATA
-    // ==================================================
+    const [enrollment] = await StudentEnrollment.create(
+      [
+        {
+          student: createdUser._id,
+          academicSession,
+          class: institutionType === "SCHOOL" ? classId : null,
+          section:
+            institutionType === "SCHOOL" ? sectionDoc?._id || null : null,
+          program: institutionType === "COLLEGE" ? programId : null,
+          currentSemester:
+            institutionType === "COLLEGE" ? Number(currentSemester) : null,
+          rollNumber,
+          admissionNumber: admissionNumber || "",
+          admissionDate: admissionDate || null,
+          institutionType,
+          enrollmentType: "FRESH_ADMISSION",
+          createdBy: req.user._id,
+        },
+      ],
+      { session },
+    );
+
+    await session.commitTransaction();
 
     const populatedProfile = await StudentProfile.findById(createdProfile._id)
       .populate(PROFILE_POPULATE)
       .lean();
 
-    return res.status(201).json(
-      new ApiResponse(
-        201,
-        {
-          user: createdUser,
-          profile: populatedProfile,
-        },
-        "Student created successfully",
-      ),
-    );
+    return res
+      .status(201)
+      .json(
+        new ApiResponse(
+          201,
+          { user: createdUser, profile: populatedProfile, enrollment },
+          "Student created successfully",
+        ),
+      );
   } catch (error) {
     if (session.inTransaction()) {
       await session.abortTransaction();
@@ -539,7 +529,7 @@ exports.createStudent = asyncHandler(async (req, res) => {
           new ApiResponse(
             409,
             null,
-            "This roll number is already assigned for this academic year",
+            "This roll number is already assigned for this class/section/session",
           ),
         );
     }
@@ -549,7 +539,6 @@ exports.createStudent = asyncHandler(async (req, res) => {
     await session.endSession();
   }
 });
-
 // ======================================================
 // GET MY PROFILE
 // ======================================================
@@ -628,6 +617,9 @@ exports.updateMyProfile = asyncHandler(async (req, res) => {
 // ======================================================
 // UPDATE STUDENT BY ADMIN
 // ======================================================
+// ======================================================
+// UPDATE STUDENT BY ADMIN
+// ======================================================
 
 exports.updateStudentByAdmin = asyncHandler(async (req, res) => {
   const { studentId } = req.params;
@@ -647,6 +639,71 @@ exports.updateStudentByAdmin = asyncHandler(async (req, res) => {
     return res
       .status(400)
       .json(new ApiResponse(400, null, "No admin-editable fields provided"));
+  }
+
+  // ====================================================
+  // NEW: class-XOR-program exclusivity — StudentEnrollment mein
+  // ye check pehle se tha (pre-validate hook), StudentProfile mein
+  // missing tha, isliye admin dono ek saath set kar sakta tha bina
+  // kisi error ke.
+  // ====================================================
+
+  if (
+    Object.prototype.hasOwnProperty.call(updates, "class") &&
+    Object.prototype.hasOwnProperty.call(updates, "program") &&
+    updates.class &&
+    updates.program
+  ) {
+    return res
+      .status(400)
+      .json(
+        new ApiResponse(
+          400,
+          null,
+          "A student cannot have both a class and a program",
+        ),
+      );
+  }
+
+  // ====================================================
+  // NEW: currentSemester vs Program.totalSemesters — pehle sirf
+  // createStudent mein check hota tha, admin edit se ye rule bypass
+  // ho jaata tha (koi bhi semester value set kar sakta tha).
+  // Agar request mein khud program bhi bhej rahe hain to usी se check
+  // hoga, warna student ka existing program uthaya jaayega.
+  // ====================================================
+
+  if (updates.currentSemester !== undefined && updates.currentSemester !== null) {
+    let programId = updates.program;
+
+    if (!programId) {
+      const existingProfile = await StudentProfile.findById(studentId)
+        .select("program")
+        .lean();
+
+      programId = existingProfile?.program || null;
+    }
+
+    if (programId) {
+      const programDoc = await Program.findById(programId)
+        .select("totalSemesters")
+        .lean();
+
+      if (
+        programDoc &&
+        Number(updates.currentSemester) > Number(programDoc.totalSemesters)
+      ) {
+        return res
+          .status(400)
+          .json(
+            new ApiResponse(
+              400,
+              null,
+              `currentSemester cannot be greater than ${programDoc.totalSemesters}`,
+            ),
+          );
+      }
+    }
   }
 
   // ====================================================
@@ -760,7 +817,6 @@ exports.updateStudentByAdmin = asyncHandler(async (req, res) => {
     await session.endSession();
   }
 });
-
 // GET ALL STUDENTS
 // ADMIN — PAGINATED + SEARCH + FILTER
 // ======================================================
@@ -1049,7 +1105,7 @@ exports.getAllStudents = asyncHandler(async (req, res) => {
 
   const [students, total] = await Promise.all([
     StudentProfile.find(filter)
-      .select(STUDENT_LIST_SELECT)   // ← fix: heavy fields hata diye, ab sirf list ke zaroori fields
+      .select(STUDENT_LIST_SELECT) // ← fix: heavy fields hata diye, ab sirf list ke zaroori fields
       .populate("user", "name email role isActive")
       .populate("parent", "name email phone")
       .populate("class", "className section")

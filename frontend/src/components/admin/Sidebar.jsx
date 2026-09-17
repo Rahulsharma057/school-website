@@ -43,6 +43,10 @@ import CalendarMonthOutlinedIcon from "@mui/icons-material/CalendarMonthOutlined
 import DashboardIcon from "@mui/icons-material/Dashboard";
 import ChatOutlinedIcon from "@mui/icons-material/ChatOutlined";
 import AssignmentOutlinedIcon from "@mui/icons-material/AssignmentOutlined";
+import AccountTreeIcon from "@mui/icons-material/AccountTree";
+import CalendarTodayIcon from "@mui/icons-material/CalendarToday";
+import ViewListIcon from "@mui/icons-material/ViewList";
+
 import { useAuth } from "@/context/AuthContext";
 
 const DRAWER_WIDTH = 260;
@@ -77,12 +81,7 @@ const contentMenu = [
     icon: <CollectionsIcon />,
     roles: STAFF_ALL,
   },
-  {
-    title: "Users",
-    path: "/admin/users",
-    icon: <PeopleIcon />,
-    roles: ["SUPER_ADMIN"],
-  },
+
   {
     title: "Navbar",
     path: "/admin/navbar",
@@ -150,54 +149,107 @@ const contentMenu = [
 ===================================================== */
 
 const schoolMenu = [
+  /* -----------------------------------------------------
+     NEW ACADEMIC SETUP
+  ----------------------------------------------------- */
   {
-    title: "Students",
-    path: "/admin/students",
-    icon: <PersonIcon />,
-    roles: STAFF_ALL,
-  },
-  {
-    title: "Teachers",
-    path: "/admin/teachers",
+    title: "Users",
+    path: "/admin/users",
     icon: <PeopleIcon />,
+    roles: ["SUPER_ADMIN"],
+  },
+  {
+    title: "School",
+    path: "/admin/school",
+    icon: <SchoolIcon />,
     roles: STAFF_ALL,
   },
+
+  {
+    title: "Academic Sessions",
+    path: "/admin/academic-sessions",
+    icon: <CalendarTodayIcon />,
+    roles: STAFF_ALL,
+  },
+
   {
     title: "Classes",
     path: "/admin/classes",
     icon: <ClassIcon />,
     roles: STAFF_ALL,
   },
+
+  {
+    title: "Sections",
+    path: "/admin/sections",
+    icon: <ViewListIcon />,
+    roles: STAFF_ALL,
+  },
+
+  {
+    title: "Student Enrollments",
+    path: "/admin/student-enrollments",
+    icon: <AccountTreeIcon />,
+    roles: STAFF_ALL,
+  },
+
+  /* -----------------------------------------------------
+     STUDENTS / TEACHERS
+  ----------------------------------------------------- */
+
+  {
+    title: "Students",
+    path: "/admin/students",
+    icon: <PersonIcon />,
+    roles: STAFF_ALL,
+  },
+
+  {
+    title: "Teachers",
+    path: "/admin/teachers",
+    icon: <PeopleIcon />,
+    roles: STAFF_ALL,
+  },
+
   {
     title: "Subjects",
     path: "/admin/subjects",
     icon: <ClassIcon />,
     roles: STAFF_ALL,
   },
+
   {
     title: "Holidays",
     path: "/admin/holidays",
     icon: <EventAvailableIcon />,
     roles: STAFF_WITH_ACCOUNTANT,
   },
+
+  /* -----------------------------------------------------
+     EXAM / RESULT
+  ----------------------------------------------------- */
+
   {
     title: "Exams",
     path: "/admin/exams",
     icon: <QuizIcon />,
     roles: STAFF_ALL,
   },
+
   {
     title: "Results",
     path: "/admin/results",
     icon: <GradeIcon />,
     roles: STAFF_ALL,
   },
+
   {
     title: "Final-results",
     path: "/admin/final-results",
     icon: <PeopleIcon />,
     roles: STAFF_ALL,
   },
+
   {
     title: "Final-results Download",
     path: "/admin/final-results/download",
@@ -205,6 +257,9 @@ const schoolMenu = [
     roles: STAFF_ALL,
   },
 
+  /* -----------------------------------------------------
+     ATTENDANCE / PROMOTION
+  ----------------------------------------------------- */
 
   {
     title: "Attendance",
@@ -212,42 +267,53 @@ const schoolMenu = [
     icon: <FactCheckIcon />,
     roles: STAFF_ALL,
   },
+
   {
     title: "Promotions",
     path: "/admin/promotions",
     icon: <TrendingUpIcon />,
     roles: STAFF_ALL,
   },
+
+  /* -----------------------------------------------------
+     STAFF
+  ----------------------------------------------------- */
+
   {
     title: "Salary",
     path: "/admin/salary",
     icon: <PaidOutlinedIcon />,
     roles: STAFF_WITH_ACCOUNTANT,
   },
+
   {
     title: "Period Slots",
     path: "/admin/period-slots",
     icon: <ScheduleOutlinedIcon />,
     roles: STAFF_ALL,
   },
+
   {
     title: "Timetable",
     path: "/admin/timetable",
     icon: <CalendarMonthOutlinedIcon />,
     roles: STAFF_ALL,
   },
+
   {
     title: "Teacher Assignments",
     path: "/admin/teacher-assignments",
     icon: <AssignmentIndIcon />,
     roles: STAFF_ALL,
   },
+
   {
     title: "Teacher Attendance",
     path: "/admin/teacher-attendance",
     icon: <FactCheckIcon />,
     roles: STAFF_WITH_ACCOUNTANT,
   },
+
   {
     title: "Leave Requests",
     path: "/admin/leave-requests",
@@ -255,49 +321,63 @@ const schoolMenu = [
     roles: STAFF_ALL,
   },
 
+  /* -----------------------------------------------------
+     FEES
+  ----------------------------------------------------- */
+
   {
     title: "Fee Dashboard",
     path: "/admin/fees/dashboard",
     icon: <AccountBalanceWalletIcon />,
     roles: STAFF_WITH_ACCOUNTANT,
   },
+
   {
     title: "Fees",
     path: "/admin/fees",
     icon: <ReceiptLongIcon />,
     roles: STAFF_WITH_ACCOUNTANT,
   },
+
   {
     title: "Fee Structures",
     path: "/admin/fees/structures",
     icon: <AssignmentIcon />,
     roles: STAFF_WITH_ACCOUNTANT,
   },
+
   {
     title: "Assign Fees",
     path: "/admin/fees/assign",
     icon: <PaymentsIcon />,
     roles: STAFF_WITH_ACCOUNTANT,
   },
+
   {
     title: "Fee Payments",
     path: "/admin/fees/payments",
     icon: <PaymentsIcon />,
     roles: STAFF_WITH_ACCOUNTANT,
   },
+
   {
     title: "Due Fees",
     path: "/admin/fees/due-list",
     icon: <WarningAmberIcon />,
     roles: STAFF_WITH_ACCOUNTANT,
   },
+
+  /* -----------------------------------------------------
+     TASKS / CHAT
+  ----------------------------------------------------- */
+
   {
     title: "Tasks",
     path: "/admin/tasks",
     icon: <AssignmentOutlinedIcon />,
     roles: STAFF_ALL,
-    // visible: true,
   },
+
   {
     title: "Chat",
     path: "/admin/chat",
@@ -313,14 +393,21 @@ const schoolMenu = [
 const filterByRole = (items, role) => {
   if (!role) return [];
 
-  return items.filter((item) => !item.roles || item.roles.includes(role));
+  return items.filter(
+    (item) => !item.roles || item.roles.includes(role)
+  );
 };
 
 /* =====================================================
    MENU SECTION
 ===================================================== */
 
-function MenuSection({ items, pathname, handleDrawerToggle, isMobile }) {
+function MenuSection({
+  items,
+  pathname,
+  handleDrawerToggle,
+  isMobile,
+}) {
   if (!items.length) return null;
 
   return (
@@ -343,21 +430,31 @@ function MenuSection({ items, pathname, handleDrawerToggle, isMobile }) {
             <ListItemButton
               component={Link}
               href={item.path}
-              onClick={isMobile ? handleDrawerToggle : undefined}
+              onClick={
+                isMobile ? handleDrawerToggle : undefined
+              }
               selected={isActive}
               sx={{
                 minHeight: 44,
                 borderRadius: "10px",
                 px: 1.5,
 
-                color: isActive ? "#2563eb" : "#64748b",
+                color: isActive
+                  ? "#2563eb"
+                  : "#64748b",
 
-                backgroundColor: isActive ? "#eff6ff" : "transparent",
+                backgroundColor: isActive
+                  ? "#eff6ff"
+                  : "transparent",
 
                 "&:hover": {
-                  backgroundColor: isActive ? "#eff6ff" : "#f1f5f9",
+                  backgroundColor: isActive
+                    ? "#eff6ff"
+                    : "#f1f5f9",
 
-                  color: isActive ? "#2563eb" : "#1e293b",
+                  color: isActive
+                    ? "#2563eb"
+                    : "#1e293b",
                 },
 
                 "&.Mui-selected": {
@@ -399,15 +496,24 @@ function MenuSection({ items, pathname, handleDrawerToggle, isMobile }) {
    SIDEBAR
 ===================================================== */
 
-export default function Sidebar({ mobileOpen, handleDrawerToggle }) {
+export default function Sidebar({
+  mobileOpen,
+  handleDrawerToggle,
+}) {
   const pathname = usePathname();
   const { user } = useAuth();
 
   const role = user?.role;
 
-  const visibleSchoolMenu = filterByRole(schoolMenu, role);
+  const visibleSchoolMenu = filterByRole(
+    schoolMenu,
+    role
+  );
 
-  const visibleContentMenu = filterByRole(contentMenu, role);
+  const visibleContentMenu = filterByRole(
+    contentMenu,
+    role
+  );
 
   /* =====================================================
      DRAWER CONTENT
@@ -424,52 +530,6 @@ export default function Sidebar({ mobileOpen, handleDrawerToggle }) {
         bgcolor: "#fff",
       }}
     >
-      {/* LOGO */}
-
-      {/*  <Box
-        sx={{
-          height: {
-            xs: MOBILE_HEADER_HEIGHT,
-            sm: TABLET_HEADER_HEIGHT,
-            md: DESKTOP_HEADER_HEIGHT,
-          },
-
-          minHeight: {
-            xs: MOBILE_HEADER_HEIGHT,
-            sm: TABLET_HEADER_HEIGHT,
-            md: DESKTOP_HEADER_HEIGHT,
-          },
-
-          display: "flex",
-          alignItems: "center",
-          px: 2.5,
-          flexShrink: 0,
-        }}
-      >
-        <Typography
-          variant="h6"
-          sx={{
-            fontWeight: 800,
-            color: "#1e293b",
-            letterSpacing: -0.5,
-          }}
-        >
-          ADMIN
-          <Box
-            component="span"
-            sx={{
-              color: "#3b82f6",
-            }}
-          >
-            CORE
-          </Box>
-        </Typography>
-      </Box> */}
-
-      {/* <Divider /> */}
-
-      {/* ONLY THIS AREA SCROLLS */}
-
       <Box
         sx={{
           flex: 1,
@@ -483,7 +543,8 @@ export default function Sidebar({ mobileOpen, handleDrawerToggle }) {
           WebkitOverflowScrolling: "touch",
 
           scrollbarWidth: "thin",
-          scrollbarColor: "#cbd5e1 transparent",
+          scrollbarColor:
+            "#cbd5e1 transparent",
 
           "&::-webkit-scrollbar": {
             width: "6px",
@@ -499,7 +560,9 @@ export default function Sidebar({ mobileOpen, handleDrawerToggle }) {
           },
         }}
       >
-        {/* SCHOOL MANAGEMENT */}
+        {/* =================================================
+            SCHOOL MANAGEMENT
+        ================================================= */}
 
         {visibleSchoolMenu.length > 0 && (
           <Box sx={{ p: 2 }}>
@@ -518,17 +581,22 @@ export default function Sidebar({ mobileOpen, handleDrawerToggle }) {
             <MenuSection
               items={visibleSchoolMenu}
               pathname={pathname}
-              handleDrawerToggle={handleDrawerToggle}
+              handleDrawerToggle={
+                handleDrawerToggle
+              }
               isMobile={true}
             />
           </Box>
         )}
 
-        {visibleSchoolMenu.length > 0 && visibleContentMenu.length > 0 && (
-          <Divider sx={{ mx: 2 }} />
-        )}
+        {visibleSchoolMenu.length > 0 &&
+          visibleContentMenu.length > 0 && (
+            <Divider sx={{ mx: 2 }} />
+          )}
 
-        {/* WEBSITE CONTENT */}
+        {/* =================================================
+            WEBSITE CONTENT
+        ================================================= */}
 
         {visibleContentMenu.length > 0 && (
           <Box sx={{ p: 2 }}>
@@ -547,7 +615,9 @@ export default function Sidebar({ mobileOpen, handleDrawerToggle }) {
             <MenuSection
               items={visibleContentMenu}
               pathname={pathname}
-              handleDrawerToggle={handleDrawerToggle}
+              handleDrawerToggle={
+                handleDrawerToggle
+              }
               isMobile={true}
             />
           </Box>
@@ -593,7 +663,8 @@ export default function Sidebar({ mobileOpen, handleDrawerToggle }) {
 
             boxSizing: "border-box",
 
-            borderRight: "1px solid #e2e8f0",
+            borderRight:
+              "1px solid #e2e8f0",
 
             overflow: "hidden",
           },
@@ -627,7 +698,8 @@ export default function Sidebar({ mobileOpen, handleDrawerToggle }) {
 
             boxSizing: "border-box",
 
-            borderRight: "1px solid #e2e8f0",
+            borderRight:
+              "1px solid #e2e8f0",
 
             overflow: "hidden",
 
@@ -636,10 +708,6 @@ export default function Sidebar({ mobileOpen, handleDrawerToggle }) {
           },
         }}
       >
-        {/* IMPORTANT:
-            Desktop par isMobile FALSE hona chahiye
-        */}
-
         <Box
           sx={{
             width: "100%",
@@ -650,42 +718,6 @@ export default function Sidebar({ mobileOpen, handleDrawerToggle }) {
             bgcolor: "#fff",
           }}
         >
-          {/* LOGO */}
-
-          {/* <Box
-            sx={{
-              height: DESKTOP_HEADER_HEIGHT,
-              minHeight: DESKTOP_HEADER_HEIGHT,
-              display: "flex",
-              alignItems: "center",
-              px: 2.5,
-              flexShrink: 0,
-            }}
-          >
-            <Typography
-              variant="h6"
-              sx={{
-                fontWeight: 800,
-                color: "#1e293b",
-                letterSpacing: -0.5,
-              }}
-            >
-              ADMIN
-              <Box
-                component="span"
-                sx={{
-                  color: "#3b82f6",
-                }}
-              >
-                CORE
-              </Box>
-            </Typography>
-          </Box>
-
-          <Divider /> */}
-
-          {/* DESKTOP SCROLL AREA */}
-
           <Box
             sx={{
               flex: 1,
@@ -697,7 +729,8 @@ export default function Sidebar({ mobileOpen, handleDrawerToggle }) {
               overscrollBehavior: "contain",
 
               scrollbarWidth: "thin",
-              scrollbarColor: "#cbd5e1 transparent",
+              scrollbarColor:
+                "#cbd5e1 transparent",
 
               "&::-webkit-scrollbar": {
                 width: "6px",
@@ -730,15 +763,18 @@ export default function Sidebar({ mobileOpen, handleDrawerToggle }) {
                 <MenuSection
                   items={visibleSchoolMenu}
                   pathname={pathname}
-                  handleDrawerToggle={handleDrawerToggle}
+                  handleDrawerToggle={
+                    handleDrawerToggle
+                  }
                   isMobile={false}
                 />
               </Box>
             )}
 
-            {visibleSchoolMenu.length > 0 && visibleContentMenu.length > 0 && (
-              <Divider sx={{ mx: 2 }} />
-            )}
+            {visibleSchoolMenu.length > 0 &&
+              visibleContentMenu.length > 0 && (
+                <Divider sx={{ mx: 2 }} />
+              )}
 
             {visibleContentMenu.length > 0 && (
               <Box sx={{ p: 2 }}>
@@ -757,7 +793,9 @@ export default function Sidebar({ mobileOpen, handleDrawerToggle }) {
                 <MenuSection
                   items={visibleContentMenu}
                   pathname={pathname}
-                  handleDrawerToggle={handleDrawerToggle}
+                  handleDrawerToggle={
+                    handleDrawerToggle
+                  }
                   isMobile={false}
                 />
               </Box>

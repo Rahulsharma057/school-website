@@ -1,4 +1,5 @@
 const express = require("express");
+
 const router = express.Router();
 
 const authMiddleware = require("../middlewares/authMiddleware");
@@ -15,35 +16,56 @@ const {
 router.post(
   "/",
   authMiddleware,
-  allowRoles("SUPER_ADMIN", "ADMIN", "PRINCIPAL"),
+  allowRoles(
+    "SUPER_ADMIN",
+    "ADMIN",
+    "PRINCIPAL"
+  ),
   createClass
 );
 
 router.get(
   "/",
   authMiddleware,
-  allowRoles("SUPER_ADMIN", "ADMIN", "PRINCIPAL", "TEACHER"),
+  allowRoles(
+    "SUPER_ADMIN",
+    "ADMIN",
+    "PRINCIPAL",
+    "TEACHER"
+  ),
   getAllClasses
 );
 
 router.get(
   "/:id",
   authMiddleware,
-  allowRoles("SUPER_ADMIN", "ADMIN", "PRINCIPAL", "TEACHER"),
+  allowRoles(
+    "SUPER_ADMIN",
+    "ADMIN",
+    "PRINCIPAL",
+    "TEACHER"
+  ),
   getClassById
 );
 
 router.patch(
   "/:id",
   authMiddleware,
-  allowRoles("SUPER_ADMIN", "ADMIN", "PRINCIPAL"),
+  allowRoles(
+    "SUPER_ADMIN",
+    "ADMIN",
+    "PRINCIPAL"
+  ),
   updateClass
 );
 
 router.delete(
   "/:id",
   authMiddleware,
-  allowRoles("SUPER_ADMIN", "ADMIN"),
+  allowRoles(
+    "SUPER_ADMIN",
+    "ADMIN"
+  ),
   deleteClass
 );
 

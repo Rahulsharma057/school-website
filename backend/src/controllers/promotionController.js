@@ -18,23 +18,7 @@ const asyncHandler =
 const ApiResponse =
   require("../helpers/ApiResponse");
 
-// =====================================================
-// ACADEMIC YEAR
-// =====================================================
 
-const getCurrentAcademicYear = () => {
-  const now = new Date();
-
-  const month =
-    now.getMonth();
-
-  const year =
-    now.getFullYear();
-
-  return month >= 3
-    ? `${year}-${year + 1}`
-    : `${year - 1}-${year}`;
-};
 
 // =====================================================
 // GET STUDENTS FOR PROMOTION
@@ -244,187 +228,127 @@ exports.getPromotionResult =
 
 // =====================================================
 // BULK PROMOTE
-// =====================================================
+exports.bulkPromote = asyncHandler(async (req, res) => {
+  const { promotions, toAcademicSession } = req.body;
 
-exports.bulkPromote =
-  asyncHandler(async (req, res) => {
-    const {
-      promotions,
-      academicYear,
-    } = req.body;
+  if (!Array.isArray(promotions) || !promotions.length) {
+    return res.status(400).json(new ApiResponse(400, null, "Promotions list is required"));
+  }
 
-    if (
-      !Array.isArray(
-        promotions
-      ) ||
-      !promotions.length
-    ) {
-      return res
-        .status(400)
-        .json(
-          new ApiResponse(
-            400,
-            null,
-            "Promotions list is required"
-          )
-        );
-    }
+  if (!toAcademicSession) {
+    return res.status(400).json(new ApiResponse(400, null, "toAcademicSession is required"));
+  }
 
-    const year =
-      academicYear ||
-      getCurrentAcademicYear();
+  const targetSession = await AcademicSession.findById(toAcademicSession);
 
-    const allowedResults = [
-      "PROMOTED",
-      "HOLD_BACK",
-      "GRADUATED",
-      "FAILED",
-      "CONDITIONAL_PROMOTION",
-    ];
+  if (!targetSession) {
+    return res.status(400).json(new ApiResponse(400, null, "Target academic session not found"));
+  }
 
-    const session =
-      await mongoose.startSession();
+  const allowedResults = ["PROMOTED", "HOLD_BACK", "GRADUATED", "FAILED", "CONDITIONAL_PROMOTION"];
 
-    session.startTransaction();
+  const session = await mongoose.startSession();
 
-    const results = [];
+  session.startTransaction();
 
-    try {
-      for (const item of promotions) {
-        const {
-          studentProfileId,
-          result,
-          newClassId,
-          remarks,
-        } = item;
+  const results = [];
 
-        if (
-          !allowedResults.includes(
-            result
-          )
-        ) {
-          throw new Error(
-            `Invalid promotion result: ${result}`
-          );
-        }
+  try {
+    for (const item of promotions) {
+      const { studentProfileId, result, newClassId, newSectionId, remarks } = item;
 
-        const profile =
-          await StudentProfile.findById(
-            studentProfileId
-          ).session(session);
-
-        if (!profile) {
-          continue;
-        }
-
-        // PROMOTED requires new class
-        if (
-          result === "PROMOTED" &&
-          !newClassId
-        ) {
-          throw new Error(
-            `New class is required for ${studentProfileId}`
-          );
-        }
-
-        // Save academic history
-        await AcademicHistory.create(
-          [
-            {
-              student:
-                profile.user,
-
-              class:
-                profile.class,
-
-              rollNumber:
-                profile.rollNumber,
-
-              academicYear:
-                year,
-
-              result,
-
-              remarks:
-                remarks || "",
-
-              promotedBy:
-                req.user._id,
-            },
-          ],
-          {
-            session,
-          }
-        );
-
-        // =============================================
-        // PROMOTED
-        // =============================================
-
-        if (
-          result ===
-          "PROMOTED"
-        ) {
-          const newRollNumber =
-            await generateRollNumber(
-              newClassId
-            );
-
-          profile.class =
-            newClassId;
-
-          profile.rollNumber =
-            newRollNumber;
-
-          await profile.save({
-            session,
-          });
-        }
-
-        // =============================================
-        // GRADUATED
-        // =============================================
-
-        if (
-          result ===
-          "GRADUATED"
-        ) {
-          profile.status =
-            "GRADUATED";
-
-          await profile.save({
-            session,
-          });
-        }
-
-        // HOLD_BACK / FAILED
-        // class remains same
-
-        results.push({
-          studentProfileId,
-          result,
-          newClassId:
-            newClassId || null,
-        });
+      if (!allowedResults.includes(result)) {
+        throw new Error(`Invalid promotion result: ${result}`);
       }
 
-      await session.commitTransaction();
+      const profile = await StudentProfile.findById(studentProfileId).session(session);
 
-      res.json(
-        new ApiResponse(
-          200,
-          results,
-          "Promotion process completed"
-        )
+      if (!profile) continue;
+
+      if (result === "PROMOTED" && !newClassId) {
+        throw new Error(`New class is required for ${studentProfileId}`);
+      }
+
+      await AcademicHistory.create(
+        [
+          {
+            student: profile.user,
+            class: profile.class,
+            rollNumber: profile.rollNumber,
+            academicYear: targetSession.code, // historical record, display-only
+            result,
+            remarks: remarks || "",
+            promotedBy: req.user._id,
+          },
+        ],
+        { session },
       );
-    } catch (error) {
-      await session.abortTransaction();
 
-      throw error;
-    } finally {
-      await session.endSession();
+      // ================================================
+      // PROMOTED — naya academic session ka naya enrollment record
+      // banta hai (naya roll number, naya class/section), purana
+      // enrollment record us purane session ke liye history mein
+      // waisa hi rehta hai. Profile bhi turant naye enrollment se
+      // sync ho jaata hai.
+      // ================================================
+
+      if (result === "PROMOTED") {
+        const newRollNumber = await generateRollNumber(
+          { academicSession: toAcademicSession, class: newClassId, section: newSectionId || null },
+          session,
+        );
+
+        const [newEnrollment] = await StudentEnrollment.create(
+          [
+            {
+              student: profile.user,
+              academicSession: toAcademicSession,
+              class: newClassId,
+              section: newSectionId || null,
+              rollNumber: newRollNumber,
+              institutionType: "SCHOOL",
+              enrollmentType: "PROMOTION",
+              createdBy: req.user._id,
+            },
+          ],
+          { session },
+        );
+
+        await syncProfileFromEnrollment(newEnrollment, { session });
+      }
+
+      // ================================================
+      // GRADUATED — profile.status update; agar current active
+      // enrollment hai to usko bhi GRADUATED mark karo taaki dono
+      // sync rahein.
+      // ================================================
+
+      if (result === "GRADUATED") {
+        profile.status = "GRADUATED";
+        await profile.save({ session });
+
+        await StudentEnrollment.updateMany(
+          { student: profile.user, status: "ACTIVE" },
+          { $set: { status: "GRADUATED", statusChangeDate: new Date() } },
+          { session },
+        );
+      }
+
+      // HOLD_BACK / FAILED — class same rehti hai, kuch change nahi
+
+      results.push({ studentProfileId, result, newClassId: newClassId || null });
     }
-  });
+
+    await session.commitTransaction();
+
+    res.json(new ApiResponse(200, results, "Promotion process completed"));
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+});
 
 // =====================================================
 // STUDENT ACADEMIC HISTORY

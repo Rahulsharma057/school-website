@@ -102,7 +102,7 @@ export default function AnnouncementTicker({ placement, speed = 40 }) {
         width: "100%",
         overflow: "hidden",
         bgcolor: "#18181b",
-     //   borderRadius: 1.5,
+     // New section of   borderRadius: 1.5,
         py: 1,
       }}
     >

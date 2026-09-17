@@ -44,7 +44,6 @@ router.get(
 // ======================================================
 // UPDATE MY PROFILE
 // TEACHER ONLY
-// Only profilePhoto + bio
 // ======================================================
 
 router.patch(
@@ -70,8 +69,10 @@ router.post(
 // ======================================================
 // MY DOCUMENTS
 // TEACHER ONLY
-// FIX: was completely missing — see controller comment. Uploads always
-// go into the otherDocuments bucket.
+// FIX: was documentUpload.array("files", 5) with no type — every
+// self-upload landed in otherDocuments regardless of what it was. Now
+// single-file, and the body carries `documentType` (+ `documentName`
+// for otherDocuments), matching the admin upload's shape exactly.
 // ======================================================
 
 router.get(
@@ -89,8 +90,19 @@ router.post(
   uploadMyTeacherDocument,
 );
 
+// FIX: delete route now needs documentType in the path (same reasoning
+// as the admin delete route) since a document can live in any slot, not
+// just otherDocuments. :documentId is only required for the array-based
+// types (degreeCertificates, experienceCertificates, otherDocuments).
 router.delete(
-  "/my-profile/documents/:documentId",
+  "/my-profile/documents/:documentType/:documentId",
+  authMiddleware,
+  allowRoles("TEACHER"),
+  deleteMyTeacherDocument,
+);
+
+router.delete(
+  "/my-profile/documents/:documentType",
   authMiddleware,
   allowRoles("TEACHER"),
   deleteMyTeacherDocument,
@@ -129,23 +141,6 @@ router.patch(
 // ======================================================
 // UPLOAD TEACHER DOCUMENT
 // SUPER_ADMIN / ADMIN / PRINCIPAL
-//
-// FormData:
-//
-// file          -> actual file
-//
-// documentType:
-// aadharCard
-// panCard
-// resume
-// degreeCertificates
-// experienceCertificates
-// offerLetter
-// joiningLetter
-// appointmentLetter
-// otherDocuments
-//
-// documentName -> required only for otherDocuments
 // ======================================================
 
 router.post(
@@ -159,10 +154,6 @@ router.post(
 // ======================================================
 // DELETE TEACHER DOCUMENT
 // SUPER_ADMIN / ADMIN / PRINCIPAL
-// FIX: was completely missing — there was no way to remove a wrongly
-// uploaded document. :documentId is required for the array-based types
-// (degreeCertificates, experienceCertificates, otherDocuments) and
-// ignored for the single-slot types.
 // ======================================================
 
 router.delete(

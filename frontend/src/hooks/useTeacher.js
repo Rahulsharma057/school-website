@@ -70,9 +70,6 @@ export function useMyTeacherProfile() {
 
 // ======================================================
 // MY DOCUMENTS
-// FIX: new — these hooks (and the backend endpoints behind them) didn't
-// exist before. The self-profile page had no working way for a teacher
-// to upload/view/delete their own documents.
 // ======================================================
 
 export function useMyTeacherDocuments(options = {}) {
@@ -98,8 +95,8 @@ export function useUploadMyTeacherDocument() {
   return useMutation({
     mutationFn: uploadMyTeacherDocument,
 
-    onSuccess: () => {
-      toast.success("Document uploaded successfully");
+    onSuccess: (res) => {
+      toast.success(res?.data?.message || "Document uploaded successfully");
 
       queryClient.invalidateQueries({ queryKey: ["my-teacher-documents"] });
       queryClient.invalidateQueries({ queryKey: ["my-teacher-profile"] });
@@ -113,11 +110,15 @@ export function useUploadMyTeacherDocument() {
   });
 }
 
+// FIX: now takes { documentType, documentId } instead of a bare
+// documentId, matching the new documentType-aware delete route — a
+// self-uploaded document can live in any slot, not just otherDocuments.
 export function useDeleteMyTeacherDocument() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (documentId) => deleteMyTeacherDocument(documentId),
+    mutationFn: ({ documentType, documentId }) =>
+      deleteMyTeacherDocument(documentType, documentId),
 
     onSuccess: () => {
       toast.success("Document removed successfully");
@@ -284,8 +285,6 @@ export function useUploadTeacherDocument() {
 
 // ======================================================
 // DOCUMENT DELETE (admin)
-// FIX: new — the backend delete-document endpoint had no hook wired up
-// to it at all.
 // ======================================================
 
 export function useDeleteTeacherDocument() {

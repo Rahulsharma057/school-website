@@ -1,14 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import {
   Box,
   Button,
   Typography,
   TextField,
-  Card,
-  CardContent,
   Grid,
   Divider,
   Stack,
@@ -27,8 +25,9 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
-  Tabs,
-  Tab,
+  Paper,
+  useMediaQuery,
+  useTheme,
 } from "@mui/material";
 
 import {
@@ -52,6 +51,7 @@ import {
   ContactEmergencyOutlined,
   DeleteOutline,
   DescriptionOutlined,
+  PersonAddOutlined,
 } from "@mui/icons-material";
 
 import GroupsIcon from "@mui/icons-material/Groups";
@@ -64,8 +64,48 @@ import {
   useDeleteTeacherDocument,
 } from "@/hooks/useTeacher";
 
+import { useSchool } from "@/hooks/useSchool";
+
 // ======================================================
-// INITIAL FORM
+// CONSTANTS
+// ======================================================
+
+const PROFILE_STATUS_OPTIONS = [
+  { value: "PENDING", label: "Pending (not filled yet)" },
+  { value: "SUBMITTED", label: "Submitted (awaiting review)" },
+  { value: "VERIFIED", label: "Verified (locks self-edit)" },
+  { value: "REJECTED", label: "Rejected" },
+];
+
+const documentTypes = [
+  { value: "aadharCard", label: "Aadhar Card" },
+  { value: "panCard", label: "PAN Card" },
+  { value: "resume", label: "Resume" },
+  { value: "degreeCertificates", label: "Degree Certificate" },
+  { value: "experienceCertificates", label: "Experience Certificate" },
+  { value: "offerLetter", label: "Offer Letter" },
+  { value: "joiningLetter", label: "Joining Letter" },
+  { value: "appointmentLetter", label: "Appointment Letter" },
+  { value: "otherDocuments", label: "Other" },
+];
+
+const ARRAY_DOCUMENT_TYPES = [
+  "degreeCertificates",
+  "experienceCertificates",
+  "otherDocuments",
+];
+
+const SINGLE_DOC_LABELS = {
+  aadharCard: "Aadhar Card",
+  panCard: "PAN Card",
+  resume: "Resume",
+  offerLetter: "Offer Letter",
+  joiningLetter: "Joining Letter",
+  appointmentLetter: "Appointment Letter",
+};
+
+// ======================================================
+// FORM SHAPE
 // ======================================================
 
 const emptyForm = {
@@ -73,10 +113,12 @@ const emptyForm = {
   email: "",
   password: "",
 
+  school: "",
   qualification: "",
   specialization: "",
   employmentType: "FULL_TIME",
   previousInstitutions: "",
+  subjects: "",
 
   phone: "",
   alternatePhone: "",
@@ -110,77 +152,10 @@ const emptyForm = {
   bankName: "",
   accountHolderName: "",
 
-  // FIX: new — see getFormFromTeacher/getPayload/edit-dialog notes below.
   status: "ACTIVE",
+  profileStatus: "PENDING",
 };
 
-// FIX: values here previously did NOT match the backend's
-// ALLOWED_DOCUMENTS list (teacherController.js) at all:
-//   "degreeCertificate"     -> backend expects "degreeCertificates"
-//   "experienceCertificate" -> backend expects "experienceCertificates"
-//   "other"                 -> backend expects "otherDocuments"
-// Every upload using one of those three types would have failed with
-// "Invalid document type" from the backend, because the value sent
-// literally isn't in the allowed list. Values below now match exactly.
-const documentTypes = [
-  {
-    value: "aadharCard",
-    label: "Aadhar Card",
-  },
-  {
-    value: "panCard",
-    label: "PAN Card",
-  },
-  {
-    value: "resume",
-    label: "Resume",
-  },
-  {
-    value: "degreeCertificates",
-    label: "Degree Certificate",
-  },
-  {
-    value: "experienceCertificates",
-    label: "Experience Certificate",
-  },
-  {
-    value: "offerLetter",
-    label: "Offer Letter",
-  },
-  {
-    value: "joiningLetter",
-    label: "Joining Letter",
-  },
-  {
-    value: "appointmentLetter",
-    label: "Appointment Letter",
-  },
-  {
-    value: "otherDocuments",
-    label: "Other",
-  },
-];
-
-const ARRAY_DOCUMENT_TYPES = [
-  "degreeCertificates",
-  "experienceCertificates",
-  "otherDocuments",
-];
-
-const SINGLE_DOC_LABELS = {
-  aadharCard: "Aadhar Card",
-  panCard: "PAN Card",
-  resume: "Resume",
-  offerLetter: "Offer Letter",
-  joiningLetter: "Joining Letter",
-  appointmentLetter: "Appointment Letter",
-};
-
-// FIX: new helper — needed so the document dialog can actually list and
-// delete a teacher's existing documents (see below). TeacherProfile's
-// `documents` field is an object with named single-doc slots plus a few
-// array slots, not a flat array, so it needs flattening the same way
-// ProfilePage.jsx's self-service view does.
 function flattenTeacherDocuments(documents) {
   if (!documents) return [];
 
@@ -189,54 +164,30 @@ function flattenTeacherDocuments(documents) {
   for (const [key, label] of Object.entries(SINGLE_DOC_LABELS)) {
     const doc = documents[key];
     if (doc?.url) {
-      items.push({
-        documentType: key,
-        documentId: null,
-        url: doc.url,
-        title: label,
-      });
+      items.push({ documentType: key, documentId: null, url: doc.url, title: label });
     }
   }
 
   (documents.degreeCertificates || []).forEach((doc) => {
     if (doc?.url) {
-      items.push({
-        documentType: "degreeCertificates",
-        documentId: doc._id,
-        url: doc.url,
-        title: "Degree Certificate",
-      });
+      items.push({ documentType: "degreeCertificates", documentId: doc._id, url: doc.url, title: "Degree Certificate" });
     }
   });
 
   (documents.experienceCertificates || []).forEach((doc) => {
     if (doc?.url) {
-      items.push({
-        documentType: "experienceCertificates",
-        documentId: doc._id,
-        url: doc.url,
-        title: "Experience Certificate",
-      });
+      items.push({ documentType: "experienceCertificates", documentId: doc._id, url: doc.url, title: "Experience Certificate" });
     }
   });
 
   (documents.otherDocuments || []).forEach((doc) => {
     if (doc?.url) {
-      items.push({
-        documentType: "otherDocuments",
-        documentId: doc._id,
-        url: doc.url,
-        title: doc.name || "Other Document",
-      });
+      items.push({ documentType: "otherDocuments", documentId: doc._id, url: doc.url, title: doc.name || "Other Document" });
     }
   });
 
   return items;
 }
-
-// ======================================================
-// HELPERS
-// ======================================================
 
 function getFormFromTeacher(teacher) {
   const address = teacher?.address || {};
@@ -247,19 +198,17 @@ function getFormFromTeacher(teacher) {
     email: teacher?.user?.email || "",
     password: "",
 
+    school: teacher?.school?._id || teacher?.school || "",
     qualification: teacher?.qualification || "",
-
     specialization: teacher?.specialization || "",
-
     employmentType: teacher?.employmentType || "FULL_TIME",
-
     previousInstitutions: Array.isArray(teacher?.previousInstitutions)
       ? teacher.previousInstitutions.join(", ")
       : "",
+    subjects: Array.isArray(teacher?.subjects) ? teacher.subjects.join(", ") : "",
 
     phone: teacher?.phone || "",
     alternatePhone: teacher?.alternatePhone || "",
-
     personalEmail: teacher?.personalEmail || "",
 
     street: address.street || "",
@@ -268,76 +217,55 @@ function getFormFromTeacher(teacher) {
     pincode: address.pincode || "",
 
     emergencyName: emergency.name || "",
-
     emergencyPhone: emergency.phone || "",
-
     emergencyRelation: emergency.relation || "",
 
     employeeId: teacher?.employeeId || "",
-
-    joiningDate: teacher?.joiningDate
-      ? teacher.joiningDate.substring(0, 10)
-      : "",
-
+    joiningDate: teacher?.joiningDate ? teacher.joiningDate.substring(0, 10) : "",
     experienceYears: teacher?.experienceYears ?? "",
 
     aadharNumber: teacher?.aadharNumber || "",
-
     panNumber: teacher?.panNumber || "",
-
     nationality: teacher?.nationality || "Indian",
-
     category: teacher?.category || "",
-
     religion: teacher?.religion || "",
-
-    dateOfBirth: teacher?.dateOfBirth
-      ? teacher.dateOfBirth.substring(0, 10)
-      : "",
-
+    dateOfBirth: teacher?.dateOfBirth ? teacher.dateOfBirth.substring(0, 10) : "",
     gender: teacher?.gender || "",
-
     bloodGroup: teacher?.bloodGroup || "",
-
     maritalStatus: teacher?.maritalStatus || "",
 
     bankAccount: teacher?.bankAccount || "",
-
     ifsc: teacher?.ifsc || "",
-
     bankName: teacher?.bankName || "",
-
     accountHolderName: teacher?.accountHolderName || "",
 
-    // FIX: new — previously the edit dialog had no way to change a
-    // teacher's status at all, even though the backend (updateTeacherByAdmin)
-    // fully supports it — including syncing the teacher's login on/off.
     status: teacher?.status || "ACTIVE",
+    profileStatus: teacher?.profileStatus || "PENDING",
   };
 }
 
-function getPayload(form, isEdit = false) {
+// getPayload — mode-aware. Create mode name/email/password bhejta hai
+// (createTeacher backend User + TeacherProfile dono banata hai).
+// Edit mode name/email/password KABHI nahi bhejta — backend inhe
+// ADMIN_ONLY_FIELDS mein include hi nahi karta, isliye bhejna faltu hai.
+function getPayload(form, isEdit) {
   const payload = {
-    name: form.name.trim(),
-    email: form.email.trim(),
+    school: form.school || null,
 
     qualification: form.qualification.trim(),
-
     specialization: form.specialization.trim(),
-
     employmentType: form.employmentType,
 
     previousInstitutions: form.previousInstitutions
-      ? form.previousInstitutions
-          .split(",")
-          .map((x) => x.trim())
-          .filter(Boolean)
+      ? form.previousInstitutions.split(",").map((x) => x.trim()).filter(Boolean)
+      : [],
+
+    subjects: form.subjects
+      ? form.subjects.split(",").map((x) => x.trim()).filter(Boolean)
       : [],
 
     phone: form.phone.trim(),
-
     alternatePhone: form.alternatePhone.trim(),
-
     personalEmail: form.personalEmail.trim(),
 
     address: {
@@ -354,60 +282,92 @@ function getPayload(form, isEdit = false) {
     },
 
     employeeId: form.employeeId.trim(),
-
     joiningDate: form.joiningDate || null,
-
-    experienceYears:
-      form.experienceYears === "" ? 0 : Number(form.experienceYears),
+    experienceYears: form.experienceYears === "" ? 0 : Number(form.experienceYears),
 
     aadharNumber: form.aadharNumber.trim(),
-
     panNumber: form.panNumber.trim(),
-
     nationality: form.nationality.trim(),
-
     category: form.category,
-
     religion: form.religion.trim(),
-
     dateOfBirth: form.dateOfBirth || null,
-
     gender: form.gender,
-
     bloodGroup: form.bloodGroup,
-
     maritalStatus: form.maritalStatus,
 
     bankAccount: form.bankAccount.trim(),
-
     ifsc: form.ifsc.trim(),
-
     bankName: form.bankName.trim(),
-
     accountHolderName: form.accountHolderName.trim(),
   };
 
-  // Password only while creating.
-  if (!isEdit && form.password) {
+  if (!isEdit) {
+    // sirf create pe jaate hain — backend User document yahin banata hai
+    payload.name = form.name.trim();
+    payload.email = form.email.trim();
     payload.password = form.password;
   }
 
-  // FIX: status is admin-editable server-side (ADMIN_ONLY_FIELDS) but
-  // only makes sense to send on edit — createTeacher always forces
-  // status to ACTIVE server-side regardless of what's sent.
   if (isEdit) {
     payload.status = form.status;
+    payload.profileStatus = form.profileStatus;
   }
 
   return payload;
+}
+
+function validateForm(form, isEdit) {
+  const errors = {};
+
+  if (!isEdit) {
+    if (!form.name.trim()) errors.name = "Teacher name is required";
+    if (!form.email.trim()) errors.email = "Email is required";
+    if (!form.password) errors.password = "Password is required";
+    if (form.password && form.password.length < 6) errors.password = "Minimum 6 characters";
+  }
+
+  if (!form.qualification.trim()) {
+    errors.qualification = "Qualification is required";
+  }
+
+  if (form.phone && !/^[6-9]\d{9}$/.test(form.phone.trim())) {
+    errors.phone = "Enter valid 10 digit mobile number";
+  }
+
+  if (form.alternatePhone && !/^[6-9]\d{9}$/.test(form.alternatePhone.trim())) {
+    errors.alternatePhone = "Enter valid 10 digit mobile number";
+  }
+
+  if (form.pincode && !/^[1-9]\d{5}$/.test(form.pincode.trim())) {
+    errors.pincode = "Enter valid 6 digit pincode";
+  }
+
+  if (form.aadharNumber && !/^\d{12}$/.test(form.aadharNumber.trim())) {
+    errors.aadharNumber = "Aadhar must contain 12 digits";
+  }
+
+  if (form.panNumber && !/^[A-Z]{5}[0-9]{4}[A-Z]$/i.test(form.panNumber.trim())) {
+    errors.panNumber = "Enter valid PAN number";
+  }
+
+  if (form.experienceYears !== "" && Number(form.experienceYears) < 0) {
+    errors.experienceYears = "Experience cannot be negative";
+  }
+
+  if (form.dateOfBirth) {
+    const dob = new Date(form.dateOfBirth);
+    if (dob > new Date()) errors.dateOfBirth = "Cannot be in the future";
+  }
+
+  return errors;
 }
 
 // ======================================================
 // FIELD COMPONENT
 // ======================================================
 
-function Field({ label, name, value, onChange, icon, type = "text", ...props }) {
-  return (
+function Field({ label, name, value, onChange, icon, type = "text", disabled, tooltip, ...props }) {
+  const field = (
     <TextField
       fullWidth
       label={label}
@@ -415,18 +375,508 @@ function Field({ label, name, value, onChange, icon, type = "text", ...props }) 
       value={value}
       onChange={onChange}
       type={type}
+      disabled={disabled}
       InputLabelProps={type === "date" ? { shrink: true } : undefined}
       InputProps={
         icon
-          ? {
-              startAdornment: (
-                <InputAdornment position="start">{icon}</InputAdornment>
-              ),
-            }
+          ? { startAdornment: <InputAdornment position="start">{icon}</InputAdornment> }
           : undefined
       }
       {...props}
     />
+  );
+
+  if (disabled && tooltip) {
+    return (
+      <Tooltip title={tooltip} arrow>
+        <span style={{ display: "block" }}>{field}</span>
+      </Tooltip>
+    );
+  }
+
+  return field;
+}
+
+// ======================================================
+// TEACHER FORM DIALOG — same dialog for Create & Edit
+// ======================================================
+
+function TeacherFormDialog({ open, mode, form, errors, onChange, onClose, onSubmit, isPending, schools }) {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isEdit = mode === "edit";
+
+  const lockedFieldTooltip = "Name/Email can't be changed from here — only during account creation.";
+
+  return (
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="md" fullScreen={isMobile}>
+ <DialogTitle sx={{ pb: 1 }}>
+  <Typography
+    component="span"
+    variant="h6"
+    fontWeight={800}
+    display="block"
+  >
+    {isEdit ? "Edit Teacher" : "Create Teacher"}
+  </Typography>
+
+  <Typography variant="body2" color="text.secondary">
+    {isEdit
+      ? "Update the teacher's professional and personal information."
+      : "Fill in the complete teacher information."}
+  </Typography>
+</DialogTitle>
+
+      <DialogContent dividers sx={{ pt: 2 }}>
+        <SectionTitle>Basic Information</SectionTitle>
+
+        <Grid container spacing={2}>
+          <Grid item xs={12} md={6}>
+            <Field
+              label="Teacher Name"
+              name="name"
+              value={form.name}
+              onChange={onChange}
+              icon={<PersonOutline />}
+              error={!!errors.name}
+              helperText={errors.name}
+              disabled={isEdit}
+              tooltip={isEdit ? lockedFieldTooltip : undefined}
+            />
+          </Grid>
+
+          <Grid item xs={12} md={6}>
+            <Field
+              label="Email"
+              name="email"
+              type="email"
+              value={form.email}
+              onChange={onChange}
+              icon={<EmailOutlined />}
+              error={!!errors.email}
+              helperText={errors.email}
+              disabled={isEdit}
+              tooltip={isEdit ? lockedFieldTooltip : undefined}
+            />
+          </Grid>
+
+          {!isEdit && (
+            <Grid item xs={12} md={6}>
+              <Field
+                label="Password"
+                name="password"
+                type="password"
+                value={form.password}
+                onChange={onChange}
+                icon={<LockOutlined />}
+                error={!!errors.password}
+                helperText={errors.password}
+              />
+            </Grid>
+          )}
+
+          <Grid item xs={12} md={isEdit ? 6 : 6}>
+            <Field
+              label="Phone"
+              name="phone"
+              value={form.phone}
+              onChange={onChange}
+              icon={<PhoneOutlined />}
+              inputProps={{ maxLength: 10 }}
+              error={!!errors.phone}
+              helperText={errors.phone}
+            />
+          </Grid>
+
+          <Grid item xs={12} md={6}>
+          <TextField
+  fullWidth
+  select
+  label="School"
+  name="school"
+  value={form.school}
+  onChange={onChange}
+  helperText="Which school this teacher belongs to"
+>
+  <MenuItem value="">
+    <em>Not assigned</em>
+  </MenuItem>
+
+  {schools.map((s) => (
+    <MenuItem key={s._id} value={s._id}>
+      {s.name}
+    </MenuItem>
+  ))}
+</TextField>
+          </Grid>
+        </Grid>
+
+        <SectionTitle>Professional Information</SectionTitle>
+
+        <Grid container spacing={2}>
+          <Grid item xs={12} md={6}>
+            <Field
+              label="Qualification"
+              name="qualification"
+              value={form.qualification}
+              onChange={onChange}
+              icon={<SchoolOutlined />}
+              error={!!errors.qualification}
+              helperText={errors.qualification}
+            />
+          </Grid>
+
+          <Grid item xs={12} md={6}>
+            <Field
+              label="Specialization"
+              name="specialization"
+              value={form.specialization}
+              onChange={onChange}
+            />
+          </Grid>
+
+          <Grid item xs={12} md={6}>
+            <TextField
+              fullWidth
+              select
+              label="Employment Type"
+              name="employmentType"
+              value={form.employmentType}
+              onChange={onChange}
+            >
+              <MenuItem value="FULL_TIME">Full Time</MenuItem>
+              <MenuItem value="PART_TIME">Part Time</MenuItem>
+              <MenuItem value="CONTRACT">Contract</MenuItem>
+              <MenuItem value="GUEST">Guest</MenuItem>
+            </TextField>
+          </Grid>
+
+          <Grid item xs={12} md={6}>
+            <Field
+              label="Subjects"
+              name="subjects"
+              value={form.subjects}
+              onChange={onChange}
+              placeholder="Maths, Science"
+            />
+          </Grid>
+
+          <Grid item xs={12} md={6}>
+            <Field
+              label="Previous Institutions"
+              name="previousInstitutions"
+              value={form.previousInstitutions}
+              onChange={onChange}
+              placeholder="School A, School B"
+            />
+          </Grid>
+        </Grid>
+
+        <SectionTitle>Address</SectionTitle>
+
+        <Grid container spacing={2}>
+          <Grid item xs={12}>
+            <Field label="Street" name="street" value={form.street} onChange={onChange} />
+          </Grid>
+
+          <Grid item xs={12} md={4}>
+            <Field
+              label="City"
+              name="city"
+              value={form.city}
+              onChange={onChange}
+              icon={<LocationCityOutlined />}
+            />
+          </Grid>
+
+          <Grid item xs={12} md={4}>
+            <Field label="State" name="state" value={form.state} onChange={onChange} />
+          </Grid>
+
+          <Grid item xs={12} md={4}>
+            <Field
+              label="Pincode"
+              name="pincode"
+              value={form.pincode}
+              onChange={onChange}
+              inputProps={{ maxLength: 6 }}
+              error={!!errors.pincode}
+              helperText={errors.pincode}
+            />
+          </Grid>
+
+          <Grid item xs={12} md={6}>
+            <Field
+              label="Alternate Phone"
+              name="alternatePhone"
+              value={form.alternatePhone}
+              onChange={onChange}
+              error={!!errors.alternatePhone}
+              helperText={errors.alternatePhone}
+            />
+          </Grid>
+
+          <Grid item xs={12} md={6}>
+            <Field
+              label="Personal Email"
+              name="personalEmail"
+              type="email"
+              value={form.personalEmail}
+              onChange={onChange}
+            />
+          </Grid>
+        </Grid>
+
+        <SectionTitle>Employment Details</SectionTitle>
+
+        <Grid container spacing={2}>
+          <Grid item xs={12} md={4}>
+            <Field
+              label="Employee ID"
+              name="employeeId"
+              value={form.employeeId}
+              onChange={onChange}
+              icon={<BadgeOutlined />}
+            />
+          </Grid>
+
+          <Grid item xs={12} md={4}>
+            <Field
+              label="Joining Date"
+              name="joiningDate"
+              type="date"
+              value={form.joiningDate}
+              onChange={onChange}
+              icon={<EventOutlined />}
+            />
+          </Grid>
+
+          <Grid item xs={12} md={4}>
+            <Field
+              label="Experience Years"
+              name="experienceYears"
+              type="number"
+              value={form.experienceYears}
+              onChange={onChange}
+              icon={<WorkHistoryOutlined />}
+              error={!!errors.experienceYears}
+              helperText={errors.experienceYears}
+            />
+          </Grid>
+
+          {isEdit && (
+            <>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  select
+                  label="Enrollment Status"
+                  name="status"
+                  value={form.status}
+                  onChange={onChange}
+                >
+                  <MenuItem value="ACTIVE">Active</MenuItem>
+                  <MenuItem value="LEFT">Left</MenuItem>
+                </TextField>
+              </Grid>
+
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  select
+                  label="Verification Status"
+                  name="profileStatus"
+                  value={form.profileStatus}
+                  onChange={onChange}
+                  helperText="VERIFIED locks the teacher's own self-edit"
+                >
+                  {PROFILE_STATUS_OPTIONS.map((opt) => (
+                    <MenuItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              </Grid>
+            </>
+          )}
+        </Grid>
+
+        <SectionTitle>Identity & Personal</SectionTitle>
+
+        <Grid container spacing={2}>
+          <Grid item xs={12} md={6}>
+            <Field
+              label="Aadhar Number"
+              name="aadharNumber"
+              value={form.aadharNumber}
+              onChange={onChange}
+              icon={<FingerprintOutlined />}
+              inputProps={{ maxLength: 12 }}
+              error={!!errors.aadharNumber}
+              helperText={errors.aadharNumber}
+            />
+          </Grid>
+
+          <Grid item xs={12} md={6}>
+            <Field
+              label="PAN Number"
+              name="panNumber"
+              value={form.panNumber}
+              onChange={onChange}
+              inputProps={{ maxLength: 10 }}
+              error={!!errors.panNumber}
+              helperText={errors.panNumber}
+            />
+          </Grid>
+
+          <Grid item xs={12} md={4}>
+            <Field
+              label="Nationality"
+              name="nationality"
+              value={form.nationality}
+              onChange={onChange}
+              icon={<PublicOutlined />}
+            />
+          </Grid>
+
+          <Grid item xs={12} md={4}>
+            <TextField fullWidth select label="Category" name="category" value={form.category} onChange={onChange}>
+              <MenuItem value="">Select</MenuItem>
+              {["GENERAL", "OBC", "SC", "ST", "EWS"].map((x) => (
+                <MenuItem key={x} value={x}>{x}</MenuItem>
+              ))}
+            </TextField>
+          </Grid>
+
+          <Grid item xs={12} md={4}>
+            <Field label="Religion" name="religion" value={form.religion} onChange={onChange} />
+          </Grid>
+
+          <Grid item xs={12} md={4}>
+            <Field
+              label="Date of Birth"
+              name="dateOfBirth"
+              type="date"
+              value={form.dateOfBirth}
+              onChange={onChange}
+              error={!!errors.dateOfBirth}
+              helperText={errors.dateOfBirth}
+            />
+          </Grid>
+
+          <Grid item xs={12} md={4}>
+            <TextField fullWidth select label="Gender" name="gender" value={form.gender} onChange={onChange}>
+              <MenuItem value="">Select</MenuItem>
+              <MenuItem value="MALE">Male</MenuItem>
+              <MenuItem value="FEMALE">Female</MenuItem>
+              <MenuItem value="OTHER">Other</MenuItem>
+            </TextField>
+          </Grid>
+
+          <Grid item xs={12} md={4}>
+            <TextField fullWidth select label="Blood Group" name="bloodGroup" value={form.bloodGroup} onChange={onChange}>
+              <MenuItem value="">Select</MenuItem>
+              {["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map((x) => (
+                <MenuItem key={x} value={x}>{x}</MenuItem>
+              ))}
+            </TextField>
+          </Grid>
+
+          <Grid item xs={12} md={4}>
+            <TextField fullWidth select label="Marital Status" name="maritalStatus" value={form.maritalStatus} onChange={onChange}>
+              <MenuItem value="">Select</MenuItem>
+              <MenuItem value="SINGLE">Single</MenuItem>
+              <MenuItem value="MARRIED">Married</MenuItem>
+              <MenuItem value="DIVORCED">Divorced</MenuItem>
+              <MenuItem value="WIDOWED">Widowed</MenuItem>
+            </TextField>
+          </Grid>
+        </Grid>
+
+        <SectionTitle>Emergency Contact</SectionTitle>
+
+        <Grid container spacing={2}>
+          <Grid item xs={12} md={4}>
+            <Field
+              label="Contact Name"
+              name="emergencyName"
+              value={form.emergencyName}
+              onChange={onChange}
+              icon={<ContactEmergencyOutlined />}
+            />
+          </Grid>
+
+          <Grid item xs={12} md={4}>
+            <Field label="Contact Phone" name="emergencyPhone" value={form.emergencyPhone} onChange={onChange} />
+          </Grid>
+
+          <Grid item xs={12} md={4}>
+            <Field label="Relation" name="emergencyRelation" value={form.emergencyRelation} onChange={onChange} />
+          </Grid>
+        </Grid>
+
+        <SectionTitle>Bank / Payroll</SectionTitle>
+
+        <Grid container spacing={2}>
+          <Grid item xs={12} md={6}>
+            <Field
+              label="Bank Account"
+              name="bankAccount"
+              value={form.bankAccount}
+              onChange={onChange}
+              icon={<AccountBalanceOutlined />}
+            />
+          </Grid>
+
+          <Grid item xs={12} md={6}>
+            <Field label="IFSC" name="ifsc" value={form.ifsc} onChange={onChange} />
+          </Grid>
+
+          <Grid item xs={12} md={6}>
+            <Field label="Bank Name" name="bankName" value={form.bankName} onChange={onChange} />
+          </Grid>
+
+          <Grid item xs={12} md={6}>
+            <Field
+              label="Account Holder Name"
+              name="accountHolderName"
+              value={form.accountHolderName}
+              onChange={onChange}
+            />
+          </Grid>
+        </Grid>
+      </DialogContent>
+
+      <DialogActions sx={{ px: 3, py: 2 }}>
+        <Button onClick={onClose} disabled={isPending} sx={{ textTransform: "none" }}>
+          Cancel
+        </Button>
+
+        <Button
+          variant="contained"
+          startIcon={isEdit ? <SaveOutlined /> : <PersonAddOutlined />}
+          onClick={onSubmit}
+          disabled={isPending}
+          sx={{ minWidth: 140, textTransform: "none", fontWeight: 700 }}
+        >
+          {isPending ? "Saving..." : isEdit ? "Save Changes" : "Create Teacher"}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+// ======================================================
+// SECTION TITLE
+// ======================================================
+
+function SectionTitle({ children }) {
+  return (
+    <Box sx={{ mt: 3, mb: 2, pb: 1, borderBottom: "1px solid #e2e8f0" }}>
+      <Typography fontSize={13} fontWeight={800} color="#475569">
+        {children}
+      </Typography>
+    </Box>
   );
 }
 
@@ -436,226 +886,116 @@ function Field({ label, name, value, onChange, icon, type = "text", ...props }) 
 
 export default function TeachersPage() {
   const { mutate: createTeacher, isPending: creating } = useCreateTeacher();
-
   const { data: teachers = [], isLoading } = useAllTeachers();
+  const { mutate: updateTeacher, isPending: updating } = useUpdateTeacherByAdmin();
+  const { mutate: uploadDocument, isPending: uploading } = useUploadTeacherDocument();
+  const { mutate: deleteDocument, isPending: deletingDocument } = useDeleteTeacherDocument();
+const { data: school, isLoading: schoolsLoading } = useSchool();
+const schools = useMemo(() => {
+  return school ? [school] : [];
+}, [school]);
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
 
-  const { mutate: updateTeacher, isPending: updating } =
-    useUpdateTeacherByAdmin();
-
-  const { mutate: uploadDocument, isPending: uploading } =
-    useUploadTeacherDocument();
-
-  // FIX: new — wires up the delete-document endpoint/hook that previously
-  // had nothing calling it anywhere in the UI.
-  const { mutate: deleteDocument, isPending: deletingDocument } =
-    useDeleteTeacherDocument();
-
+  const [formMode, setFormMode] = useState(null); // "create" | "edit" | null
+  const [activeTeacher, setActiveTeacher] = useState(null);
   const [form, setForm] = useState(emptyForm);
-
   const [errors, setErrors] = useState({});
 
   const [viewTeacher, setViewTeacher] = useState(null);
 
-  const [editTeacher, setEditTeacher] = useState(null);
-
   const [documentTeacher, setDocumentTeacher] = useState(null);
-
   const [documentType, setDocumentType] = useState("aadharCard");
-
   const [documentFile, setDocumentFile] = useState(null);
-
   const [documentName, setDocumentName] = useState("");
+  const [documentErrors, setDocumentErrors] = useState({});
 
-  // FIX: documentTeacher is a snapshot captured at click-time, so after a
-  // successful upload/delete it wouldn't reflect the change until the
-  // dialog was closed and reopened. Deriving the live copy from the
-  // `teachers` list (which react-query refreshes after each mutation)
-  // keeps the dialog's document list current while it's open.
   const liveDocumentTeacher = documentTeacher
     ? teachers.find((t) => t._id === documentTeacher._id) || documentTeacher
     : null;
 
-  const documentTeacherDocs = flattenTeacherDocuments(
-    liveDocumentTeacher?.documents,
-  );
+  const documentTeacherDocs = flattenTeacherDocuments(liveDocumentTeacher?.documents);
+
+  const isPending = formMode === "edit" ? updating : creating;
 
   // ====================================================
-  // CHANGE
+  // OPEN / CLOSE DIALOG
   // ====================================================
 
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-
-    setForm((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
-
-    if (errors[name]) {
-      setErrors((prev) => ({
-        ...prev,
-        [name]: "",
-      }));
-    }
+  const handleOpenCreate = () => {
+    setForm(emptyForm);
+    setErrors({});
+    setActiveTeacher(null);
+    setFormMode("create");
   };
 
-  // ====================================================
-  // VALIDATE
-  // ====================================================
-
-  const validate = (isEdit = false) => {
-    const next = {};
-
-    if (!form.name.trim()) {
-      next.name = "Teacher name is required";
-    }
-
-    if (!form.email.trim()) {
-      next.email = "Email is required";
-    }
-
-    if (!isEdit && !form.password) {
-      next.password = "Password is required";
-    }
-
-    if (!isEdit && form.password && form.password.length < 6) {
-      next.password = "Minimum 6 characters";
-    }
-
-    if (!form.qualification.trim()) {
-      next.qualification = "Qualification is required";
-    }
-
-    if (form.phone && !/^[6-9]\d{9}$/.test(form.phone.trim())) {
-      next.phone = "Enter valid 10 digit mobile number";
-    }
-
-    // FIX: was /^\d{6}$/, allowing a pincode starting with 0 — aligned
-    // with the rule enforced everywhere else (backend included).
-    if (form.pincode && !/^[1-9]\d{5}$/.test(form.pincode.trim())) {
-      next.pincode = "Enter valid 6 digit pincode";
-    }
-
-    if (form.aadharNumber && !/^\d{12}$/.test(form.aadharNumber.trim())) {
-      next.aadharNumber = "Aadhar must contain 12 digits";
-    }
-
-    if (
-      form.panNumber &&
-      !/^[A-Z]{5}[0-9]{4}[A-Z]$/i.test(form.panNumber.trim())
-    ) {
-      next.panNumber = "Enter valid PAN number";
-    }
-
-    if (form.experienceYears !== "" && Number(form.experienceYears) < 0) {
-      next.experienceYears = "Experience cannot be negative";
-    }
-
-    setErrors(next);
-
-    return Object.keys(next).length === 0;
-  };
-
-  // ====================================================
-  // CREATE
-  // ====================================================
-
-  const handleCreate = () => {
-    if (!validate(false)) return;
-
-    createTeacher(getPayload(form, false), {
-      onSuccess: () => {
-        setForm(emptyForm);
-        setErrors({});
-      },
-    });
-  };
-
-  // ====================================================
-  // EDIT OPEN
-  // ====================================================
-
-  const handleEditOpen = (teacher) => {
-    setEditTeacher(teacher);
+  const handleOpenEdit = (teacher) => {
     setForm(getFormFromTeacher(teacher));
+    setErrors({});
+    setActiveTeacher(teacher);
+    setFormMode("edit");
+  };
+
+  const handleCloseForm = () => {
+    if (isPending) return;
+    setFormMode(null);
+    setActiveTeacher(null);
     setErrors({});
   };
 
-  // ====================================================
-  // EDIT SAVE
-  // ====================================================
-
-  const handleUpdate = () => {
-    if (!validate(true)) return;
-
-    updateTeacher(
-      {
-        teacherId: editTeacher._id,
-
-        data: getPayload(form, true),
-      },
-      {
-        onSuccess: () => {
-          setEditTeacher(null);
-          setForm(emptyForm);
-          setErrors({});
-        },
-      },
-    );
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setForm((prev) => ({ ...prev, [name]: value }));
+    if (errors[name]) setErrors((prev) => ({ ...prev, [name]: "" }));
   };
 
-  // ====================================================
-  // DOCUMENT UPLOAD
-  // ====================================================
+  const handleSubmit = () => {
+    const isEdit = formMode === "edit";
+    const validationErrors = validateForm(form, isEdit);
 
-  const handleDocumentUpload = () => {
-    if (!documentTeacher) return;
-
-    if (!documentFile) {
+    if (Object.keys(validationErrors).length > 0) {
+      setErrors(validationErrors);
       return;
     }
 
-    // FIX: was checking `documentType === "other"`, which no longer
-    // (and never actually did) match any real value once the type list
-    // above is corrected. Now checks the real backend value.
+    if (isEdit) {
+      updateTeacher(
+        { teacherId: activeTeacher._id, data: getPayload(form, true) },
+        { onSuccess: handleCloseForm },
+      );
+    } else {
+      createTeacher(getPayload(form, false), { onSuccess: handleCloseForm });
+    }
+  };
+
+  // ====================================================
+  // DOCUMENTS
+  // ====================================================
+
+  const handleDocumentUpload = () => {
+    if (!documentTeacher || !documentFile) return;
+
     if (documentType === "otherDocuments" && !documentName.trim()) {
-      setErrors((prev) => ({
-        ...prev,
-        documentName: "Document name is required for 'Other'",
-      }));
+      setDocumentErrors((prev) => ({ ...prev, documentName: "Document name is required for 'Other'" }));
       return;
     }
 
     const fd = new FormData();
-
     fd.append("file", documentFile);
-
     fd.append("documentType", documentType);
 
     if (documentType === "otherDocuments") {
-      // FIX: was fd.append("name", ...) — the backend controller reads
-      // req.body.documentName, not req.body.name, so an "Other" document's
-      // custom name was silently dropped and the upload would fail the
-      // server-side "documentName is required for otherDocuments" check
-      // even when the admin had typed one in.
-      fd.append(
-        "documentName",
-        documentName.trim() || documentFile.name,
-      );
+      fd.append("documentName", documentName.trim() || documentFile.name);
     }
 
     uploadDocument(
-      {
-        teacherId: documentTeacher._id,
-
-        formData: fd,
-      },
+      { teacherId: documentTeacher._id, formData: fd },
       {
         onSuccess: () => {
           setDocumentFile(null);
           setDocumentName("");
           setDocumentType("aadharCard");
-          setErrors((prev) => ({ ...prev, documentName: "" }));
+          setDocumentErrors({});
         },
       },
     );
@@ -671,910 +1011,176 @@ export default function TeachersPage() {
     });
   };
 
+  const closeDocumentDialog = () => {
+    setDocumentTeacher(null);
+    setDocumentFile(null);
+    setDocumentName("");
+    setDocumentType("aadharCard");
+    setDocumentErrors({});
+  };
+
   // ====================================================
   // RENDER
   // ====================================================
 
   return (
-    <Box
-      sx={{
-        p: {
-          xs: 2,
-          sm: 3,
-          md: 4,
-        },
-        bgcolor: "#f8fafc",
-        minHeight: "100vh",
-      }}
-    >
+    <Box sx={{ p: { xs: 1.5, sm: 2.5, md: 4 }, bgcolor: "#f8fafc", minHeight: "100vh" }}>
       {/* HEADER */}
-
-      <Box sx={{ mb: 3 }}>
-        <Typography variant="h5" fontWeight={800}>
-          Teacher Management
-        </Typography>
-
-        <Typography variant="body2" color="text.secondary">
-          Create, view, edit and manage complete teacher information.
-        </Typography>
-      </Box>
-
-      <Grid container spacing={3}>
-        {/* ==============================================
-            CREATE FORM
-        ============================================== */}
-
-        <Grid item xs={12} lg={7}>
-          <Card
-            elevation={0}
-            sx={{
-              border: "1px solid #e2e8f0",
-              borderRadius: 3,
-            }}
-          >
-            <CardContent
-              sx={{
-                p: {
-                  xs: 2,
-                  md: 3,
-                },
-              }}
-            >
-              <Typography variant="h6" fontWeight={700}>
-                Create Teacher
-              </Typography>
-
-              <Typography
-                variant="body2"
-                color="text.secondary"
-                sx={{ mb: 3 }}
-              >
-                Fill complete teacher information.
-              </Typography>
-
-              {/* BASIC */}
-
-              <SectionTitle>Basic Information</SectionTitle>
-
-              <Grid container spacing={2}>
-                <Grid item xs={12} md={6}>
-                  <Field
-                    label="Teacher Name"
-                    name="name"
-                    value={form.name}
-                    onChange={handleChange}
-                    icon={<PersonOutline />}
-                    error={!!errors.name}
-                    helperText={errors.name}
-                  />
-                </Grid>
-
-                <Grid item xs={12} md={6}>
-                  <Field
-                    label="Email"
-                    name="email"
-                    type="email"
-                    value={form.email}
-                    onChange={handleChange}
-                    icon={<EmailOutlined />}
-                    error={!!errors.email}
-                    helperText={errors.email}
-                  />
-                </Grid>
-
-                <Grid item xs={12} md={6}>
-                  <Field
-                    label="Password"
-                    name="password"
-                    type="password"
-                    value={form.password}
-                    onChange={handleChange}
-                    icon={<LockOutlined />}
-                    error={!!errors.password}
-                    helperText={errors.password}
-                  />
-                </Grid>
-
-                <Grid item xs={12} md={6}>
-                  <Field
-                    label="Phone"
-                    name="phone"
-                    value={form.phone}
-                    onChange={handleChange}
-                    icon={<PhoneOutlined />}
-                    inputProps={{
-                      maxLength: 10,
-                    }}
-                    error={!!errors.phone}
-                    helperText={errors.phone}
-                  />
-                </Grid>
-              </Grid>
-
-              {/* PROFESSIONAL */}
-
-              <SectionTitle>Professional Information</SectionTitle>
-
-              <Grid container spacing={2}>
-                <Grid item xs={12} md={6}>
-                  <Field
-                    label="Qualification"
-                    name="qualification"
-                    value={form.qualification}
-                    onChange={handleChange}
-                    icon={<SchoolOutlined />}
-                    error={!!errors.qualification}
-                    helperText={errors.qualification}
-                  />
-                </Grid>
-
-                <Grid item xs={12} md={6}>
-                  <Field
-                    label="Specialization"
-                    name="specialization"
-                    value={form.specialization}
-                    onChange={handleChange}
-                  />
-                </Grid>
-
-                <Grid item xs={12} md={6}>
-                  <TextField
-                    fullWidth
-                    select
-                    label="Employment Type"
-                    name="employmentType"
-                    value={form.employmentType}
-                    onChange={handleChange}
-                  >
-                    <MenuItem value="FULL_TIME">Full Time</MenuItem>
-
-                    <MenuItem value="PART_TIME">Part Time</MenuItem>
-
-                    <MenuItem value="CONTRACT">Contract</MenuItem>
-
-                    {/* FIX: "GUEST" is a valid employmentType on the
-                        backend model/controller but was missing from
-                        this select entirely. */}
-                    <MenuItem value="GUEST">Guest</MenuItem>
-                  </TextField>
-                </Grid>
-
-                <Grid item xs={12} md={6}>
-                  <Field
-                    label="Previous Institutions"
-                    name="previousInstitutions"
-                    value={form.previousInstitutions}
-                    onChange={handleChange}
-                    placeholder="School A, School B"
-                  />
-                </Grid>
-              </Grid>
-
-              {/* ADDRESS */}
-
-              <SectionTitle>Address</SectionTitle>
-
-              <Grid container spacing={2}>
-                <Grid item xs={12}>
-                  <Field
-                    label="Street"
-                    name="street"
-                    value={form.street}
-                    onChange={handleChange}
-                  />
-                </Grid>
-
-                <Grid item xs={12} md={4}>
-                  <Field
-                    label="City"
-                    name="city"
-                    value={form.city}
-                    onChange={handleChange}
-                    icon={<LocationCityOutlined />}
-                  />
-                </Grid>
-
-                <Grid item xs={12} md={4}>
-                  <Field
-                    label="State"
-                    name="state"
-                    value={form.state}
-                    onChange={handleChange}
-                  />
-                </Grid>
-
-                <Grid item xs={12} md={4}>
-                  <Field
-                    label="Pincode"
-                    name="pincode"
-                    value={form.pincode}
-                    onChange={handleChange}
-                    inputProps={{
-                      maxLength: 6,
-                    }}
-                    error={!!errors.pincode}
-                    helperText={errors.pincode}
-                  />
-                </Grid>
-
-                <Grid item xs={12} md={6}>
-                  <Field
-                    label="Alternate Phone"
-                    name="alternatePhone"
-                    value={form.alternatePhone}
-                    onChange={handleChange}
-                  />
-                </Grid>
-
-                <Grid item xs={12} md={6}>
-                  <Field
-                    label="Personal Email"
-                    name="personalEmail"
-                    type="email"
-                    value={form.personalEmail}
-                    onChange={handleChange}
-                  />
-                </Grid>
-              </Grid>
-
-              {/* EMPLOYMENT */}
-
-              <SectionTitle>Employment Details</SectionTitle>
-
-              <Grid container spacing={2}>
-                <Grid item xs={12} md={4}>
-                  <Field
-                    label="Employee ID"
-                    name="employeeId"
-                    value={form.employeeId}
-                    onChange={handleChange}
-                    icon={<BadgeOutlined />}
-                  />
-                </Grid>
-
-                <Grid item xs={12} md={4}>
-                  <Field
-                    label="Joining Date"
-                    name="joiningDate"
-                    type="date"
-                    value={form.joiningDate}
-                    onChange={handleChange}
-                    icon={<EventOutlined />}
-                  />
-                </Grid>
-
-                <Grid item xs={12} md={4}>
-                  <Field
-                    label="Experience Years"
-                    name="experienceYears"
-                    type="number"
-                    value={form.experienceYears}
-                    onChange={handleChange}
-                    icon={<WorkHistoryOutlined />}
-                    error={!!errors.experienceYears}
-                    helperText={errors.experienceYears}
-                  />
-                </Grid>
-              </Grid>
-
-              {/* IDENTITY */}
-
-              <SectionTitle>Identity & Personal</SectionTitle>
-
-              <Grid container spacing={2}>
-                <Grid item xs={12} md={6}>
-                  <Field
-                    label="Aadhar Number"
-                    name="aadharNumber"
-                    value={form.aadharNumber}
-                    onChange={handleChange}
-                    icon={<FingerprintOutlined />}
-                    inputProps={{
-                      maxLength: 12,
-                    }}
-                    error={!!errors.aadharNumber}
-                    helperText={errors.aadharNumber}
-                  />
-                </Grid>
-
-                <Grid item xs={12} md={6}>
-                  <Field
-                    label="PAN Number"
-                    name="panNumber"
-                    value={form.panNumber}
-                    onChange={handleChange}
-                    inputProps={{
-                      maxLength: 10,
-                    }}
-                    error={!!errors.panNumber}
-                    helperText={errors.panNumber}
-                  />
-                </Grid>
-
-                <Grid item xs={12} md={4}>
-                  <Field
-                    label="Nationality"
-                    name="nationality"
-                    value={form.nationality}
-                    onChange={handleChange}
-                    icon={<PublicOutlined />}
-                  />
-                </Grid>
-
-                <Grid item xs={12} md={4}>
-                  <TextField
-                    fullWidth
-                    select
-                    label="Category"
-                    name="category"
-                    value={form.category}
-                    onChange={handleChange}
-                  >
-                    <MenuItem value="">Select</MenuItem>
-
-                    {["GENERAL", "OBC", "SC", "ST", "EWS"].map((x) => (
-                      <MenuItem key={x} value={x}>
-                        {x}
-                      </MenuItem>
-                    ))}
-                  </TextField>
-                </Grid>
-
-                <Grid item xs={12} md={4}>
-                  <Field
-                    label="Religion"
-                    name="religion"
-                    value={form.religion}
-                    onChange={handleChange}
-                  />
-                </Grid>
-
-                <Grid item xs={12} md={4}>
-                  <Field
-                    label="Date of Birth"
-                    name="dateOfBirth"
-                    type="date"
-                    value={form.dateOfBirth}
-                    onChange={handleChange}
-                  />
-                </Grid>
-
-                <Grid item xs={12} md={4}>
-                  <TextField
-                    fullWidth
-                    select
-                    label="Gender"
-                    name="gender"
-                    value={form.gender}
-                    onChange={handleChange}
-                  >
-                    <MenuItem value="">Select</MenuItem>
-                    <MenuItem value="MALE">Male</MenuItem>
-                    <MenuItem value="FEMALE">Female</MenuItem>
-                    <MenuItem value="OTHER">Other</MenuItem>
-                  </TextField>
-                </Grid>
-
-                <Grid item xs={12} md={4}>
-                  <TextField
-                    fullWidth
-                    select
-                    label="Blood Group"
-                    name="bloodGroup"
-                    value={form.bloodGroup}
-                    onChange={handleChange}
-                  >
-                    <MenuItem value="">Select</MenuItem>
-
-                    {["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map(
-                      (x) => (
-                        <MenuItem key={x} value={x}>
-                          {x}
-                        </MenuItem>
-                      ),
-                    )}
-                  </TextField>
-                </Grid>
-
-                <Grid item xs={12} md={4}>
-                  <TextField
-                    fullWidth
-                    select
-                    label="Marital Status"
-                    name="maritalStatus"
-                    value={form.maritalStatus}
-                    onChange={handleChange}
-                  >
-                    <MenuItem value="">Select</MenuItem>
-
-                    <MenuItem value="SINGLE">Single</MenuItem>
-
-                    <MenuItem value="MARRIED">Married</MenuItem>
-
-                    <MenuItem value="DIVORCED">Divorced</MenuItem>
-
-                    <MenuItem value="WIDOWED">Widowed</MenuItem>
-                  </TextField>
-                </Grid>
-              </Grid>
-
-              {/* EMERGENCY */}
-
-              <SectionTitle>Emergency Contact</SectionTitle>
-
-              <Grid container spacing={2}>
-                <Grid item xs={12} md={4}>
-                  <Field
-                    label="Contact Name"
-                    name="emergencyName"
-                    value={form.emergencyName}
-                    onChange={handleChange}
-                    icon={<ContactEmergencyOutlined />}
-                  />
-                </Grid>
-
-                <Grid item xs={12} md={4}>
-                  <Field
-                    label="Contact Phone"
-                    name="emergencyPhone"
-                    value={form.emergencyPhone}
-                    onChange={handleChange}
-                  />
-                </Grid>
-
-                <Grid item xs={12} md={4}>
-                  <Field
-                    label="Relation"
-                    name="emergencyRelation"
-                    value={form.emergencyRelation}
-                    onChange={handleChange}
-                  />
-                </Grid>
-              </Grid>
-
-              {/* PAYROLL */}
-
-              <SectionTitle>Bank / Payroll</SectionTitle>
-
-              <Grid container spacing={2}>
-                <Grid item xs={12} md={6}>
-                  <Field
-                    label="Bank Account"
-                    name="bankAccount"
-                    value={form.bankAccount}
-                    onChange={handleChange}
-                    icon={<AccountBalanceOutlined />}
-                  />
-                </Grid>
-
-                <Grid item xs={12} md={6}>
-                  <Field
-                    label="IFSC"
-                    name="ifsc"
-                    value={form.ifsc}
-                    onChange={handleChange}
-                  />
-                </Grid>
-
-                <Grid item xs={12} md={6}>
-                  <Field
-                    label="Bank Name"
-                    name="bankName"
-                    value={form.bankName}
-                    onChange={handleChange}
-                  />
-                </Grid>
-
-                <Grid item xs={12} md={6}>
-                  <Field
-                    label="Account Holder Name"
-                    name="accountHolderName"
-                    value={form.accountHolderName}
-                    onChange={handleChange}
-                  />
-                </Grid>
-              </Grid>
-
-              <Divider sx={{ my: 3 }} />
-
-              <Button
-                fullWidth
-                variant="contained"
-                startIcon={<SaveOutlined />}
-                onClick={handleCreate}
-                disabled={creating}
-                sx={{
-                  py: 1.3,
-                  textTransform: "none",
-                  fontWeight: 700,
-                }}
-              >
-                {creating ? "Creating..." : "Create Teacher"}
-              </Button>
-            </CardContent>
-          </Card>
-        </Grid>
-
-        {/* ==============================================
-            TEACHERS TABLE
-        ============================================== */}
-
-        <Grid item xs={12} lg={5}>
-          <Card
-            elevation={0}
-            sx={{
-              border: "1px solid #e2e8f0",
-              borderRadius: 3,
-            }}
-          >
-            <CardContent>
-              <Stack direction="row" alignItems="center" spacing={1} mb={2}>
-                <GroupsIcon color="primary" />
-
-                <Typography variant="h6" fontWeight={700}>
-                  All Teachers
-                </Typography>
-
-                <Chip label={teachers.length} size="small" color="primary" />
-              </Stack>
-
-              <Divider sx={{ mb: 2 }} />
-
-              <Box
-                sx={{
-                  overflowX: "auto",
-                }}
-              >
-                <Table size="small">
-                  <TableHead>
-                    <TableRow
-                      sx={{
-                        bgcolor: "#f8fafc",
-                      }}
-                    >
-                      <TableCell>
-                        <b>Name</b>
-                      </TableCell>
-
-                      <TableCell>
-                        <b>Employee ID</b>
-                      </TableCell>
-
-                      <TableCell>
-                        <b>Status</b>
-                      </TableCell>
-
-                      <TableCell align="right">
-                        <b>Actions</b>
-                      </TableCell>
-                    </TableRow>
-                  </TableHead>
-
-                  <TableBody>
-                    {isLoading && (
-                      <TableRow>
-                        <TableCell colSpan={4} align="center">
-                          <CircularProgress size={25} />
-                        </TableCell>
-                      </TableRow>
-                    )}
-
-                    {!isLoading &&
-                      teachers.map((teacher) => (
-                        <TableRow key={teacher._id} hover>
-                          <TableCell>
-                            <Typography fontWeight={600} variant="body2">
-                              {teacher.user?.name || "—"}
-                            </Typography>
-
-                            <Typography
-                              variant="caption"
-                              color="text.secondary"
-                            >
-                              {teacher.user?.email || "—"}
-                            </Typography>
-                          </TableCell>
-
-                          <TableCell>
-                            <Chip
-                              label={teacher.employeeId || "—"}
-                              size="small"
-                              variant="outlined"
-                            />
-                          </TableCell>
-
-                          <TableCell>
-                            {/* FIX: was showing teacher.user?.isActive
-                                (login enabled/disabled) labelled as
-                                "Active"/"Inactive" — conflates the login
-                                flag with the teacher's actual `status`
-                                (ACTIVE/LEFT) field. Now shows the real
-                                profile status, matching what the edit
-                                dialog's new Status field controls. */}
-                            <Chip
-                              label={teacher.status || "ACTIVE"}
-                              size="small"
-                              color={
-                                teacher.status === "LEFT"
-                                  ? "default"
-                                  : "success"
-                              }
-                            />
-                          </TableCell>
-
-                          <TableCell align="right">
-                            <Tooltip title="View">
-                              <IconButton
-                                size="small"
-                                onClick={() => setViewTeacher(teacher)}
-                              >
-                                <VisibilityOutlined />
-                              </IconButton>
-                            </Tooltip>
-
-                            <Tooltip title="Edit">
-                              <IconButton
-                                size="small"
-                                color="primary"
-                                onClick={() => handleEditOpen(teacher)}
-                              >
-                                <EditOutlined />
-                              </IconButton>
-                            </Tooltip>
-
-                            <Tooltip title="Documents">
-                              <IconButton
-                                size="small"
-                                color="secondary"
-                                onClick={() => setDocumentTeacher(teacher)}
-                              >
-                                <UploadFileOutlined />
-                              </IconButton>
-                            </Tooltip>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-
-                    {!isLoading && teachers.length === 0 && (
-                      <TableRow>
-                        <TableCell
-                          colSpan={4}
-                          align="center"
-                          sx={{
-                            py: 5,
-                          }}
-                        >
-                          No teachers found
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </Box>
-            </CardContent>
-          </Card>
-        </Grid>
-      </Grid>
-
-      {/* ==================================================
-          VIEW DIALOG
-      ================================================== */}
-
+      <Stack
+        direction={{ xs: "column", sm: "row" }}
+        justifyContent="space-between"
+        alignItems={{ xs: "flex-start", sm: "center" }}
+        spacing={2}
+        sx={{ mb: 3 }}
+      >
+        <Box>
+          <Typography variant="h5" fontWeight={800} sx={{ fontSize: { xs: 20, sm: 24 } }}>
+            Teacher Management
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            Create, view, edit and manage complete teacher information.
+          </Typography>
+        </Box>
+
+        <Button
+          variant="contained"
+          startIcon={<PersonAddOutlined />}
+          onClick={handleOpenCreate}
+          sx={{ textTransform: "none", fontWeight: 700, width: { xs: "100%", sm: "auto" } }}
+        >
+          Create Teacher
+        </Button>
+      </Stack>
+
+      {/* TABLE */}
+      <Paper elevation={0} sx={{ border: "1px solid #e2e8f0", borderRadius: 3, overflow: "hidden" }}>
+        <Stack direction="row" alignItems="center" spacing={1} sx={{ p: 2 }}>
+          <GroupsIcon color="primary" />
+          <Typography variant="h6" fontWeight={700}>All Teachers</Typography>
+          <Chip label={teachers.length} size="small" color="primary" />
+        </Stack>
+
+        <Divider />
+
+        <Box sx={{ overflowX: "auto" }}>
+          <Table size="small" sx={{ minWidth: 720 }}>
+            <TableHead>
+              <TableRow sx={{ bgcolor: "#f8fafc" }}>
+                <TableCell><b>Name</b></TableCell>
+                <TableCell><b>School</b></TableCell>
+                <TableCell><b>Employee ID</b></TableCell>
+                <TableCell><b>Status</b></TableCell>
+                <TableCell><b>Verification</b></TableCell>
+                <TableCell align="right"><b>Actions</b></TableCell>
+              </TableRow>
+            </TableHead>
+
+            <TableBody>
+              {isLoading && (
+                <TableRow>
+                  <TableCell colSpan={6} align="center" sx={{ py: 4 }}>
+                    <CircularProgress size={25} />
+                  </TableCell>
+                </TableRow>
+              )}
+
+              {!isLoading &&
+                teachers.map((teacher) => (
+                  <TableRow key={teacher._id} hover>
+                    <TableCell>
+                      <Typography fontWeight={600} variant="body2">
+                        {teacher.user?.name || "—"}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        {teacher.user?.email || "—"}
+                      </Typography>
+                    </TableCell>
+
+                    <TableCell>
+                      <Typography variant="body2">{teacher.school?.name || "—"}</Typography>
+                    </TableCell>
+
+                    <TableCell>
+                      <Chip label={teacher.employeeId || "—"} size="small" variant="outlined" />
+                    </TableCell>
+
+                    <TableCell>
+                      <Chip
+                        label={teacher.status || "ACTIVE"}
+                        size="small"
+                        color={teacher.status === "LEFT" ? "default" : "success"}
+                      />
+                    </TableCell>
+
+                    <TableCell>
+                      <Chip
+                        label={teacher.profileStatus || "PENDING"}
+                        size="small"
+                        color={
+                          teacher.profileStatus === "VERIFIED"
+                            ? "success"
+                            : teacher.profileStatus === "REJECTED"
+                              ? "error"
+                              : "warning"
+                        }
+                        variant="outlined"
+                      />
+                    </TableCell>
+
+                    <TableCell align="right">
+                      <Stack direction="row" spacing={0.5} justifyContent="flex-end">
+                        <Tooltip title="View">
+                          <IconButton size="small" onClick={() => setViewTeacher(teacher)}>
+                            <VisibilityOutlined fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+
+                        <Tooltip title="Edit">
+                          <IconButton size="small" color="primary" onClick={() => handleOpenEdit(teacher)}>
+                            <EditOutlined fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+
+                        <Tooltip title="Documents">
+                          <IconButton size="small" color="secondary" onClick={() => setDocumentTeacher(teacher)}>
+                            <UploadFileOutlined fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      </Stack>
+                    </TableCell>
+                  </TableRow>
+                ))}
+
+              {!isLoading && teachers.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={6} align="center" sx={{ py: 5 }}>
+                    No teachers found
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </Box>
+      </Paper>
+
+      {/* CREATE / EDIT DIALOG — unified */}
+      <TeacherFormDialog
+        open={Boolean(formMode)}
+        mode={formMode}
+        form={form}
+        errors={errors}
+        onChange={handleChange}
+        onClose={handleCloseForm}
+        onSubmit={handleSubmit}
+        isPending={isPending}
+        schools={schools}
+      />
+
+      {/* VIEW DIALOG */}
       <TeacherViewDialog teacher={viewTeacher} onClose={() => setViewTeacher(null)} />
 
-      {/* ==================================================
-          EDIT DIALOG
-      ================================================== */}
-
-      <Dialog
-        open={!!editTeacher}
-        onClose={() => setEditTeacher(null)}
-        fullWidth
-        maxWidth="md"
-      >
-        <DialogTitle>Edit Teacher</DialogTitle>
-
-        <DialogContent dividers>
-          <Grid container spacing={2} sx={{ pt: 1 }}>
-            {[
-              ["name", "Name"],
-              ["email", "Email"],
-              ["qualification", "Qualification"],
-              ["specialization", "Specialization"],
-              ["phone", "Phone"],
-              ["alternatePhone", "Alternate Phone"],
-              ["personalEmail", "Personal Email"],
-              ["employeeId", "Employee ID"],
-              ["experienceYears", "Experience Years"],
-              ["aadharNumber", "Aadhar Number"],
-              ["panNumber", "PAN Number"],
-              ["nationality", "Nationality"],
-              ["religion", "Religion"],
-              ["street", "Street"],
-              ["city", "City"],
-              ["state", "State"],
-              ["pincode", "Pincode"],
-              ["emergencyName", "Emergency Name"],
-              ["emergencyPhone", "Emergency Phone"],
-              ["emergencyRelation", "Emergency Relation"],
-              ["bankAccount", "Bank Account"],
-              ["ifsc", "IFSC"],
-              ["bankName", "Bank Name"],
-              ["accountHolderName", "Account Holder Name"],
-            ].map(([name, label]) => (
-              <Grid item xs={12} md={6} key={name}>
-                <TextField
-                  fullWidth
-                  label={label}
-                  name={name}
-                  value={form[name] ?? ""}
-                  onChange={handleChange}
-                />
-              </Grid>
-            ))}
-
-            <Grid item xs={12} md={6}>
-              <TextField
-                fullWidth
-                type="date"
-                label="Joining Date"
-                name="joiningDate"
-                value={form.joiningDate}
-                onChange={handleChange}
-                InputLabelProps={{
-                  shrink: true,
-                }}
-              />
-            </Grid>
-
-            <Grid item xs={12} md={6}>
-              <TextField
-                fullWidth
-                type="date"
-                label="Date of Birth"
-                name="dateOfBirth"
-                value={form.dateOfBirth}
-                onChange={handleChange}
-                InputLabelProps={{
-                  shrink: true,
-                }}
-              />
-            </Grid>
-
-            <Grid item xs={12} md={4}>
-              <TextField
-                fullWidth
-                select
-                label="Employment Type"
-                name="employmentType"
-                value={form.employmentType}
-                onChange={handleChange}
-              >
-                <MenuItem value="FULL_TIME">Full Time</MenuItem>
-
-                <MenuItem value="PART_TIME">Part Time</MenuItem>
-
-                <MenuItem value="CONTRACT">Contract</MenuItem>
-
-                <MenuItem value="GUEST">Guest</MenuItem>
-              </TextField>
-            </Grid>
-
-            {/* FIX: new field — see getFormFromTeacher/getPayload notes.
-                Lets an admin actually change a teacher's status from
-                here, which was previously impossible from this dialog
-                despite the backend fully supporting it (and syncing the
-                teacher's login access accordingly). */}
-            <Grid item xs={12} md={4}>
-              <TextField
-                fullWidth
-                select
-                label="Status"
-                name="status"
-                value={form.status}
-                onChange={handleChange}
-              >
-                <MenuItem value="ACTIVE">Active</MenuItem>
-                <MenuItem value="LEFT">Left</MenuItem>
-              </TextField>
-            </Grid>
-
-            <Grid item xs={12} md={4}>
-              <TextField
-                fullWidth
-                select
-                label="Gender"
-                name="gender"
-                value={form.gender}
-                onChange={handleChange}
-              >
-                <MenuItem value="">Select</MenuItem>
-                <MenuItem value="MALE">Male</MenuItem>
-                <MenuItem value="FEMALE">Female</MenuItem>
-                <MenuItem value="OTHER">Other</MenuItem>
-              </TextField>
-            </Grid>
-
-            <Grid item xs={12} md={4}>
-              <TextField
-                fullWidth
-                select
-                label="Category"
-                name="category"
-                value={form.category}
-                onChange={handleChange}
-              >
-                {["", "GENERAL", "OBC", "SC", "ST", "EWS"].map((x) => (
-                  <MenuItem key={x || "empty"} value={x}>
-                    {x || "Select"}
-                  </MenuItem>
-                ))}
-              </TextField>
-            </Grid>
-
-            <Grid item xs={12} md={6}>
-              <TextField
-                fullWidth
-                select
-                label="Blood Group"
-                name="bloodGroup"
-                value={form.bloodGroup}
-                onChange={handleChange}
-              >
-                {["", "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map(
-                  (x) => (
-                    <MenuItem key={x || "empty"} value={x}>
-                      {x || "Select"}
-                    </MenuItem>
-                  ),
-                )}
-              </TextField>
-            </Grid>
-
-            <Grid item xs={12} md={6}>
-              <TextField
-                fullWidth
-                select
-                label="Marital Status"
-                name="maritalStatus"
-                value={form.maritalStatus}
-                onChange={handleChange}
-              >
-                {["", "SINGLE", "MARRIED", "DIVORCED", "WIDOWED"].map((x) => (
-                  <MenuItem key={x || "empty"} value={x}>
-                    {x || "Select"}
-                  </MenuItem>
-                ))}
-              </TextField>
-            </Grid>
-          </Grid>
-        </DialogContent>
-
-        <DialogActions>
-          <Button onClick={() => setEditTeacher(null)}>Cancel</Button>
-
-          <Button variant="contained" onClick={handleUpdate} disabled={updating}>
-            {updating ? "Saving..." : "Save Changes"}
-          </Button>
-        </DialogActions>
-      </Dialog>
-
-      {/* ==================================================
-          DOCUMENT DIALOG
-      ================================================== */}
-
-      <Dialog
-        open={!!documentTeacher}
-        onClose={() => {
-          setDocumentTeacher(null);
-          setDocumentFile(null);
-          setDocumentName("");
-          setDocumentType("aadharCard");
-          setErrors((prev) => ({ ...prev, documentName: "" }));
-        }}
-        fullWidth
-        maxWidth="sm"
-      >
+      {/* DOCUMENT DIALOG */}
+      <Dialog open={!!documentTeacher} onClose={closeDocumentDialog} fullWidth maxWidth="sm" fullScreen={isMobile}>
         <DialogTitle>Teacher Documents</DialogTitle>
 
         <DialogContent>
@@ -1582,10 +1188,6 @@ export default function TeachersPage() {
             Teacher: <b>{documentTeacher?.user?.name}</b>
           </Typography>
 
-          {/* FIX: new — this dialog previously only had an upload form.
-              With no way to see or remove existing documents, the
-              delete-document backend endpoint added earlier had no path
-              to be used from the UI at all. */}
           {documentTeacherDocs.length > 0 && (
             <Stack spacing={1} sx={{ mb: 2.5 }}>
               {documentTeacherDocs.map((doc) => (
@@ -1594,18 +1196,10 @@ export default function TeachersPage() {
                   direction="row"
                   alignItems="center"
                   justifyContent="space-between"
-                  sx={{
-                    p: 1,
-                    borderRadius: 1.5,
-                    bgcolor: "#f8fafc",
-                    border: "1px solid #eef0f3",
-                  }}
+                  sx={{ p: 1, borderRadius: 1.5, bgcolor: "#f8fafc", border: "1px solid #eef0f3" }}
                 >
-                  <Stack direction="row" spacing={1} alignItems="center">
-                    <DescriptionOutlined
-                      fontSize="small"
-                      sx={{ color: "#3150fd" }}
-                    />
+                  <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
+                    <DescriptionOutlined fontSize="small" sx={{ color: "#3150fd" }} />
                     <Button
                       size="small"
                       href={doc.url}
@@ -1617,12 +1211,7 @@ export default function TeachersPage() {
                     </Button>
                   </Stack>
 
-                  <IconButton
-                    size="small"
-                    onClick={() => handleDocumentDelete(doc)}
-                    disabled={deletingDocument}
-                    sx={{ color: "#dc2626" }}
-                  >
+                  <IconButton size="small" onClick={() => handleDocumentDelete(doc)} disabled={deletingDocument} sx={{ color: "#dc2626" }}>
                     <DeleteOutline fontSize="small" />
                   </IconButton>
                 </Stack>
@@ -1633,17 +1222,9 @@ export default function TeachersPage() {
           <Divider sx={{ mb: 2.5 }} />
 
           <Stack spacing={2}>
-            <TextField
-              fullWidth
-              select
-              label="Document Type"
-              value={documentType}
-              onChange={(e) => setDocumentType(e.target.value)}
-            >
+            <TextField fullWidth select label="Document Type" value={documentType} onChange={(e) => setDocumentType(e.target.value)}>
               {documentTypes.map((doc) => (
-                <MenuItem key={doc.value} value={doc.value}>
-                  {doc.label}
-                </MenuItem>
+                <MenuItem key={doc.value} value={doc.value}>{doc.label}</MenuItem>
               ))}
             </TextField>
 
@@ -1654,76 +1235,27 @@ export default function TeachersPage() {
                 value={documentName}
                 onChange={(e) => {
                   setDocumentName(e.target.value);
-                  if (errors.documentName) {
-                    setErrors((prev) => ({ ...prev, documentName: "" }));
-                  }
+                  if (documentErrors.documentName) setDocumentErrors((prev) => ({ ...prev, documentName: "" }));
                 }}
-                error={!!errors.documentName}
-                helperText={errors.documentName}
+                error={!!documentErrors.documentName}
+                helperText={documentErrors.documentName}
               />
             )}
 
-            <Button
-              component="label"
-              variant="outlined"
-              startIcon={<UploadFileOutlined />}
-            >
+            <Button component="label" variant="outlined" startIcon={<UploadFileOutlined />}>
               {documentFile ? documentFile.name : "Choose File"}
-
-              <input
-                hidden
-                type="file"
-                onChange={(e) =>
-                  setDocumentFile(e.target.files?.[0] || null)
-                }
-              />
+              <input hidden type="file" onChange={(e) => setDocumentFile(e.target.files?.[0] || null)} />
             </Button>
           </Stack>
         </DialogContent>
 
         <DialogActions>
-          <Button
-            onClick={() => {
-              setDocumentTeacher(null);
-              setDocumentFile(null);
-              setDocumentName("");
-              setDocumentType("aadharCard");
-              setErrors((prev) => ({ ...prev, documentName: "" }));
-            }}
-          >
-            Close
-          </Button>
-
-          <Button
-            variant="contained"
-            disabled={uploading || !documentFile}
-            onClick={handleDocumentUpload}
-          >
+          <Button onClick={closeDocumentDialog}>Close</Button>
+          <Button variant="contained" disabled={uploading || !documentFile} onClick={handleDocumentUpload}>
             {uploading ? "Uploading..." : "Upload"}
           </Button>
         </DialogActions>
       </Dialog>
-    </Box>
-  );
-}
-
-// ======================================================
-// SECTION TITLE
-// ======================================================
-
-function SectionTitle({ children }) {
-  return (
-    <Box
-      sx={{
-        mt: 3,
-        mb: 2,
-        pb: 1,
-        borderBottom: "1px solid #e2e8f0",
-      }}
-    >
-      <Typography fontSize={13} fontWeight={800} color="#475569">
-        {children}
-      </Typography>
     </Box>
   );
 }
@@ -1736,18 +1268,12 @@ function TeacherViewDialog({ teacher, onClose }) {
   if (!teacher) return null;
 
   const address = teacher.address || {};
-
   const emergency = teacher.emergencyContact || {};
 
   const Row = ({ label, value }) => (
     <Box>
-      <Typography variant="caption" color="text.secondary">
-        {label}
-      </Typography>
-
-      <Typography variant="body2" fontWeight={600}>
-        {value || "—"}
-      </Typography>
+      <Typography variant="caption" color="text.secondary">{label}</Typography>
+      <Typography variant="body2" fontWeight={600}>{value || "—"}</Typography>
     </Box>
   );
 
@@ -1756,226 +1282,97 @@ function TeacherViewDialog({ teacher, onClose }) {
       <DialogTitle>
         <Stack direction="row" justifyContent="space-between" alignItems="center">
           <Box>
-            <Typography variant="h6" fontWeight={800}>
-              {teacher.user?.name || "Teacher Profile"}
-            </Typography>
-
-            <Typography variant="body2" color="text.secondary">
-              Complete teacher information
-            </Typography>
+            <Typography variant="h6" fontWeight={800}>{teacher.user?.name || "Teacher Profile"}</Typography>
+            <Typography variant="body2" color="text.secondary">Complete teacher information</Typography>
           </Box>
-
-          <IconButton onClick={onClose}>
-            <CloseOutlined />
-          </IconButton>
+          <IconButton onClick={onClose}><CloseOutlined /></IconButton>
         </Stack>
       </DialogTitle>
 
       <DialogContent dividers>
-        <Tabs value={0} sx={{ mb: 3 }}>
-          <Tab label="Profile" />
-        </Tabs>
-
         <Grid container spacing={3}>
           <Grid item xs={12}>
-            <Typography fontWeight={800} sx={{ mb: 1.5 }}>
-              Basic Information
-            </Typography>
-
+            <Typography fontWeight={800} sx={{ mb: 1.5 }}>Basic Information</Typography>
             <Grid container spacing={2}>
-              <Grid item xs={12} sm={6}>
-                <Row label="Name" value={teacher.user?.name} />
-              </Grid>
-
-              <Grid item xs={12} sm={6}>
-                <Row label="Email" value={teacher.user?.email} />
-              </Grid>
-
-              <Grid item xs={12} sm={6}>
-                <Row label="Phone" value={teacher.phone} />
-              </Grid>
-
-              <Grid item xs={12} sm={6}>
-                <Row label="Personal Email" value={teacher.personalEmail} />
-              </Grid>
+              <Grid item xs={12} sm={6}><Row label="Name" value={teacher.user?.name} /></Grid>
+              <Grid item xs={12} sm={6}><Row label="Email" value={teacher.user?.email} /></Grid>
+              <Grid item xs={12} sm={6}><Row label="Phone" value={teacher.phone} /></Grid>
+              <Grid item xs={12} sm={6}><Row label="Personal Email" value={teacher.personalEmail} /></Grid>
+              <Grid item xs={12} sm={6}><Row label="School" value={teacher.school?.name} /></Grid>
             </Grid>
           </Grid>
 
-          <Grid item xs={12}>
-            <Divider />
-          </Grid>
+          <Grid item xs={12}><Divider /></Grid>
 
           <Grid item xs={12}>
-            <Typography fontWeight={800} sx={{ mb: 1.5 }}>
-              Professional
-            </Typography>
-
+            <Typography fontWeight={800} sx={{ mb: 1.5 }}>Professional</Typography>
             <Grid container spacing={2}>
+              <Grid item xs={12} sm={6}><Row label="Qualification" value={teacher.qualification} /></Grid>
+              <Grid item xs={12} sm={6}><Row label="Specialization" value={teacher.specialization} /></Grid>
+              <Grid item xs={12} sm={6}><Row label="Employment Type" value={teacher.employmentType} /></Grid>
+              <Grid item xs={12} sm={6}><Row label="Employee ID" value={teacher.employeeId} /></Grid>
               <Grid item xs={12} sm={6}>
-                <Row label="Qualification" value={teacher.qualification} />
+                <Row label="Experience" value={teacher.experienceYears ? `${teacher.experienceYears} years` : "—"} />
               </Grid>
-
               <Grid item xs={12} sm={6}>
-                <Row label="Specialization" value={teacher.specialization} />
+                <Row label="Joining Date" value={teacher.joiningDate ? new Date(teacher.joiningDate).toLocaleDateString() : "—"} />
               </Grid>
-
-              <Grid item xs={12} sm={6}>
-                <Row label="Employment Type" value={teacher.employmentType} />
-              </Grid>
-
-              <Grid item xs={12} sm={6}>
-                <Row label="Employee ID" value={teacher.employeeId} />
-              </Grid>
-
-              <Grid item xs={12} sm={6}>
-                <Row
-                  label="Experience"
-                  value={
-                    teacher.experienceYears
-                      ? `${teacher.experienceYears} years`
-                      : "—"
-                  }
-                />
-              </Grid>
-
-              <Grid item xs={12} sm={6}>
-                <Row
-                  label="Joining Date"
-                  value={
-                    teacher.joiningDate
-                      ? new Date(teacher.joiningDate).toLocaleDateString()
-                      : "—"
-                  }
-                />
-              </Grid>
-
-              <Grid item xs={12} sm={6}>
-                <Row label="Status" value={teacher.status} />
-              </Grid>
-            </Grid>
-          </Grid>
-
-          <Grid item xs={12}>
-            <Divider />
-          </Grid>
-
-          <Grid item xs={12}>
-            <Typography fontWeight={800} sx={{ mb: 1.5 }}>
-              Address
-            </Typography>
-
-            <Grid container spacing={2}>
+              <Grid item xs={12} sm={6}><Row label="Status" value={teacher.status} /></Grid>
+              <Grid item xs={12} sm={6}><Row label="Verification Status" value={teacher.profileStatus} /></Grid>
               <Grid item xs={12}>
-                <Row label="Street" value={address.street} />
-              </Grid>
-
-              <Grid item xs={12} sm={4}>
-                <Row label="City" value={address.city} />
-              </Grid>
-
-              <Grid item xs={12} sm={4}>
-                <Row label="State" value={address.state} />
-              </Grid>
-
-              <Grid item xs={12} sm={4}>
-                <Row label="Pincode" value={address.pincode} />
+                <Row label="Subjects" value={teacher.subjects?.length ? teacher.subjects.join(", ") : "—"} />
               </Grid>
             </Grid>
           </Grid>
 
-          <Grid item xs={12}>
-            <Divider />
-          </Grid>
+          <Grid item xs={12}><Divider /></Grid>
 
           <Grid item xs={12}>
-            <Typography fontWeight={800} sx={{ mb: 1.5 }}>
-              Identity
-            </Typography>
-
+            <Typography fontWeight={800} sx={{ mb: 1.5 }}>Address</Typography>
             <Grid container spacing={2}>
-              <Grid item xs={12} sm={6}>
-                <Row label="Aadhar" value={teacher.aadharNumber} />
-              </Grid>
-
-              <Grid item xs={12} sm={6}>
-                <Row label="PAN" value={teacher.panNumber} />
-              </Grid>
-
-              <Grid item xs={12} sm={4}>
-                <Row label="Nationality" value={teacher.nationality} />
-              </Grid>
-
-              <Grid item xs={12} sm={4}>
-                <Row label="Category" value={teacher.category} />
-              </Grid>
-
-              <Grid item xs={12} sm={4}>
-                <Row label="Religion" value={teacher.religion} />
-              </Grid>
-
-              <Grid item xs={12} sm={4}>
-                <Row label="Gender" value={teacher.gender} />
-              </Grid>
-
-              <Grid item xs={12} sm={4}>
-                <Row label="Blood Group" value={teacher.bloodGroup} />
-              </Grid>
-
-              <Grid item xs={12} sm={4}>
-                <Row label="Marital Status" value={teacher.maritalStatus} />
-              </Grid>
+              <Grid item xs={12}><Row label="Street" value={address.street} /></Grid>
+              <Grid item xs={12} sm={4}><Row label="City" value={address.city} /></Grid>
+              <Grid item xs={12} sm={4}><Row label="State" value={address.state} /></Grid>
+              <Grid item xs={12} sm={4}><Row label="Pincode" value={address.pincode} /></Grid>
             </Grid>
           </Grid>
 
-          <Grid item xs={12}>
-            <Divider />
-          </Grid>
+          <Grid item xs={12}><Divider /></Grid>
 
           <Grid item xs={12}>
-            <Typography fontWeight={800} sx={{ mb: 1.5 }}>
-              Emergency Contact
-            </Typography>
-
+            <Typography fontWeight={800} sx={{ mb: 1.5 }}>Identity</Typography>
             <Grid container spacing={2}>
-              <Grid item xs={12} sm={4}>
-                <Row label="Name" value={emergency.name} />
-              </Grid>
-
-              <Grid item xs={12} sm={4}>
-                <Row label="Phone" value={emergency.phone} />
-              </Grid>
-
-              <Grid item xs={12} sm={4}>
-                <Row label="Relation" value={emergency.relation} />
-              </Grid>
+              <Grid item xs={12} sm={6}><Row label="Aadhar" value={teacher.aadharNumber} /></Grid>
+              <Grid item xs={12} sm={6}><Row label="PAN" value={teacher.panNumber} /></Grid>
+              <Grid item xs={12} sm={4}><Row label="Nationality" value={teacher.nationality} /></Grid>
+              <Grid item xs={12} sm={4}><Row label="Category" value={teacher.category} /></Grid>
+              <Grid item xs={12} sm={4}><Row label="Religion" value={teacher.religion} /></Grid>
+              <Grid item xs={12} sm={4}><Row label="Gender" value={teacher.gender} /></Grid>
+              <Grid item xs={12} sm={4}><Row label="Blood Group" value={teacher.bloodGroup} /></Grid>
+              <Grid item xs={12} sm={4}><Row label="Marital Status" value={teacher.maritalStatus} /></Grid>
             </Grid>
           </Grid>
 
+          <Grid item xs={12}><Divider /></Grid>
+
           <Grid item xs={12}>
-            <Divider />
+            <Typography fontWeight={800} sx={{ mb: 1.5 }}>Emergency Contact</Typography>
+            <Grid container spacing={2}>
+              <Grid item xs={12} sm={4}><Row label="Name" value={emergency.name} /></Grid>
+              <Grid item xs={12} sm={4}><Row label="Phone" value={emergency.phone} /></Grid>
+              <Grid item xs={12} sm={4}><Row label="Relation" value={emergency.relation} /></Grid>
+            </Grid>
           </Grid>
 
+          <Grid item xs={12}><Divider /></Grid>
+
           <Grid item xs={12}>
-            <Typography fontWeight={800} sx={{ mb: 1.5 }}>
-              Bank Details
-            </Typography>
-
+            <Typography fontWeight={800} sx={{ mb: 1.5 }}>Bank Details</Typography>
             <Grid container spacing={2}>
-              <Grid item xs={12} sm={6}>
-                <Row label="Bank Name" value={teacher.bankName} />
-              </Grid>
-
-              <Grid item xs={12} sm={6}>
-                <Row label="Account Holder" value={teacher.accountHolderName} />
-              </Grid>
-
-              <Grid item xs={12} sm={6}>
-                <Row label="Account Number" value={teacher.bankAccount} />
-              </Grid>
-
-              <Grid item xs={12} sm={6}>
-                <Row label="IFSC" value={teacher.ifsc} />
-              </Grid>
+              <Grid item xs={12} sm={6}><Row label="Bank Name" value={teacher.bankName} /></Grid>
+              <Grid item xs={12} sm={6}><Row label="Account Holder" value={teacher.accountHolderName} /></Grid>
+              <Grid item xs={12} sm={6}><Row label="Account Number" value={teacher.bankAccount} /></Grid>
+              <Grid item xs={12} sm={6}><Row label="IFSC" value={teacher.ifsc} /></Grid>
             </Grid>
           </Grid>
         </Grid>

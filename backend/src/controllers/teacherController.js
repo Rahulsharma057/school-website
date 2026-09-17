@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 
 const User = require("../models/User");
 const TeacherProfile = require("../models/TeacherProfile");
+const Class = require("../models/Class");
 
 const { hashPassword } = require("../services/authService");
 const asyncHandler = require("../helpers/asyncHandler");
@@ -23,19 +24,73 @@ const NESTED_FIELD_KEYS = {
 // COMMON POPULATE
 // ======================================================
 
-const TEACHER_POPULATE = {
-  path: "user",
-  select: "name email role phone isActive createdAt",
-};
+const TEACHER_POPULATE = [
+  {
+    path: "user",
+    select: "name email role phone isActive createdAt",
+  },
+  {
+    path: "school",
+    select: "name address.city",
+  },
+];
+
+// ======================================================
+// ATTACH classTeacherOf (SINGLE PROFILE)
+// ======================================================
+
+async function attachClassTeacherOf(profile) {
+  if (!profile) return profile;
+
+  const plain = profile.toObject ? profile.toObject() : profile;
+
+  const userId = plain.user?._id || plain.user;
+
+  const classDoc = userId
+    ? await Class.findOne({ classTeacher: userId }).select("className").lean()
+    : null;
+
+  return {
+    ...plain,
+    classTeacherOf: classDoc
+      ? { id: classDoc._id, className: classDoc.className }
+      : null,
+  };
+}
+
+// ======================================================
+// ATTACH classTeacherOf (LIST)
+// ======================================================
+
+async function attachClassTeacherOfBulk(profiles) {
+  const userIds = profiles
+    .map((p) => (p.user?._id || p.user)?.toString())
+    .filter(Boolean);
+
+  const classes = await Class.find({ classTeacher: { $in: userIds } })
+    .select("className classTeacher")
+    .lean();
+
+  const classByTeacher = new Map(
+    classes.map((c) => [
+      String(c.classTeacher),
+      { id: c._id, className: c.className },
+    ]),
+  );
+
+  return profiles.map((profile) => {
+    const plain = profile.toObject ? profile.toObject() : profile;
+    const userId = String(plain.user?._id || plain.user || "");
+
+    return {
+      ...plain,
+      classTeacherOf: classByTeacher.get(userId) || null,
+    };
+  });
+}
 
 // ======================================================
 // VALIDATION HELPERS
-// FIX: PHONE_REGEX and PINCODE_REGEX previously did NOT match the
-// validators on the TeacherProfile model. A value could pass every check
-// here, get sent to TeacherProfile.create()/findByIdAndUpdate(), and then
-// fail Mongoose's own schema validation — surfacing as a raw, unhandled
-// ValidationError (typically a confusing 500) instead of the clean 400
-// this function exists to produce. Aligned both regexes to the model's.
 // ======================================================
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -59,6 +114,8 @@ const ALLOWED_EMPLOYMENT_TYPES = [
 
 const ALLOWED_STATUS = ["ACTIVE", "LEFT"];
 
+const ALLOWED_PROFILE_STATUS = ["PENDING", "SUBMITTED", "VERIFIED", "REJECTED"];
+
 const ALLOWED_CATEGORY = ["", "GENERAL", "OBC", "SC", "ST", "EWS"];
 
 const ALLOWED_GENDER = ["", "MALE", "FEMALE", "OTHER"];
@@ -75,13 +132,7 @@ const ALLOWED_BLOOD_GROUP = [
   "O-",
 ];
 
-const ALLOWED_MARITAL_STATUS = [
-  "",
-  "SINGLE",
-  "MARRIED",
-  "DIVORCED",
-  "WIDOWED",
-];
+const ALLOWED_MARITAL_STATUS = ["", "SINGLE", "MARRIED", "DIVORCED", "WIDOWED"];
 
 function isValidDate(value) {
   if (!value) return true;
@@ -103,15 +154,6 @@ function validatePhone(value, fieldName = "phone") {
 
 // ======================================================
 // NORMALIZE IDENTITY / CONTACT FIELDS
-// FIX: was missing entirely. Aadhar numbers are very commonly typed or
-// pasted with spaces ("1234 5678 9012") — the model's schema only
-// auto-trims leading/trailing whitespace, not internal spaces, so a
-// spaced Aadhar would previously pass this controller's validation
-// (which stripped spaces only for the *check*) and then fail at the
-// database layer when the *unstripped* value was actually saved.
-// Mutates `data` in place so both validation and the later
-// pickAllowedUpdates()/direct-assignment code paths see the same
-// cleaned value.
 // ======================================================
 
 function normalizeTeacherData(data = {}) {
@@ -128,9 +170,7 @@ function normalizeTeacherData(data = {}) {
   }
 
   if (data.emergencyContact?.phone) {
-    data.emergencyContact.phone = String(
-      data.emergencyContact.phone,
-    ).trim();
+    data.emergencyContact.phone = String(data.emergencyContact.phone).trim();
   }
 
   if (data.panNumber) {
@@ -141,15 +181,20 @@ function normalizeTeacherData(data = {}) {
     data.ifsc = String(data.ifsc).trim().toUpperCase();
   }
 
+  if (data.subjects !== undefined) {
+    if (typeof data.subjects === "string") {
+      data.subjects = data.subjects
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+  }
+
   return data;
 }
 
 function validateTeacherData(data = {}, { create = false } = {}) {
   const errors = [];
-
-  // ==================================================
-  // REQUIRED CREATE FIELDS
-  // ==================================================
 
   if (create) {
     if (!data.name || !String(data.name).trim()) {
@@ -165,10 +210,6 @@ function validateTeacherData(data = {}, { create = false } = {}) {
     }
   }
 
-  // ==================================================
-  // EMAIL
-  // ==================================================
-
   if (data.email && !EMAIL_REGEX.test(String(data.email).trim())) {
     errors.push("Invalid email address");
   }
@@ -179,10 +220,6 @@ function validateTeacherData(data = {}, { create = false } = {}) {
   ) {
     errors.push("Invalid personal email address");
   }
-
-  // ==================================================
-  // PHONE
-  // ==================================================
 
   const phoneError = validatePhone(data.phone, "Phone");
   if (phoneError) errors.push(phoneError);
@@ -207,10 +244,6 @@ function validateTeacherData(data = {}, { create = false } = {}) {
     }
   }
 
-  // ==================================================
-  // EMPLOYMENT TYPE
-  // ==================================================
-
   if (
     data.employmentType &&
     !ALLOWED_EMPLOYMENT_TYPES.includes(data.employmentType)
@@ -218,17 +251,16 @@ function validateTeacherData(data = {}, { create = false } = {}) {
     errors.push("Invalid employment type");
   }
 
-  // ==================================================
-  // STATUS
-  // ==================================================
-
   if (data.status && !ALLOWED_STATUS.includes(data.status)) {
     errors.push("Invalid teacher status");
   }
 
-  // ==================================================
-  // EXPERIENCE
-  // ==================================================
+  if (
+    data.profileStatus &&
+    !ALLOWED_PROFILE_STATUS.includes(data.profileStatus)
+  ) {
+    errors.push("Invalid profile status");
+  }
 
   if (
     data.experienceYears !== undefined &&
@@ -242,19 +274,11 @@ function validateTeacherData(data = {}, { create = false } = {}) {
     }
   }
 
-  // ==================================================
-  // PINCODE
-  // ==================================================
-
   if (data.address?.pincode) {
     if (!PINCODE_REGEX.test(String(data.address.pincode).trim())) {
       errors.push("Invalid address pincode");
     }
   }
-
-  // ==================================================
-  // AADHAR
-  // ==================================================
 
   if (data.aadharNumber) {
     if (!AADHAR_REGEX.test(String(data.aadharNumber).replace(/\s/g, ""))) {
@@ -262,19 +286,11 @@ function validateTeacherData(data = {}, { create = false } = {}) {
     }
   }
 
-  // ==================================================
-  // PAN
-  // ==================================================
-
   if (data.panNumber) {
     if (!PAN_REGEX.test(String(data.panNumber).trim().toUpperCase())) {
       errors.push("Invalid PAN number");
     }
   }
-
-  // ==================================================
-  // IFSC
-  // ==================================================
 
   if (data.ifsc) {
     if (!IFSC_REGEX.test(String(data.ifsc).trim().toUpperCase())) {
@@ -282,11 +298,10 @@ function validateTeacherData(data = {}, { create = false } = {}) {
     }
   }
 
-  // ==================================================
-  // ENUMS
-  // ==================================================
-
-  if (data.category !== undefined && !ALLOWED_CATEGORY.includes(data.category)) {
+  if (
+    data.category !== undefined &&
+    !ALLOWED_CATEGORY.includes(data.category)
+  ) {
     errors.push("Invalid category");
   }
 
@@ -308,10 +323,6 @@ function validateTeacherData(data = {}, { create = false } = {}) {
     errors.push("Invalid marital status");
   }
 
-  // ==================================================
-  // DATES
-  // ==================================================
-
   if (data.joiningDate && !isValidDate(data.joiningDate)) {
     errors.push("Invalid joining date");
   }
@@ -324,10 +335,6 @@ function validateTeacherData(data = {}, { create = false } = {}) {
     errors.push("Invalid left date");
   }
 
-  // ==================================================
-  // DOB SHOULD NOT BE FUTURE
-  // ==================================================
-
   if (data.dateOfBirth) {
     const dob = new Date(data.dateOfBirth);
 
@@ -336,17 +343,17 @@ function validateTeacherData(data = {}, { create = false } = {}) {
     }
   }
 
+  if (data.school !== undefined && data.school !== null && data.school !== "") {
+    if (!mongoose.Types.ObjectId.isValid(data.school)) {
+      errors.push("Invalid school");
+    }
+  }
+
   return errors;
 }
 
 // ======================================================
 // DUPLICATE-KEY ERROR MESSAGE
-// FIX: TeacherProfile now has partial-unique indexes on employeeId,
-// aadharNumber and panNumber (in addition to the existing email/user
-// uniqueness). Previously every 11000 error was reported with the same
-// generic "Teacher email or profile already exists" message — which
-// would now be actively misleading if, say, an admin re-used an existing
-// employeeId. This inspects which key collided and reports that.
 // ======================================================
 
 const DUPLICATE_FIELD_LABELS = {
@@ -358,9 +365,7 @@ const DUPLICATE_FIELD_LABELS = {
 };
 
 function duplicateKeyMessage(error) {
-  const field = error?.keyPattern
-    ? Object.keys(error.keyPattern)[0]
-    : null;
+  const field = error?.keyPattern ? Object.keys(error.keyPattern)[0] : null;
 
   const label = DUPLICATE_FIELD_LABELS[field] || "This value";
 
@@ -369,9 +374,6 @@ function duplicateKeyMessage(error) {
 
 // ======================================================
 // PICK ALLOWED UPDATES
-// IMPORTANT:
-// Nested fields use dot notation so existing fields
-// don't accidentally get deleted.
 // ======================================================
 
 function pickAllowedUpdates(body = {}, allowedFields = []) {
@@ -382,7 +384,6 @@ function pickAllowedUpdates(body = {}, allowedFields = []) {
       continue;
     }
 
-    // Nested object
     if (NESTED_FIELD_KEYS[field]) {
       const incoming = body[field];
 
@@ -413,19 +414,19 @@ function pickAllowedUpdates(body = {}, allowedFields = []) {
 // ======================================================
 
 exports.createTeacher = asyncHandler(async (req, res) => {
-  // FIX: normalize before validating, so the value validated is the
-  // same value that ends up saved.
   normalizeTeacherData(req.body);
 
   const {
     name,
     email,
     password,
+    school,
 
     qualification,
     specialization,
     employmentType,
     previousInstitutions,
+    subjects,
 
     address,
     phone,
@@ -453,25 +454,23 @@ exports.createTeacher = asyncHandler(async (req, res) => {
     accountHolderName,
   } = req.body;
 
-  // ==================================================
-  // VALIDATION
-  // ==================================================
-
   const validationErrors = validateTeacherData(req.body, { create: true });
 
   if (validationErrors.length > 0) {
-    return res.status(400).json(
-      new ApiResponse(400, null, validationErrors.join(", ")),
-    );
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, validationErrors.join(", ")));
   }
 
   if (
     previousInstitutions !== undefined &&
     !Array.isArray(previousInstitutions)
   ) {
-    return res.status(400).json(
-      new ApiResponse(400, null, "previousInstitutions must be an array"),
-    );
+    return res
+      .status(400)
+      .json(
+        new ApiResponse(400, null, "previousInstitutions must be an array"),
+      );
   }
 
   const normalizedEmail = String(email).trim().toLowerCase();
@@ -481,10 +480,6 @@ exports.createTeacher = asyncHandler(async (req, res) => {
   try {
     session.startTransaction();
 
-    // ==================================================
-    // CHECK EMAIL
-    // ==================================================
-
     const existingUser = await User.findOne({
       email: normalizedEmail,
     }).session(session);
@@ -492,20 +487,12 @@ exports.createTeacher = asyncHandler(async (req, res) => {
     if (existingUser) {
       await session.abortTransaction();
 
-      return res.status(400).json(
-        new ApiResponse(400, null, "Email already registered"),
-      );
+      return res
+        .status(400)
+        .json(new ApiResponse(400, null, "Email already registered"));
     }
 
-    // ==================================================
-    // HASH PASSWORD
-    // ==================================================
-
     const hashedPassword = await hashPassword(password);
-
-    // ==================================================
-    // CREATE USER
-    // ==================================================
 
     const newUser = await User.create(
       [
@@ -523,37 +510,32 @@ exports.createTeacher = asyncHandler(async (req, res) => {
 
     const createdUser = newUser[0];
 
-    // ==================================================
-    // CREATE TEACHER PROFILE
-    // ==================================================
-
     const newProfile = await TeacherProfile.create(
       [
         {
           user: createdUser._id,
 
-          // Professional
+          school: school || null,
+
           qualification: qualification || "",
           specialization: specialization || "",
           employmentType: employmentType || "FULL_TIME",
+          subjects: Array.isArray(subjects) ? subjects : [],
 
           previousInstitutions: Array.isArray(previousInstitutions)
             ? previousInstitutions
             : [],
 
-          // Contact
           address: address || {},
           phone: phone || "",
           alternatePhone: alternatePhone || "",
           personalEmail: personalEmail || "",
           emergencyContact: emergencyContact || {},
 
-          // Employment
           employeeId: employeeId || "",
           joiningDate: joiningDate || null,
           experienceYears: Number(experienceYears) || 0,
 
-          // Identity
           aadharNumber: aadharNumber || "",
           panNumber: panNumber || "",
           nationality: nationality || "Indian",
@@ -564,13 +546,13 @@ exports.createTeacher = asyncHandler(async (req, res) => {
           bloodGroup: bloodGroup || "",
           maritalStatus: maritalStatus || "",
 
-          // Payroll
           bankAccount: bankAccount || "",
           ifsc: ifsc || "",
           bankName: bankName || "",
           accountHolderName: accountHolderName || "",
 
           status: "ACTIVE",
+          profileStatus: "PENDING",
         },
       ],
       { session },
@@ -580,22 +562,24 @@ exports.createTeacher = asyncHandler(async (req, res) => {
 
     createdUser.password = undefined;
 
-    return res.status(201).json(
-      new ApiResponse(
-        201,
-        { user: createdUser, profile: newProfile[0] },
-        "Teacher created successfully",
-      ),
-    );
+    return res
+      .status(201)
+      .json(
+        new ApiResponse(
+          201,
+          { user: createdUser, profile: newProfile[0] },
+          "Teacher created successfully",
+        ),
+      );
   } catch (error) {
     if (session.inTransaction()) {
       await session.abortTransaction();
     }
 
     if (error?.code === 11000) {
-      return res.status(409).json(
-        new ApiResponse(409, null, duplicateKeyMessage(error)),
-      );
+      return res
+        .status(409)
+        .json(new ApiResponse(409, null, duplicateKeyMessage(error)));
     }
 
     throw error;
@@ -614,13 +598,15 @@ exports.getMyTeacherProfile = asyncHandler(async (req, res) => {
   }).populate(TEACHER_POPULATE);
 
   if (!profile) {
-    return res.status(404).json(
-      new ApiResponse(404, null, "Teacher profile not found"),
-    );
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Teacher profile not found"));
   }
 
+  const enriched = await attachClassTeacherOf(profile);
+
   return res.json(
-    new ApiResponse(200, profile, "Teacher profile fetched successfully"),
+    new ApiResponse(200, enriched, "Teacher profile fetched successfully"),
   );
 });
 
@@ -629,38 +615,79 @@ exports.getMyTeacherProfile = asyncHandler(async (req, res) => {
 // ======================================================
 
 exports.updateMyTeacherProfile = asyncHandler(async (req, res) => {
+  const existingProfile = await TeacherProfile.findOne({ user: req.user._id });
+
+  if (!existingProfile) {
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Teacher profile not found"));
+  }
+
+  if (existingProfile.profileStatus === "VERIFIED") {
+    return res
+      .status(403)
+      .json(
+        new ApiResponse(
+          403,
+          null,
+          "Your profile has been verified. Contact the school office to request changes.",
+        ),
+      );
+  }
+
+  normalizeTeacherData(req.body);
+
+  const validationErrors = validateTeacherData(req.body);
+
+  if (validationErrors.length > 0) {
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, validationErrors.join(", ")));
+  }
+
   const updates = pickAllowedUpdates(
     req.body,
     TeacherProfile.SELF_EDITABLE_FIELDS,
   );
 
   if (Object.keys(updates).length === 0) {
-    return res.status(400).json(
-      new ApiResponse(400, null, "No editable fields provided"),
-    );
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "No editable fields provided"));
   }
 
-  // bio validation
   if (updates.bio !== undefined && String(updates.bio).length > 300) {
-    return res.status(400).json(
-      new ApiResponse(400, null, "Bio cannot exceed 300 characters"),
-    );
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "Bio cannot exceed 300 characters"));
   }
 
-  const profile = await TeacherProfile.findOneAndUpdate(
-    { user: req.user._id },
-    { $set: updates },
-    { new: true, runValidators: true },
-  ).populate(TEACHER_POPULATE);
-
-  if (!profile) {
-    return res.status(404).json(
-      new ApiResponse(404, null, "Teacher profile not found"),
-    );
+  if (existingProfile.profileStatus === "PENDING") {
+    updates.profileStatus = "SUBMITTED";
   }
+
+  let profile;
+
+  try {
+    profile = await TeacherProfile.findOneAndUpdate(
+      { user: req.user._id },
+      { $set: updates },
+      { new: true, runValidators: true },
+    ).populate(TEACHER_POPULATE);
+  } catch (error) {
+    if (error?.code === 11000) {
+      return res
+        .status(409)
+        .json(new ApiResponse(409, null, duplicateKeyMessage(error)));
+    }
+
+    throw error;
+  }
+
+  const enriched = await attachClassTeacherOf(profile);
 
   return res.json(
-    new ApiResponse(200, profile, "Profile updated successfully"),
+    new ApiResponse(200, enriched, "Profile updated successfully"),
   );
 });
 
@@ -673,33 +700,30 @@ exports.updateTeacherByAdmin = asyncHandler(async (req, res) => {
   const { teacherId } = req.params;
 
   if (!mongoose.Types.ObjectId.isValid(teacherId)) {
-    return res.status(400).json(
-      new ApiResponse(400, null, "Invalid teacher ID"),
-    );
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "Invalid teacher ID"));
   }
 
-  // FIX: normalize before validating/picking, same reasoning as createTeacher.
   normalizeTeacherData(req.body);
-
-  // ==================================================
-  // VALIDATE ONLY FIELDS THAT ARE BEING UPDATED
-  // ==================================================
 
   const validationErrors = validateTeacherData(req.body);
 
   if (validationErrors.length > 0) {
-    return res.status(400).json(
-      new ApiResponse(400, null, validationErrors.join(", ")),
-    );
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, validationErrors.join(", ")));
   }
 
   if (
     req.body.previousInstitutions !== undefined &&
     !Array.isArray(req.body.previousInstitutions)
   ) {
-    return res.status(400).json(
-      new ApiResponse(400, null, "previousInstitutions must be an array"),
-    );
+    return res
+      .status(400)
+      .json(
+        new ApiResponse(400, null, "previousInstitutions must be an array"),
+      );
   }
 
   const updates = pickAllowedUpdates(
@@ -708,14 +732,10 @@ exports.updateTeacherByAdmin = asyncHandler(async (req, res) => {
   );
 
   if (Object.keys(updates).length === 0) {
-    return res.status(400).json(
-      new ApiResponse(400, null, "No admin-editable fields provided"),
-    );
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "No admin-editable fields provided"));
   }
-
-  // ==================================================
-  // STATUS CONSISTENCY
-  // ==================================================
 
   if (updates.status === "ACTIVE") {
     updates.leftDate = null;
@@ -742,14 +762,10 @@ exports.updateTeacherByAdmin = asyncHandler(async (req, res) => {
     if (!profile) {
       await session.abortTransaction();
 
-      return res.status(404).json(
-        new ApiResponse(404, null, "Teacher profile not found"),
-      );
+      return res
+        .status(404)
+        .json(new ApiResponse(404, null, "Teacher profile not found"));
     }
-
-    // ==================================================
-    // LOGIN STATUS SYNC
-    // ==================================================
 
     if (updates.status === "LEFT") {
       await User.findByIdAndUpdate(
@@ -773,22 +789,20 @@ exports.updateTeacherByAdmin = asyncHandler(async (req, res) => {
       TEACHER_POPULATE,
     );
 
+    const enriched = await attachClassTeacherOf(populated);
+
     return res.json(
-      new ApiResponse(200, populated, "Teacher updated successfully"),
+      new ApiResponse(200, enriched, "Teacher updated successfully"),
     );
   } catch (error) {
     if (session.inTransaction()) {
       await session.abortTransaction();
     }
 
-    // FIX: was missing here (only createTeacher handled 11000). An admin
-    // editing an existing teacher's employeeId/aadhar/pan into a value
-    // that collides with another teacher would previously bubble up as
-    // an unhandled 500.
     if (error?.code === 11000) {
-      return res.status(409).json(
-        new ApiResponse(409, null, duplicateKeyMessage(error)),
-      );
+      return res
+        .status(409)
+        .json(new ApiResponse(409, null, duplicateKeyMessage(error)));
     }
 
     throw error;
@@ -807,8 +821,10 @@ exports.getAllTeachers = asyncHandler(async (req, res) => {
     .populate(TEACHER_POPULATE)
     .sort({ createdAt: -1 });
 
+  const enriched = await attachClassTeacherOfBulk(teachers);
+
   return res.json(
-    new ApiResponse(200, teachers, "Teachers fetched successfully"),
+    new ApiResponse(200, enriched, "Teachers fetched successfully"),
   );
 });
 
@@ -820,29 +836,29 @@ exports.getTeacherById = asyncHandler(async (req, res) => {
   const { teacherId } = req.params;
 
   if (!mongoose.Types.ObjectId.isValid(teacherId)) {
-    return res.status(400).json(
-      new ApiResponse(400, null, "Invalid teacher ID"),
-    );
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "Invalid teacher ID"));
   }
 
-  const profile = await TeacherProfile.findById(teacherId).populate(
-    TEACHER_POPULATE,
-  );
+  const profile =
+    await TeacherProfile.findById(teacherId).populate(TEACHER_POPULATE);
 
   if (!profile) {
-    return res.status(404).json(
-      new ApiResponse(404, null, "Teacher profile not found"),
-    );
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Teacher profile not found"));
   }
 
+  const enriched = await attachClassTeacherOf(profile);
+
   return res.json(
-    new ApiResponse(200, profile, "Teacher profile fetched successfully"),
+    new ApiResponse(200, enriched, "Teacher profile fetched successfully"),
   );
 });
 
 // ======================================================
 // TEACHER DOCUMENT TYPES
-// IMPORTANT: EXACTLY MATCH SCHEMA
 // ======================================================
 
 const ALLOWED_DOCUMENTS = [
@@ -863,98 +879,33 @@ const ARRAY_DOCUMENT_TYPES = [
   "otherDocuments",
 ];
 
+const SINGLE_DOCUMENT_LABELS = {
+  aadharCard: "Aadhar Card",
+  panCard: "PAN Card",
+  resume: "Resume",
+  offerLetter: "Offer Letter",
+  joiningLetter: "Joining Letter",
+  appointmentLetter: "Appointment Letter",
+};
+
 // ======================================================
-// UPLOAD TEACHER DOCUMENT
-// ADMIN / PRINCIPAL / SUPER_ADMIN
+// APPLY DOCUMENT UPLOAD
+// FIX: new — shared logic extracted so the admin upload and the
+// self-service upload can't drift out of sync with each other (they
+// previously had two separate, slightly different implementations of
+// the same type-branching).
 // ======================================================
 
-exports.uploadTeacherDocument = asyncHandler(async (req, res) => {
-  const { teacherId } = req.params;
-
-  const { documentType, documentName } = req.body;
-
-  // ==================================================
-  // VALIDATE TEACHER ID
-  // ==================================================
-
-  if (!mongoose.Types.ObjectId.isValid(teacherId)) {
-    return res.status(400).json(
-      new ApiResponse(400, null, "Invalid teacher ID"),
-    );
-  }
-
-  // ==================================================
-  // VALIDATE DOCUMENT TYPE
-  // ==================================================
-
-  if (!documentType || !ALLOWED_DOCUMENTS.includes(documentType)) {
-    return res.status(400).json(
-      new ApiResponse(
-        400,
-        null,
-        `Invalid document type. Allowed: ${ALLOWED_DOCUMENTS.join(", ")}`,
-      ),
-    );
-  }
-
-  // ==================================================
-  // OTHER DOCUMENT NAME
-  // ==================================================
-
-  if (
-    documentType === "otherDocuments" &&
-    (!documentName || !String(documentName).trim())
-  ) {
-    return res.status(400).json(
-      new ApiResponse(400, null, "documentName is required for otherDocuments"),
-    );
-  }
-
-  // ==================================================
-  // FILE
-  // ==================================================
-
-  if (!req.file) {
-    return res.status(400).json(new ApiResponse(400, null, "No file uploaded"));
-  }
-
-  // ==================================================
-  // FIND PROFILE
-  // ==================================================
-
-  const profile = await TeacherProfile.findById(teacherId);
-
-  if (!profile) {
-    return res.status(404).json(
-      new ApiResponse(404, null, "Teacher profile not found"),
-    );
-  }
-
-  // ==================================================
-  // CLOUDINARY
-  // ==================================================
-
-  const result = await uploadToCloudinary(req.file, {
-    folder: `school-website/teacher-documents/${documentType}`,
-    resourceType: "auto",
-  });
-
-  const uploadedAt = new Date();
-
-  // FIX: none of the three branches below previously set `uploadedBy` or
-  // `originalName`, even though documentItemSchema defines both fields.
-  // That meant every teacher document permanently lost its "who uploaded
-  // this" audit trail and its original filename the moment it was saved.
+function applyDocumentUpload(
+  profile,
+  { documentType, documentName, file, uploadedBy },
+) {
   const commonDocFields = {
-    url: result.secure_url,
-    originalName: req.file.originalname || "",
-    uploadedBy: req.user._id,
-    uploadedAt,
+    url: file.secure_url,
+    originalName: file.originalName || "",
+    uploadedBy,
+    uploadedAt: new Date(),
   };
-
-  // ==================================================
-  // SAVE DOCUMENT
-  // ==================================================
 
   if (
     documentType === "degreeCertificates" ||
@@ -963,21 +914,90 @@ exports.uploadTeacherDocument = asyncHandler(async (req, res) => {
     if (!Array.isArray(profile.documents[documentType])) {
       profile.documents[documentType] = [];
     }
-
     profile.documents[documentType].push(commonDocFields);
   } else if (documentType === "otherDocuments") {
     if (!Array.isArray(profile.documents.otherDocuments)) {
       profile.documents.otherDocuments = [];
     }
-
     profile.documents.otherDocuments.push({
       name: String(documentName).trim(),
       ...commonDocFields,
     });
   } else {
-    // Single document
     profile.documents[documentType] = commonDocFields;
   }
+
+  return commonDocFields;
+}
+
+// ======================================================
+// UPLOAD TEACHER DOCUMENT (ADMIN, single slot)
+// ======================================================
+
+exports.uploadTeacherDocument = asyncHandler(async (req, res) => {
+  const { teacherId } = req.params;
+
+  const { documentType, documentName } = req.body;
+
+  if (!mongoose.Types.ObjectId.isValid(teacherId)) {
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "Invalid teacher ID"));
+  }
+
+  if (!documentType || !ALLOWED_DOCUMENTS.includes(documentType)) {
+    return res
+      .status(400)
+      .json(
+        new ApiResponse(
+          400,
+          null,
+          `Invalid document type. Allowed: ${ALLOWED_DOCUMENTS.join(", ")}`,
+        ),
+      );
+  }
+
+  if (
+    documentType === "otherDocuments" &&
+    (!documentName || !String(documentName).trim())
+  ) {
+    return res
+      .status(400)
+      .json(
+        new ApiResponse(
+          400,
+          null,
+          "documentName is required for otherDocuments",
+        ),
+      );
+  }
+
+  if (!req.file) {
+    return res.status(400).json(new ApiResponse(400, null, "No file uploaded"));
+  }
+
+  const profile = await TeacherProfile.findById(teacherId);
+
+  if (!profile) {
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Teacher profile not found"));
+  }
+
+  const result = await uploadToCloudinary(req.file, {
+    folder: `school-website/teacher-documents/${documentType}`,
+    resourceType: "auto",
+  });
+
+  const saved = applyDocumentUpload(profile, {
+    documentType,
+    documentName,
+    file: {
+      secure_url: result.secure_url,
+      originalName: req.file.originalname,
+    },
+    uploadedBy: req.user._id,
+  });
 
   await profile.save();
 
@@ -986,8 +1006,8 @@ exports.uploadTeacherDocument = asyncHandler(async (req, res) => {
       201,
       {
         documentType,
-        url: result.secure_url,
-        uploadedAt,
+        url: saved.url,
+        uploadedAt: saved.uploadedAt,
         profile: profile.documents,
       },
       "Teacher document uploaded successfully",
@@ -996,62 +1016,67 @@ exports.uploadTeacherDocument = asyncHandler(async (req, res) => {
 });
 
 // ======================================================
-// DELETE TEACHER DOCUMENT
-// ADMIN / PRINCIPAL / SUPER_ADMIN
-// FIX: this endpoint didn't exist at all — there was no way to remove a
-// wrongly-uploaded or duplicate teacher document short of editing the
-// database directly. Handles both the single-slot documents (aadharCard,
-// panCard, resume, offerLetter, joiningLetter, appointmentLetter) and the
-// array-based ones (degreeCertificates, experienceCertificates,
-// otherDocuments).
+// DELETE TEACHER DOCUMENT (ADMIN)
 // ======================================================
 
 exports.deleteTeacherDocument = asyncHandler(async (req, res) => {
   const { teacherId, documentType, documentId } = req.params;
 
   if (!mongoose.Types.ObjectId.isValid(teacherId)) {
-    return res.status(400).json(
-      new ApiResponse(400, null, "Invalid teacher ID"),
-    );
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "Invalid teacher ID"));
   }
 
   if (!ALLOWED_DOCUMENTS.includes(documentType)) {
-    return res.status(400).json(
-      new ApiResponse(
-        400,
-        null,
-        `Invalid document type. Allowed: ${ALLOWED_DOCUMENTS.join(", ")}`,
-      ),
-    );
+    return res
+      .status(400)
+      .json(
+        new ApiResponse(
+          400,
+          null,
+          `Invalid document type. Allowed: ${ALLOWED_DOCUMENTS.join(", ")}`,
+        ),
+      );
   }
 
   const isArrayType = ARRAY_DOCUMENT_TYPES.includes(documentType);
 
   if (isArrayType && !mongoose.Types.ObjectId.isValid(documentId || "")) {
-    return res.status(400).json(
-      new ApiResponse(400, null, "A valid documentId is required for this document type"),
-    );
+    return res
+      .status(400)
+      .json(
+        new ApiResponse(
+          400,
+          null,
+          "A valid documentId is required for this document type",
+        ),
+      );
   }
 
   const profile = await TeacherProfile.findById(teacherId);
 
   if (!profile) {
-    return res.status(404).json(
-      new ApiResponse(404, null, "Teacher profile not found"),
-    );
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Teacher profile not found"));
   }
 
   if (isArrayType) {
     const subdoc = profile.documents[documentType]?.id?.(documentId);
 
     if (!subdoc) {
-      return res.status(404).json(new ApiResponse(404, null, "Document not found"));
+      return res
+        .status(404)
+        .json(new ApiResponse(404, null, "Document not found"));
     }
 
     subdoc.deleteOne();
   } else {
     if (!profile.documents[documentType]) {
-      return res.status(404).json(new ApiResponse(404, null, "Document not found"));
+      return res
+        .status(404)
+        .json(new ApiResponse(404, null, "Document not found"));
     }
 
     profile.documents[documentType] = null;
@@ -1060,23 +1085,16 @@ exports.deleteTeacherDocument = asyncHandler(async (req, res) => {
   await profile.save();
 
   return res.json(
-    new ApiResponse(200, { documents: profile.documents }, "Document removed successfully"),
+    new ApiResponse(
+      200,
+      { documents: profile.documents },
+      "Document removed successfully",
+    ),
   );
 });
 
 // ======================================================
 // MY DOCUMENTS — teacher self-service
-// FIX: previously teachers had NO way to upload/view/delete their own
-// documents at all. The only upload endpoint was admin-only
-// (uploadTeacherDocument, gated to SUPER_ADMIN/ADMIN/PRINCIPAL), and the
-// frontend's "self profile" page was incorrectly calling that admin
-// endpoint directly — which would always fail for a logged-in teacher
-// (wrong role, and the mutation didn't even supply a teacherId).
-//
-// Self-uploads always land in the `otherDocuments` bucket rather than
-// the admin-managed single slots (aadharCard, panCard, etc.) — those
-// stay admin-controlled, matching how identity/compliance documents are
-// typically verified by an admin rather than self-attested.
 // ======================================================
 
 exports.getMyTeacherDocuments = asyncHandler(async (req, res) => {
@@ -1085,9 +1103,9 @@ exports.getMyTeacherDocuments = asyncHandler(async (req, res) => {
   );
 
   if (!profile) {
-    return res.status(404).json(
-      new ApiResponse(404, null, "Teacher profile not found"),
-    );
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Teacher profile not found"));
   }
 
   return res.json(
@@ -1095,7 +1113,57 @@ exports.getMyTeacherDocuments = asyncHandler(async (req, res) => {
   );
 });
 
+// ======================================================
+// UPLOAD MY TEACHER DOCUMENT — self-service
+// FIX: previously this ALWAYS filed the upload into the catch-all
+// `otherDocuments` bucket with just a free-text label, regardless of
+// what the file actually was — there was no way for a teacher to say
+// "this is my Aadhar card" / "this is my resume". Now takes the same
+// `documentType` the admin-side upload uses (aadharCard, panCard,
+// resume, degreeCertificates, experienceCertificates, offerLetter,
+// joiningLetter, appointmentLetter, otherDocuments) via the shared
+// applyDocumentUpload() helper, so a self-uploaded Aadhar card actually
+// lands in `documents.aadharCard`, a degree certificate in
+// `documents.degreeCertificates`, etc., and shows up correctly labeled
+// wherever the profile is displayed.
+//
+// ⚠️ Route/body shape: single file per request under "file" (not
+// "files"), plus a `documentType` field, plus `documentName` when
+// documentType is "otherDocuments" — matching the admin upload's shape
+// exactly so both can share one multer config and one frontend
+// component if desired.
+// ======================================================
+
 exports.uploadMyTeacherDocument = asyncHandler(async (req, res) => {
+  const { documentType, documentName } = req.body;
+
+  if (!documentType || !ALLOWED_DOCUMENTS.includes(documentType)) {
+    return res
+      .status(400)
+      .json(
+        new ApiResponse(
+          400,
+          null,
+          `Invalid document type. Allowed: ${ALLOWED_DOCUMENTS.join(", ")}`,
+        ),
+      );
+  }
+
+  if (
+    documentType === "otherDocuments" &&
+    (!documentName || !String(documentName).trim())
+  ) {
+    return res
+      .status(400)
+      .json(
+        new ApiResponse(
+          400,
+          null,
+          "documentName is required for otherDocuments",
+        ),
+      );
+  }
+
   if (!req.file) {
     return res.status(400).json(new ApiResponse(400, null, "No file uploaded"));
   }
@@ -1103,32 +1171,36 @@ exports.uploadMyTeacherDocument = asyncHandler(async (req, res) => {
   const profile = await TeacherProfile.findOne({ user: req.user._id });
 
   if (!profile) {
-    return res.status(404).json(
-      new ApiResponse(404, null, "Teacher profile not found"),
-    );
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Teacher profile not found"));
+  }
+
+  if (profile.profileStatus === "VERIFIED") {
+    return res
+      .status(403)
+      .json(
+        new ApiResponse(
+          403,
+          null,
+          "Your profile has been verified. Contact the school office to upload new documents.",
+        ),
+      );
   }
 
   const result = await uploadToCloudinary(req.file, {
-    folder: "school-website/teacher-documents/otherDocuments",
+    folder: `school-website/teacher-documents/${documentType}`,
     resourceType: "auto",
   });
 
-  const name = (
-    req.body.documentName ||
-    req.file.originalname ||
-    "Document"
-  ).trim();
-
-  if (!Array.isArray(profile.documents.otherDocuments)) {
-    profile.documents.otherDocuments = [];
-  }
-
-  profile.documents.otherDocuments.push({
-    name,
-    url: result.secure_url,
-    originalName: req.file.originalname || "",
+  const saved = applyDocumentUpload(profile, {
+    documentType,
+    documentName,
+    file: {
+      secure_url: result.secure_url,
+      originalName: req.file.originalname,
+    },
     uploadedBy: req.user._id,
-    uploadedAt: new Date(),
   });
 
   await profile.save();
@@ -1136,69 +1208,120 @@ exports.uploadMyTeacherDocument = asyncHandler(async (req, res) => {
   return res.status(201).json(
     new ApiResponse(
       201,
-      { documents: profile.documents },
-      "Document uploaded successfully",
+      {
+        documentType,
+        url: saved.url,
+        uploadedAt: saved.uploadedAt,
+        documents: profile.documents,
+      },
+      `${SINGLE_DOCUMENT_LABELS[documentType] || "Document"} uploaded successfully`,
     ),
   );
 });
 
 exports.deleteMyTeacherDocument = asyncHandler(async (req, res) => {
-  const { documentId } = req.params;
+  // FIX: was hard-coded to only ever look inside `otherDocuments` (since
+  // that used to be the only bucket self-uploads ever landed in). Now
+  // that self-uploads can go into any slot, this needs the same
+  // documentType-aware deletion the admin endpoint uses — with the
+  // added rule that a teacher may only delete documents *they*
+  // uploaded, never ones an admin uploaded on their behalf.
+  const { documentType, documentId } = req.params;
 
-  if (!mongoose.Types.ObjectId.isValid(documentId)) {
-    return res.status(400).json(
-      new ApiResponse(400, null, "Invalid document ID"),
-    );
+  if (!ALLOWED_DOCUMENTS.includes(documentType)) {
+    return res
+      .status(400)
+      .json(
+        new ApiResponse(
+          400,
+          null,
+          `Invalid document type. Allowed: ${ALLOWED_DOCUMENTS.join(", ")}`,
+        ),
+      );
+  }
+
+  const isArrayType = ARRAY_DOCUMENT_TYPES.includes(documentType);
+
+  if (isArrayType && !mongoose.Types.ObjectId.isValid(documentId || "")) {
+    return res
+      .status(400)
+      .json(
+        new ApiResponse(
+          400,
+          null,
+          "A valid documentId is required for this document type",
+        ),
+      );
   }
 
   const profile = await TeacherProfile.findOne({ user: req.user._id });
 
   if (!profile) {
-    return res.status(404).json(
-      new ApiResponse(404, null, "Teacher profile not found"),
-    );
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Teacher profile not found"));
   }
 
-  const doc = profile.documents.otherDocuments?.id?.(documentId);
+  let doc;
+
+  if (isArrayType) {
+    doc = profile.documents[documentType]?.id?.(documentId);
+  } else {
+    doc = profile.documents[documentType];
+  }
 
   if (!doc) {
-    return res.status(404).json(new ApiResponse(404, null, "Document not found"));
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Document not found"));
   }
 
-  // A teacher may only delete a document they themselves uploaded —
-  // not anything an admin uploaded to their profile.
   if (String(doc.uploadedBy) !== String(req.user._id)) {
-    return res.status(403).json(
-      new ApiResponse(403, null, "You can only delete documents you uploaded"),
-    );
+    return res
+      .status(403)
+      .json(
+        new ApiResponse(
+          403,
+          null,
+          "You can only delete documents you uploaded",
+        ),
+      );
   }
 
-  doc.deleteOne();
+  if (isArrayType) {
+    doc.deleteOne();
+  } else {
+    profile.documents[documentType] = null;
+  }
+
   await profile.save();
 
   return res.json(
-    new ApiResponse(200, { documents: profile.documents }, "Document removed successfully"),
+    new ApiResponse(
+      200,
+      { documents: profile.documents },
+      "Document removed successfully",
+    ),
   );
 });
 
 // ======================================================
 // UPLOAD MY PROFILE PHOTO
-// TEACHER ONLY
 // ======================================================
 
 exports.uploadMyTeacherProfilePhoto = asyncHandler(async (req, res) => {
   if (!req.file) {
-    return res.status(400).json(
-      new ApiResponse(400, null, "No profile photo uploaded"),
-    );
+    return res
+      .status(400)
+      .json(new ApiResponse(400, null, "No profile photo uploaded"));
   }
 
   const profile = await TeacherProfile.findOne({ user: req.user._id });
 
   if (!profile) {
-    return res.status(404).json(
-      new ApiResponse(404, null, "Teacher profile not found"),
-    );
+    return res
+      .status(404)
+      .json(new ApiResponse(404, null, "Teacher profile not found"));
   }
 
   const result = await uploadToCloudinary(req.file, {

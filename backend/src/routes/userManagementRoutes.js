@@ -7,57 +7,31 @@ const authMiddleware = require("../middlewares/authMiddleware");
 const allowRoles = require("../middlewares/roleMiddleware");
 
 const {
+  createUser,
   getAllUsers,
-
   changeRole,
-
   changeStatus,
   deleteUser,
-  updateUserCoreInfo, // ← import add kiya
+  bulkDeleteUsers,
+  updateUserCoreInfo,
 } = require("../controllers/userManagementController");
 
-router.get(
-  "/",
+router.post("/", authMiddleware, allowRoles("SUPER_ADMIN"), createUser);
 
-  authMiddleware,
+router.get("/", authMiddleware, allowRoles("SUPER_ADMIN"), getAllUsers);
 
-  allowRoles("SUPER_ADMIN"),
+router.patch("/:id/role", authMiddleware, allowRoles("SUPER_ADMIN"), changeRole);
 
-  getAllUsers,
-);
+router.patch("/:id/status", authMiddleware, allowRoles("SUPER_ADMIN"), changeStatus);
 
-router.patch(
-  "/:id/role",
-
-  authMiddleware,
-
-  allowRoles("SUPER_ADMIN"),
-
-  changeRole,
-);
-
-router.patch(
-  "/:id/status",
-
-  authMiddleware,
-
-  allowRoles("SUPER_ADMIN"),
-
-  changeStatus,
-);
-
-// ==========================
-// UPDATE CORE INFO (name/email/phone) — Principal bhi kar sake, isliye alag allowRoles
-// ==========================
 router.patch(
   "/:id/core-info",
-
   authMiddleware,
-
   allowRoles("SUPER_ADMIN", "ADMIN", "PRINCIPAL"),
-
   updateUserCoreInfo,
 );
+
+router.delete("/bulk", authMiddleware, allowRoles("SUPER_ADMIN"), bulkDeleteUsers);
 
 router.delete("/:id", authMiddleware, allowRoles("SUPER_ADMIN"), deleteUser);
 

@@ -18,8 +18,16 @@ export const getMyTeacherProfile = () => {
 
 // ======================================================
 // MY DOCUMENTS (teacher self-service)
-// FIX: new — matches the new /teachers/my-profile/documents backend
-// routes. Self-uploads land in the otherDocuments bucket.
+// FIX: uploadMyTeacherDocument's FormData must now include a
+// `documentType` field (aadharCard, panCard, resume,
+// degreeCertificates, experienceCertificates, offerLetter,
+// joiningLetter, appointmentLetter, otherDocuments) plus
+// `documentName` when documentType is "otherDocuments" — the backend
+// no longer accepts a bare file with no type.
+//
+// deleteMyTeacherDocument now takes documentType (+ documentId for the
+// array-based types) instead of just a documentId, matching the new
+// route shape.
 // ======================================================
 
 export const getMyTeacherDocuments = () => {
@@ -30,8 +38,12 @@ export const uploadMyTeacherDocument = (formData) => {
   return api.post("/teachers/my-profile/documents", formData);
 };
 
-export const deleteMyTeacherDocument = (documentId) => {
-  return api.delete(`/teachers/my-profile/documents/${documentId}`);
+export const deleteMyTeacherDocument = (documentType, documentId) => {
+  const path = documentId
+    ? `/teachers/my-profile/documents/${documentType}/${documentId}`
+    : `/teachers/my-profile/documents/${documentType}`;
+
+  return api.delete(path);
 };
 
 // ======================================================
@@ -84,8 +96,6 @@ export const uploadTeacherDocument = (teacherId, formData) => {
 
 // ======================================================
 // ADMIN DOCUMENT DELETE
-// FIX: new — the backend gained a delete-document endpoint but nothing
-// in the frontend could reach it.
 // ======================================================
 
 export const deleteTeacherDocument = (teacherId, documentType, documentId) => {

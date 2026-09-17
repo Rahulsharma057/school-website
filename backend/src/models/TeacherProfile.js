@@ -75,7 +75,7 @@ const documentItemSchema = new mongoose.Schema(
   },
   {
     _id: true,
-  }
+  },
 );
 
 // ======================================================
@@ -93,6 +93,53 @@ const teacherProfileSchema = new mongoose.Schema(
       ref: "User",
       required: true,
       unique: true,
+      index: true,
+    },
+
+    // ==================================================
+    // SCHOOL — teacher kis school se belong karta hai.
+    // Optional (default null) taaki existing documents
+    // dobara save karte waqt required-field error na aaye.
+    // Admin ko purane teachers ke liye ye edit se set karna
+    // padega.
+    // ==================================================
+
+    school: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "School",
+      default: null,
+      index: true,
+    },
+
+    // ==================================================
+    // SUBJECTS
+    // ==================================================
+
+    subjects: {
+      type: [String],
+      default: [],
+      validate: {
+        validator: function (arr) {
+          return arr.every(
+            (item) =>
+              typeof item === "string" &&
+              item.trim().length > 0 &&
+              item.trim().length <= 100,
+          );
+        },
+        message: "Invalid subject in subjects",
+      },
+    },
+
+    // ==================================================
+    // PROFILE STATUS — self-fill ke baad admin verify
+    // karega, verify hote hi self-edit lock ho jaayega
+    // ==================================================
+
+    profileStatus: {
+      type: String,
+      enum: ["PENDING", "SUBMITTED", "VERIFIED", "REJECTED"],
+      default: "PENDING",
       index: true,
     },
 
@@ -129,7 +176,7 @@ const teacherProfileSchema = new mongoose.Schema(
             (item) =>
               typeof item === "string" &&
               item.trim().length > 0 &&
-              item.trim().length <= 200
+              item.trim().length <= 200,
           );
         },
         message: "Invalid previous institution",
@@ -408,7 +455,7 @@ const teacherProfileSchema = new mongoose.Schema(
             },
             {
               _id: true,
-            }
+            },
           ),
         ],
         default: [],
@@ -472,15 +519,60 @@ const teacherProfileSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
-  }
+  },
 );
+
+// ======================================================
+// SELF EDITABLE FIELDS
+// FIX: bank/payroll details (bankAccount, ifsc, bankName,
+// accountHolderName) were in ADMIN_ONLY_FIELDS but missing here —
+// a teacher filling out their profile for the first time had no way to
+// supply their own bank details, even though every other
+// professional/identity/contact field was already self-fillable.
+// Added them below. employeeId, joiningDate, status, school and
+// profileStatus stay admin-only on purpose — those are administrative
+// facts about the teacher, not self-attested information.
+// ======================================================
 
 teacherProfileSchema.statics.SELF_EDITABLE_FIELDS = [
   "profilePhoto",
   "bio",
+
+  "phone",
+  "alternatePhone",
+  "personalEmail",
+  "address",
+  "emergencyContact",
+
+  "qualification",
+  "specialization",
+  "employmentType",
+  "previousInstitutions",
+  "experienceYears",
+  "subjects",
+
+  "aadharNumber",
+  "panNumber",
+  "nationality",
+  "category",
+  "religion",
+  "dateOfBirth",
+  "gender",
+  "bloodGroup",
+  "maritalStatus",
+
+  // FIX: new — bank/payroll details, self-fillable until verified.
+  "bankAccount",
+  "ifsc",
+  "bankName",
+  "accountHolderName",
 ];
 
 teacherProfileSchema.statics.ADMIN_ONLY_FIELDS = [
+  // Assignment / verification
+  "school",
+  "profileStatus",
+
   // Professional
   "qualification",
   "specialization",
@@ -490,6 +582,7 @@ teacherProfileSchema.statics.ADMIN_ONLY_FIELDS = [
   "employeeId",
   "joiningDate",
   "experienceYears",
+  "subjects",
 
   // Contact
   "phone",
@@ -519,6 +612,7 @@ teacherProfileSchema.statics.ADMIN_ONLY_FIELDS = [
   "leftReason",
   "leftDate",
 ];
+
 teacherProfileSchema.statics.DOCUMENT_TYPES = [
   "AADHAR",
   "PAN",
@@ -535,10 +629,31 @@ teacherProfileSchema.statics.DOCUMENT_TYPES = [
 // INDEXES
 // ======================================================
 
-/* teacherProfileSchema.index({ status: 1 }); */
-teacherProfileSchema.index({ employeeId: 1 });
-
-module.exports = mongoose.model(
-  "TeacherProfile",
-  teacherProfileSchema
+teacherProfileSchema.index(
+  { employeeId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { employeeId: { $exists: true, $ne: "" } },
+  },
 );
+
+teacherProfileSchema.index(
+  { aadharNumber: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { aadharNumber: { $exists: true, $ne: "" } },
+  },
+);
+
+teacherProfileSchema.index(
+  { panNumber: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { panNumber: { $exists: true, $ne: "" } },
+  },
+);
+
+teacherProfileSchema.index({ status: 1 });
+teacherProfileSchema.index({ school: 1, status: 1 });
+
+module.exports = mongoose.model("TeacherProfile", teacherProfileSchema);

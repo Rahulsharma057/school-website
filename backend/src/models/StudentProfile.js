@@ -50,7 +50,7 @@ const studentProfileSchema = new mongoose.Schema(
       index: true,
     },
 
-    // NEW — decides class vs program flow
+    // decides class vs program flow
     institutionType: {
       type: String,
       enum: ["SCHOOL", "COLLEGE"],
@@ -59,15 +59,26 @@ const studentProfileSchema = new mongoose.Schema(
       index: true,
     },
 
-    // SCHOOL — ab required nahi (institutionType-based validation neeche hai)
+    // SCHOOL — "home"/current class. The authoritative, per-session
+    // record of class + section + roll number now lives on
+    // StudentEnrollment; this is a denormalized pointer kept here so
+    // list/filter screens don't need a join for the common case. Keep
+    // it in sync whenever a student's active enrollment changes class
+    // (promotion/transfer) — see note at the bottom of this file.
     class: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Class",
       default: null,
       index: true,
     },
+      section: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Section",
+      default: null,
+      index: true,
+    },
 
-    // NEW — COLLEGE
+    // COLLEGE
     program: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Program",
@@ -77,12 +88,19 @@ const studentProfileSchema = new mongoose.Schema(
     currentSemester: { type: Number, default: null, min: 1 },
 
     rollNumber: { type: String, required: true, trim: true },
-    academicYear: {
-      type: String,
-      required: true,
-      trim: true,
-      index: true,
-    },
+
+    // NOTE: academicYear used to live here as a plain string, in
+    // parallel with StudentEnrollment.academicSession (a proper ref
+    // to AcademicSession). That was two sources of truth for "which
+    // session is this student in" that could drift apart, and the
+    // uniqueness index built on it (academicYear + class + rollNumber)
+    // was also weaker than Enrollment's own index — it didn't even
+    // account for section, so two students in different sections of
+    // the same class could collide on roll number under the old
+    // index while Enrollment's index would have allowed it correctly.
+    // academicSession/academicYear tracking now lives ONLY on
+    // StudentEnrollment.
+
     address: {
       street: { type: String, default: "", trim: true },
       city: { type: String, default: "", trim: true },
@@ -230,15 +248,12 @@ const studentProfileSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-// NEW — institutionType ke hisaab se class/program required karta hai
+// institutionType ke hisaab se class/program required karta hai
 studentProfileSchema.pre("validate", function () {
-  // Existing records ko break nahi karna.
-  // New/updated SCHOOL profile me class required hai.
   if (this.institutionType === "SCHOOL" && !this.class) {
     throw new Error("Class is required for a school student");
   }
 
-  // College validation
   if (
     this.institutionType === "COLLEGE" &&
     (!this.program || !this.currentSemester)
@@ -249,24 +264,14 @@ studentProfileSchema.pre("validate", function () {
   }
 });
 
-studentProfileSchema.index(
-  { academicYear: 1, class: 1, rollNumber: 1 },
-  {
-    unique: true,
-    partialFilterExpression: {
-      class: { $type: "objectId" },
-    },
-  },
-);
-studentProfileSchema.index(
-  { academicYear: 1, program: 1, rollNumber: 1 },
-  {
-    unique: true,
-    partialFilterExpression: {
-      program: { $type: "objectId" },
-    },
-  },
-);
+// NOTE: the old academicYear-scoped unique indexes
+// ({academicYear, class, rollNumber} and {academicYear, program,
+// rollNumber}) are gone along with the field. Roll-number uniqueness
+// is now enforced where it actually belongs — on StudentEnrollment,
+// scoped by academicSession + class + section (or academicSession +
+// program + currentSemester for college). These two remaining
+// indexes are plain (non-unique) and only exist to speed up the
+// class/program list & filter queries in studentController.js.
 studentProfileSchema.index({ class: 1, status: 1, rollNumber: 1 });
 studentProfileSchema.index({ program: 1, currentSemester: 1, status: 1 });
 
@@ -289,7 +294,6 @@ studentProfileSchema.statics.SELF_EDITABLE_FIELDS = [
   "category",
   "religion",
   "nationality",
-  
 ];
 
 studentProfileSchema.statics.ADMIN_ONLY_FIELDS = [
@@ -301,11 +305,11 @@ studentProfileSchema.statics.ADMIN_ONLY_FIELDS = [
   "leftReason",
   "leftDate",
   "dateOfBirth",
-  "academicYear",
   "admissionNumber",
   "admissionDate",
   "previousSchool",
-  "house",
+  "house", // FIX — was missing, so admins could set it at creation
+           // but never edit it afterwards
   "parent",
   "phone",
   "address",
@@ -320,8 +324,9 @@ studentProfileSchema.statics.ADMIN_ONLY_FIELDS = [
   "transportMode",
   "busRoute",
   "medicalConditions",
-  "bloodGroup",   // ADD — was missing
-  "bio",          // ADD — was missing
+  "bloodGroup",
+  "bio",
+  // "academicYear" removed — field no longer exists on this schema
 ];
 
 studentProfileSchema.statics.DOCUMENT_TYPES = DOCUMENT_TYPES;

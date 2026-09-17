@@ -33,6 +33,7 @@ router.post(
 );
 router.get(
   "/:id" ,
+  
   authMiddleware,
   allowRoles("SUPER_ADMIN", "ADMIN", "EDITOR"),
   getSection,

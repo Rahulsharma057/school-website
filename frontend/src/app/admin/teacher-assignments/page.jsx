@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   Avatar,
@@ -39,6 +39,7 @@ import {
 import {
   Add,
   AssignmentTurnedInOutlined,
+  CalendarMonth,
   CheckCircleOutline,
   ClassOutlined,
   Close,
@@ -51,6 +52,8 @@ import {
 
 import { useClasses } from "@/hooks/useClasses";
 import { usePrograms } from "@/hooks/useProgram";
+import { useSectionsByClass } from "@/hooks/useSections";
+import { useAcademicSessions } from "@/hooks/useAcademicSessions";
 
 import {
   useAssignTeacher,
@@ -72,6 +75,11 @@ export default function TeacherAssignmentsPage() {
   const { data: teacherResponse = [], isLoading: teachersLoading } = useAllTeachers();
   const { data: classes = [], isLoading: classesLoading } = useClasses();
   const { data: programs = [], isLoading: programsLoading } = usePrograms();
+
+  // NEW — academic sessions. Backend requires academicSessionId on
+  // every assignment (school AND college), so this was a hard
+  // dependency that was previously missing entirely from this page.
+  const { data: academicSessions = [], isLoading: sessionsLoading } = useAcademicSessions();
 
   const { data: assignments = [], isLoading: assignmentsLoading, isFetching: assignmentsFetching } = useAllAssignments();
 
@@ -97,12 +105,16 @@ export default function TeacherAssignmentsPage() {
 
   /* =====================================================
      FORM
+     NEW fields: sectionId, academicSessionId — both required by
+     the backend but previously absent from this form entirely.
   ===================================================== */
 
   const emptyForm = {
     teacherId: "",
     institutionType: "SCHOOL",
     classId: "",
+    sectionId: "",
+    academicSessionId: "",
     programId: "",
     semester: "",
     subject: "",
@@ -128,6 +140,37 @@ export default function TeacherAssignmentsPage() {
   const [typeFilter, setTypeFilter] = useState("ALL");
 
   /* =====================================================
+     SELECTED CLASS — drives whether the Section field shows
+  ===================================================== */
+
+  const selectedClass = useMemo(
+    () => classes.find((item) => item._id === form.classId) || null,
+    [classes, form.classId]
+  );
+
+  const classHasSections = Boolean(selectedClass?.hasSections);
+
+  // Only fetch sections for the class actually selected, and only
+  // when that class uses sections at all — avoids a pointless request
+  // for non-sectioned classes.
+  const { data: classSections = [], isLoading: sectionsLoading } = useSectionsByClass(
+    classHasSections ? form.classId : undefined
+  );
+
+  // Default the academic session to the currently-active one the
+  // first time the dialog opens with nothing selected yet, so the
+  // admin isn't forced to manually pick it every single time.
+  useEffect(() => {
+    if (!dialogOpen || form.academicSessionId || !academicSessions.length) return;
+
+    const active = academicSessions.find((s) => s.isActive);
+    if (active) {
+      setForm((prev) => ({ ...prev, academicSessionId: active._id }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dialogOpen, academicSessions]);
+
+  /* =====================================================
      HELPERS
   ===================================================== */
 
@@ -135,16 +178,29 @@ export default function TeacherAssignmentsPage() {
   const getTeacherEmail = (teacher) => teacher?.email || teacher?.user?.email || "";
   const getTeacherId = (teacher) => teacher?.user?._id || teacher?._id || "";
 
+  // FIX: `classData.section` never existed on the new Class model
+  // (Class only has `className` + `hasSections` now — actual sections
+  // live in the separate Section collection). This just shows the
+  // class name; section (if any) is shown separately in the
+  // assignment target label below.
   const getClassName = (classData) => {
     if (!classData) return "Unknown Class";
-    return classData.className + (classData.section ? ` - ${classData.section}` : "");
+    return classData.className;
   };
 
   const getAssignmentTargetLabel = (assignment) => {
-    if (assignment.class) return getClassName(assignment.class);
+    if (assignment.class) {
+      const className = getClassName(assignment.class);
+      return assignment.section?.name
+        ? `${className} - ${assignment.section.name}`
+        : className;
+    }
     if (assignment.program) return `${assignment.program.name} — Sem ${assignment.semester || "-"}`;
     return "Unknown";
   };
+
+  const getSessionLabel = (session) =>
+    session?.displayName || session?.code || session?.name || "Untitled Session";
 
   /* =====================================================
      OPEN CREATE / EDIT
@@ -166,6 +222,8 @@ export default function TeacherAssignmentsPage() {
       teacherId: assignment.teacher?._id || "",
       institutionType: isCollege ? "COLLEGE" : "SCHOOL",
       classId: assignment.class?._id || "",
+      sectionId: assignment.section?._id || "",
+      academicSessionId: assignment.academicSession?._id || "",
       programId: assignment.program?._id || "",
       semester: assignment.semester ?? "",
       subject: assignment.subject || "",
@@ -197,9 +255,16 @@ export default function TeacherAssignmentsPage() {
       // institutionType switch hone par doosri type ke fields clear kar do
       if (field === "institutionType") {
         next.classId = "";
+        next.sectionId = "";
         next.programId = "";
         next.semester = "";
         next.isClassTeacher = false;
+      }
+
+      // NEW — class switch hone par purani class ka section selection
+      // stale ho jaata hai (belongs to a different class), clear it.
+      if (field === "classId") {
+        next.sectionId = "";
       }
 
       return next;
@@ -219,8 +284,19 @@ export default function TeacherAssignmentsPage() {
 
     if (!form.teacherId) newErrors.teacherId = "Please select a teacher";
 
+    // NEW — academicSessionId required for both institution types,
+    // matching the backend's mandatory check on both paths.
+    if (!form.academicSessionId) newErrors.academicSessionId = "Please select an academic session";
+
     if (form.institutionType === "SCHOOL") {
       if (!form.classId) newErrors.classId = "Please select a class";
+
+      // NEW — section required ONLY when the selected class actually
+      // has sections enabled (mirrors backend's validateSchoolAssignment).
+      if (form.classId && classHasSections && !form.sectionId) {
+        newErrors.sectionId = "Please select a section";
+      }
+
       if (!form.isClassTeacher && !form.subject.trim()) newErrors.subject = "Subject is required";
     } else {
       if (!form.programId) newErrors.programId = "Please select a program";
@@ -244,12 +320,18 @@ export default function TeacherAssignmentsPage() {
         ? {
             teacherId: form.teacherId,
             classId: form.classId,
+            // NEW — only include sectionId when the class actually
+            // uses sections; sending one for a non-sectioned class
+            // is explicitly rejected by the backend.
+            ...(classHasSections ? { sectionId: form.sectionId } : {}),
+            academicSessionId: form.academicSessionId,
             subject: form.subject.trim(),
             isClassTeacher: Boolean(form.isClassTeacher),
           }
         : {
             teacherId: form.teacherId,
             programId: form.programId,
+            academicSessionId: form.academicSessionId,
             semester: Number(form.semester),
             subject: form.subject.trim(),
           };
@@ -287,7 +369,10 @@ export default function TeacherAssignmentsPage() {
       const teacherName = assignment.teacher?.name?.toLowerCase() || "";
       const teacherEmail = assignment.teacher?.email?.toLowerCase() || "";
       const className = assignment.class?.className?.toLowerCase() || "";
-      const section = assignment.class?.section?.toLowerCase() || "";
+      // FIX: was reading `assignment.class?.section` — sections live
+      // on the assignment itself now (`assignment.section`), not
+      // nested under class.
+      const sectionName = assignment.section?.name?.toLowerCase() || "";
       const programName = assignment.program?.name?.toLowerCase() || "";
       const subject = assignment.subject?.toLowerCase() || "";
 
@@ -296,7 +381,7 @@ export default function TeacherAssignmentsPage() {
         teacherName.includes(searchValue) ||
         teacherEmail.includes(searchValue) ||
         className.includes(searchValue) ||
-        section.includes(searchValue) ||
+        sectionName.includes(searchValue) ||
         programName.includes(searchValue) ||
         subject.includes(searchValue);
 
@@ -318,7 +403,7 @@ export default function TeacherAssignmentsPage() {
   const classTeacherCount = assignments.filter((item) => item.isClassTeacher).length;
   const subjectTeacherCount = assignments.length - classTeacherCount;
 
-  const pageLoading = teachersLoading || classesLoading || programsLoading;
+  const pageLoading = teachersLoading || classesLoading || programsLoading || sessionsLoading;
 
   /* =====================================================
      UI
@@ -520,6 +605,7 @@ export default function TeacherAssignmentsPage() {
 
                     <Stack spacing={1}>
                       <DetailRow label="Class/Program" value={getAssignmentTargetLabel(assignment)} />
+                      <DetailRow label="Session" value={getSessionLabel(assignment.academicSession)} />
                       <DetailRow label="Subject" value={assignment.subject || "—"} />
                       <DetailRow
                         label="Type"
@@ -535,11 +621,12 @@ export default function TeacherAssignmentsPage() {
           </Box>
         ) : (
           <Box sx={{ width: "100%", overflowX: "auto" }}>
-            <Table sx={{ minWidth: 780 }}>
+            <Table sx={{ minWidth: 860 }}>
               <TableHead>
                 <TableRow sx={{ bgcolor: "#fafafa" }}>
                   <TableCell sx={{ fontWeight: 750, color: "#475569" }}>Teacher</TableCell>
                   <TableCell sx={{ fontWeight: 750, color: "#475569" }}>Class / Program</TableCell>
+                  <TableCell sx={{ fontWeight: 750, color: "#475569" }}>Session</TableCell>
                   <TableCell sx={{ fontWeight: 750, color: "#475569" }}>Subject</TableCell>
                   <TableCell sx={{ fontWeight: 750, color: "#475569" }}>Type</TableCell>
                   <TableCell align="right" sx={{ fontWeight: 750, color: "#475569" }}>
@@ -576,6 +663,12 @@ export default function TeacherAssignmentsPage() {
                       <TableCell>
                         <Typography variant="body2" fontWeight={600}>
                           {getAssignmentTargetLabel(assignment)}
+                        </Typography>
+                      </TableCell>
+
+                      <TableCell>
+                        <Typography variant="body2" color="text.secondary">
+                          {getSessionLabel(assignment.academicSession)}
                         </Typography>
                       </TableCell>
 
@@ -726,6 +819,29 @@ export default function TeacherAssignmentsPage() {
                 {errors.teacherId && <FormHelperText>{errors.teacherId}</FormHelperText>}
               </FormControl>
 
+              {/* NEW — ACADEMIC SESSION, required for both SCHOOL and
+                  COLLEGE assignments by the backend. */}
+              <FormControl fullWidth size="small" error={Boolean(errors.academicSessionId)}>
+                <InputLabel>Academic Session</InputLabel>
+                <Select
+                  value={form.academicSessionId}
+                  label="Academic Session"
+                  onChange={handleChange("academicSessionId")}
+                  startAdornment={<CalendarMonth sx={{ color: "#7c3aed", mr: 1, fontSize: 20 }} />}
+                >
+                  <MenuItem value="">
+                    <em>Select Academic Session</em>
+                  </MenuItem>
+                  {academicSessions.map((session) => (
+                    <MenuItem key={session._id} value={session._id}>
+                      {getSessionLabel(session)}
+                      {session.isActive ? " (Active)" : ""}
+                    </MenuItem>
+                  ))}
+                </Select>
+                {errors.academicSessionId && <FormHelperText>{errors.academicSessionId}</FormHelperText>}
+              </FormControl>
+
               {/* INSTITUTION TYPE TOGGLE */}
               <FormControl fullWidth size="small">
                 <InputLabel>Institution Type</InputLabel>
@@ -735,27 +851,62 @@ export default function TeacherAssignmentsPage() {
                 </Select>
               </FormControl>
 
-              {/* SCHOOL: CLASS */}
+              {/* SCHOOL: CLASS + SECTION */}
               {form.institutionType === "SCHOOL" && (
-                <FormControl fullWidth size="small" error={Boolean(errors.classId)}>
-                  <InputLabel>Class</InputLabel>
-                  <Select
-                    value={form.classId}
-                    label="Class"
-                    onChange={handleChange("classId")}
-                    startAdornment={<ClassOutlined sx={{ color: "#7c3aed", mr: 1, fontSize: 20 }} />}
-                  >
-                    <MenuItem value="">
-                      <em>Select Class</em>
-                    </MenuItem>
-                    {classes.map((item) => (
-                      <MenuItem key={item._id} value={item._id}>
-                        {getClassName(item)}
+                <>
+                  <FormControl fullWidth size="small" error={Boolean(errors.classId)}>
+                    <InputLabel>Class</InputLabel>
+                    <Select
+                      value={form.classId}
+                      label="Class"
+                      onChange={handleChange("classId")}
+                      startAdornment={<ClassOutlined sx={{ color: "#7c3aed", mr: 1, fontSize: 20 }} />}
+                    >
+                      <MenuItem value="">
+                        <em>Select Class</em>
                       </MenuItem>
-                    ))}
-                  </Select>
-                  {errors.classId && <FormHelperText>{errors.classId}</FormHelperText>}
-                </FormControl>
+                      {classes.map((item) => (
+                        <MenuItem key={item._id} value={item._id}>
+                          {getClassName(item)}
+                          {item.hasSections ? " (has sections)" : ""}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                    {errors.classId && <FormHelperText>{errors.classId}</FormHelperText>}
+                  </FormControl>
+
+                  {/* NEW — SECTION, only shown/required when the
+                      selected class actually has sections enabled. A
+                      non-sectioned class simply skips this field —
+                      matching the backend's rule exactly. */}
+                  {form.classId && classHasSections && (
+                    <FormControl fullWidth size="small" error={Boolean(errors.sectionId)}>
+                      <InputLabel>Section</InputLabel>
+                      <Select
+                        value={form.sectionId}
+                        label="Section"
+                        onChange={handleChange("sectionId")}
+                        disabled={sectionsLoading}
+                      >
+                        <MenuItem value="">
+                          <em>{sectionsLoading ? "Loading sections..." : "Select Section"}</em>
+                        </MenuItem>
+                        {classSections.map((section) => (
+                          <MenuItem key={section._id} value={section._id}>
+                            {section.name}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                      {errors.sectionId && <FormHelperText>{errors.sectionId}</FormHelperText>}
+                    </FormControl>
+                  )}
+
+                  {form.classId && !classHasSections && (
+                    <Typography variant="caption" color="text.secondary" sx={{ mt: -1 }}>
+                      This class doesn't use sections — the assignment applies to the whole class.
+                    </Typography>
+                  )}
+                </>
               )}
 
               {/* COLLEGE: PROGRAM + SEMESTER */}
@@ -848,7 +999,9 @@ export default function TeacherAssignmentsPage() {
                           Make Class Teacher
                         </Typography>
                         <Typography variant="caption" color="text.secondary">
-                          This teacher will become the in-charge of this class.
+                          {classHasSections
+                            ? "This teacher will become the in-charge of this section."
+                            : "This teacher will become the in-charge of this class."}
                         </Typography>
                       </Box>
                     }

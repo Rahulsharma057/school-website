@@ -1,0 +1,4 @@
+import { Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Button, Stack } from "@mui/material";
+export default function SectionTable({ sections = [], onEdit, onDelete }) {
+  return <TableContainer component={Paper}><Table><TableHead><TableRow><TableCell>Name</TableCell><TableCell>Code</TableCell><TableCell>Actions</TableCell></TableRow></TableHead><TableBody>{sections.map(s => <TableRow key={s._id}><TableCell>{s.name}</TableCell><TableCell>{s.code || "-"}</TableCell><TableCell><Stack direction="row"><Button onClick={() => onEdit(s)}>Edit</Button><Button color="error" onClick={() => onDelete(s._id)}>Delete</Button></Stack></TableCell></TableRow>)}</TableBody></Table></TableContainer>;
+}

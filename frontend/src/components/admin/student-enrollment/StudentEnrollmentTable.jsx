@@ -1,0 +1,5 @@
+import { Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Button, Stack } from "@mui/material";
+const label = (v) => v?.name || v?.className || v?.studentName || v?._id || v || "-";
+export default function StudentEnrollmentTable({ enrollments = [], onEdit, onDelete }) {
+  return <TableContainer component={Paper}><Table><TableHead><TableRow><TableCell>Student</TableCell><TableCell>School</TableCell><TableCell>Session</TableCell><TableCell>Class</TableCell><TableCell>Section</TableCell><TableCell>Status</TableCell><TableCell>Actions</TableCell></TableRow></TableHead><TableBody>{enrollments.map(e => <TableRow key={e._id}><TableCell>{label(e.student)}</TableCell><TableCell>{label(e.school)}</TableCell><TableCell>{label(e.academicSession)}</TableCell><TableCell>{label(e.class)}</TableCell><TableCell>{label(e.section)}</TableCell><TableCell>{e.status || "-"}</TableCell><TableCell><Stack direction="row"><Button onClick={() => onEdit(e)}>Edit</Button><Button color="error" onClick={() => onDelete(e._id)}>Delete</Button></Stack></TableCell></TableRow>)}</TableBody></Table></TableContainer>;
+}
