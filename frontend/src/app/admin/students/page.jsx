@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { toast } from "react-toastify";
 import {
   Box,
   Button,
@@ -83,6 +84,8 @@ import LogoutOutlinedIcon from "@mui/icons-material/LogoutOutlined";
 import DropletIcon from "@mui/icons-material/Bloodtype";
 
 import { useClasses } from "@/hooks/useClasses";
+import { useSectionsByClass } from "@/hooks/useSections";
+import { useAcademicSessions } from "@/hooks/useAcademicSessions";
 import api from "@/services/api";
 import {
   useCreateStudent,
@@ -152,6 +155,7 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_REGEX = /^[6-9]\d{9}$/;
 const AADHAR_REGEX = /^\d{12}$/;
 const PINCODE_REGEX = /^[1-9][0-9]{5}$/;
+const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
 const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 
 const DOCUMENT_TYPES = [
@@ -205,16 +209,6 @@ function toDateInput(value) {
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return "";
   return d.toISOString().slice(0, 10);
-}
-
-// Indian academic sessions typically run April/June–March; default to the
-// session containing today's date so the field isn't blank on open.
-function getDefaultAcademicYear() {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth() + 1; // 1-12
-  const startYear = month >= 4 ? year : year - 1;
-  return `${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`;
 }
 
 const inputSx = {
@@ -423,12 +417,14 @@ const EMPTY_CREATE_FORM = {
   institutionType: "SCHOOL",
   name: "",
   email: "",
+  phone: "",
   password: "",
   classId: "",
+  sectionId: "",
   programId: "",
   currentSemester: "",
   rollNumber: "",
-  academicYear: "",
+  academicSessionId: "",
   city: "",
   dateOfBirth: "",
   parentName: "",
@@ -437,13 +433,13 @@ const EMPTY_CREATE_FORM = {
   parentPassword: "",
 };
 
-function validateCreateForm(form) {
+function validateCreateForm(form, { classHasSections } = {}) {
   const errors = {};
 
   if (!form.name.trim()) errors.name = "Name is required";
 
-  if (!form.academicYear.trim()) {
-    errors.academicYear = "Academic year is required";
+  if (!form.academicSessionId) {
+    errors.academicSessionId = "Select an academic session";
   }
 
   if (!form.email.trim()) {
@@ -452,14 +448,22 @@ function validateCreateForm(form) {
     errors.email = "Enter a valid email";
   }
 
+  if (form.phone && !PHONE_REGEX.test(form.phone.trim())) {
+    errors.phone = "Enter a valid 10-digit mobile number";
+  }
+
   if (!form.password) {
     errors.password = "Password is required";
   } else if (form.password.length < 6) {
     errors.password = "Minimum 6 characters";
   }
 
-  if (form.institutionType === "SCHOOL" && !form.classId) {
-    errors.classId = "Select a class";
+  if (form.institutionType === "SCHOOL") {
+    if (!form.classId) {
+      errors.classId = "Select a class";
+    } else if (classHasSections && !form.sectionId) {
+      errors.sectionId = "Select a section";
+    }
   }
 
   if (form.institutionType === "COLLEGE") {
@@ -508,14 +512,42 @@ function CreateStudentDialog({ open, onClose, classes, programs }) {
   const [form, setForm] = useState(EMPTY_CREATE_FORM);
   const [errors, setErrors] = useState({});
 
+  const { data: academicSessions = [], isLoading: sessionsLoading } = useAcademicSessions();
+
+  const selectedClass = classes.find((c) => c._id === form.classId) || null;
+  const classHasSections = Boolean(selectedClass?.hasSections);
+
+  const { data: classSections = [], isLoading: sectionsLoading } = useSectionsByClass(
+    form.institutionType === "SCHOOL" && classHasSections ? form.classId : undefined,
+  );
+
   useEffect(() => {
     if (open) {
-      setForm((prev) => ({
-        ...EMPTY_CREATE_FORM,
-        academicYear: prev.academicYear || getDefaultAcademicYear(),
-      }));
+      setForm(EMPTY_CREATE_FORM);
+      setErrors({});
     }
   }, [open]);
+
+  // Default to the currently-active session once sessions load, the
+  // same pattern Teacher Assignment/Promotions already use — only
+  // fills it in if nothing's selected yet, so it never overwrites a
+  // choice the admin already made.
+  useEffect(() => {
+    if (!open || form.academicSessionId || !academicSessions.length) return;
+
+    const active = academicSessions.find((s) => s.isActive);
+
+    if (active) {
+      setForm((prev) => ({ ...prev, academicSessionId: active._id }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, academicSessions]);
+
+  // Changing Class must reset ONLY the section — never the rest of the
+  // form (name/email/phone/DOB/parent details etc. all stay put).
+  useEffect(() => {
+    setForm((prev) => (prev.sectionId ? { ...prev, sectionId: "" } : prev));
+  }, [form.classId]);
 
   const handleClose = () => {
     setForm(EMPTY_CREATE_FORM);
@@ -535,6 +567,7 @@ function CreateStudentDialog({ open, onClose, classes, programs }) {
       ...prev,
       institutionType: value,
       classId: "",
+      sectionId: "",
       programId: "",
       currentSemester: "",
       rollNumber: "",
@@ -545,7 +578,7 @@ function CreateStudentDialog({ open, onClose, classes, programs }) {
   const selectedProgram = programs.find((p) => p._id === form.programId);
 
   const handleSubmit = () => {
-    const validationErrors = validateCreateForm(form);
+    const validationErrors = validateCreateForm(form, { classHasSections });
 
     if (Object.keys(validationErrors).length) {
       setErrors(validationErrors);
@@ -556,11 +589,17 @@ function CreateStudentDialog({ open, onClose, classes, programs }) {
       {
         name: form.name.trim(),
         email: form.email.trim(),
+        phone: form.phone.trim() || undefined,
         password: form.password,
 
         institutionType: form.institutionType,
 
         classId: form.institutionType === "SCHOOL" ? form.classId : undefined,
+
+        section:
+          form.institutionType === "SCHOOL" && classHasSections
+            ? form.sectionId
+            : undefined,
 
         programId:
           form.institutionType === "COLLEGE" ? form.programId : undefined,
@@ -575,7 +614,7 @@ function CreateStudentDialog({ open, onClose, classes, programs }) {
             ? form.rollNumber.trim()
             : undefined,
 
-        academicYear: form.academicYear.trim(),
+        academicSession: form.academicSessionId,
 
         address: { city: form.city.trim() },
         dateOfBirth: form.dateOfBirth || undefined,
@@ -585,7 +624,20 @@ function CreateStudentDialog({ open, onClose, classes, programs }) {
         parentPhone: form.parentPhone.trim() || undefined,
         parentPassword: form.parentPassword || undefined,
       },
-      { onSuccess: handleClose },
+      {
+        onSuccess: (response) => {
+          const enrollment = response?.data?.data?.enrollment;
+
+          if (enrollment) {
+            toast.info(
+              `Admission No. ${enrollment.admissionNumber} · Roll No. ${enrollment.rollNumber} · Enrollment No. ${enrollment.enrollmentNumber}`,
+              { autoClose: 8000 },
+            );
+          }
+
+          handleClose();
+        },
+      },
     );
   };
 
@@ -740,6 +792,27 @@ function CreateStudentDialog({ open, onClose, classes, programs }) {
           <Grid item xs={12} sm={6}>
             <TextField
               fullWidth
+              label="Mobile Number"
+              name="phone"
+              value={form.phone}
+              onChange={handleChange}
+              placeholder="9876543210"
+              error={!!errors.phone}
+              helperText={errors.phone || "Optional"}
+              sx={inputSx}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <PhoneIcon fontSize="small" color="action" />
+                  </InputAdornment>
+                ),
+              }}
+            />
+          </Grid>
+
+          <Grid item xs={12} sm={6}>
+            <TextField
+              fullWidth
               type="password"
               label="Password"
               name="password"
@@ -759,35 +832,71 @@ function CreateStudentDialog({ open, onClose, classes, programs }) {
           </Grid>
 
           {form.institutionType === "SCHOOL" ? (
-            <Grid item xs={12} sm={6}>
-              <TextField
-                fullWidth
-                select
-                label="Class"
-                name="classId"
-                value={form.classId}
-                onChange={handleChange}
-                error={!!errors.classId}
-                helperText={errors.classId}
-                sx={inputSx}
-                InputProps={{
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <ClassIcon fontSize="small" color="action" />
-                    </InputAdornment>
-                  ),
-                }}
-              >
-                <MenuItem value="" disabled>
-                  Select Class
-                </MenuItem>
-                {classes.map((c) => (
-                  <MenuItem key={c._id} value={c._id}>
-                    {c.className} - {c.section}
+            <>
+              <Grid item xs={12} sm={6}>
+                <TextField
+                  fullWidth
+                  select
+                  label="Class"
+                  name="classId"
+                  value={form.classId}
+                  onChange={handleChange}
+                  error={!!errors.classId}
+                  helperText={errors.classId}
+                  sx={inputSx}
+                  InputProps={{
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <ClassIcon fontSize="small" color="action" />
+                      </InputAdornment>
+                    ),
+                  }}
+                >
+                  <MenuItem value="" disabled>
+                    Select Class
                   </MenuItem>
-                ))}
-              </TextField>
-            </Grid>
+                  {classes.map((c) => (
+                    <MenuItem key={c._id} value={c._id}>
+                      {c.className}
+                      {c.hasSections ? " (has sections)" : ""}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              </Grid>
+
+              <Grid item xs={12} sm={6}>
+                <TextField
+                  fullWidth
+                  select
+                  label="Section"
+                  name="sectionId"
+                  value={form.sectionId}
+                  onChange={handleChange}
+                  disabled={!form.classId || !classHasSections || sectionsLoading}
+                  error={!!errors.sectionId}
+                  helperText={
+                    errors.sectionId ||
+                    (!form.classId
+                      ? "Select a class first"
+                      : !classHasSections
+                        ? "This class doesn't use sections"
+                        : sectionsLoading
+                          ? "Loading sections..."
+                          : "")
+                  }
+                  sx={inputSx}
+                >
+                  <MenuItem value="" disabled>
+                    {sectionsLoading ? "Loading sections..." : "Select Section"}
+                  </MenuItem>
+                  {classSections.map((section) => (
+                    <MenuItem key={section._id} value={section._id}>
+                      {section.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              </Grid>
+            </>
           ) : (
             <>
               <Grid item xs={12} sm={6}>
@@ -858,13 +967,21 @@ function CreateStudentDialog({ open, onClose, classes, programs }) {
           <Grid item xs={12} sm={6}>
             <TextField
               fullWidth
-              label="Academic Year"
-              name="academicYear"
-              placeholder="2026-27"
-              value={form.academicYear}
+              select
+              label="Academic Session"
+              name="academicSessionId"
+              value={form.academicSessionId}
               onChange={handleChange}
-              error={!!errors.academicYear}
-              helperText={errors.academicYear || "e.g. 2026-27"}
+              disabled={sessionsLoading}
+              error={!!errors.academicSessionId}
+              helperText={
+                errors.academicSessionId ||
+                (sessionsLoading
+                  ? "Loading sessions..."
+                  : !academicSessions.length
+                    ? "No academic sessions exist yet — create one first"
+                    : "")
+              }
               sx={inputSx}
               InputProps={{
                 startAdornment: (
@@ -873,7 +990,17 @@ function CreateStudentDialog({ open, onClose, classes, programs }) {
                   </InputAdornment>
                 ),
               }}
-            />
+            >
+              <MenuItem value="" disabled>
+                Select Academic Session
+              </MenuItem>
+              {academicSessions.map((session) => (
+                <MenuItem key={session._id} value={session._id}>
+                  {session.displayName || session.code || session.name}
+                  {session.isActive ? " (Active)" : ""}
+                </MenuItem>
+              ))}
+            </TextField>
           </Grid>
 
           <Grid item xs={12} sm={6}>
@@ -1213,6 +1340,8 @@ const EMPTY_EDIT_FORM = {
   previousSchool: "",
   house: "",
   aadharNumber: "",
+  panNumber: "",
+  udiseCode: "",
   fatherName: "",
   motherName: "",
   guardianOccupation: "",
@@ -1236,6 +1365,10 @@ function validateEditForm(form) {
 
   if (form.aadharNumber && !AADHAR_REGEX.test(form.aadharNumber.trim())) {
     errors.aadharNumber = "Aadhar must be exactly 12 digits";
+  }
+
+  if (form.panNumber && !PAN_REGEX.test(form.panNumber.trim().toUpperCase())) {
+    errors.panNumber = "Enter a valid PAN number (e.g. ABCDE1234F)";
   }
 
   if (form.address?.pincode && !PINCODE_REGEX.test(form.address.pincode.trim())) {
@@ -1311,6 +1444,8 @@ function StudentEditDialog({ student, open, onClose }) {
       previousSchool: student.previousSchool || "",
       house: student.house || "",
       aadharNumber: student.aadharNumber || "",
+      panNumber: student.panNumber || "",
+      udiseCode: student.udiseCode || "",
       fatherName: student.fatherName || "",
       motherName: student.motherName || "",
       guardianOccupation: student.guardianOccupation || "",
@@ -1654,6 +1789,37 @@ function StudentEditDialog({ student, open, onClose }) {
                     inputProps={{ inputMode: "numeric", maxLength: 12 }}
                     error={!!errors.aadharNumber}
                     helperText={errors.aadharNumber || `${form.aadharNumber.length}/12 digits`}
+                    sx={inputSx}
+                  />
+                </Grid>
+
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="PAN Number"
+                    name="panNumber"
+                    value={form.panNumber}
+                    onChange={(e) => {
+                      const value = e.target.value.toUpperCase().slice(0, 10);
+                      setForm((prev) => ({ ...prev, panNumber: value }));
+                    }}
+                    inputProps={{ maxLength: 10 }}
+                    error={!!errors.panNumber}
+                    helperText={errors.panNumber || "Optional"}
+                    sx={inputSx}
+                  />
+                </Grid>
+
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="UDISE Code"
+                    name="udiseCode"
+                    value={form.udiseCode}
+                    onChange={handleChange}
+                    helperText="Optional"
                     sx={inputSx}
                   />
                 </Grid>

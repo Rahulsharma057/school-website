@@ -33,6 +33,11 @@ async function syncProfileFromEnrollment(enrollment, { session } = {}) {
 
   const update = {
     rollNumber: enrollment.rollNumber,
+    // Every call site here represents "this is this student's
+    // current/most-recent enrollment" — createEnrollment, transfer,
+    // status change, and promotion all point currentEnrollment at
+    // whichever enrollment they just touched.
+    currentEnrollment: enrollment._id,
   };
 
   if (enrollment.class) {

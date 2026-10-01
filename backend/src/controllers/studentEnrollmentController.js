@@ -8,6 +8,7 @@ const Program = require("../models/Program");
 const User = require("../models/User");
 
 const generateRollNumber = require("../utils/generateRollNumber");
+const generateEnrollmentNumber = require("../utils/generateEnrollmentNumber");
 const { syncProfileFromEnrollment } = require("../services/enrollmentSyncService");
 
 const asyncHandler = require("../helpers/asyncHandler");
@@ -26,6 +27,10 @@ function duplicateEnrollmentMessage(error) {
 
   if (field.includes("rollNumber")) {
     return "This roll number is already assigned in this class/section (or program/semester) for this session";
+  }
+
+  if (field.includes("enrollmentNumber")) {
+    return "Enrollment number generation collided with an existing record — please retry";
   }
 
   return "This student is already enrolled in this academic session";
@@ -76,14 +81,21 @@ exports.createEnrollment = asyncHandler(async (req, res) => {
   try {
     session.startTransaction();
 
-    const [studentExists, sessionExists] = await Promise.all([
-      User.findById(student).session(session),
-      AcademicSession.findById(academicSession).session(session),
-    ]);
+    // FIX: a MongoDB ClientSession can only have one operation in
+    // flight at a time — running these two .session(session) queries
+    // in parallel via Promise.all throws "ConflictingOperationInProgress"
+    // (MongoServerError 117). Must be sequential awaits.
+    const studentExists = await User.findById(student).session(session);
+    const sessionExists = await AcademicSession.findById(academicSession).session(session);
 
     if (!studentExists) {
       await session.abortTransaction();
       return res.status(404).json(new ApiResponse(404, null, "Student not found"));
+    }
+
+    if (studentExists.role !== "STUDENT") {
+      await session.abortTransaction();
+      return res.status(400).json(new ApiResponse(400, null, "Selected user is not a student"));
     }
 
     if (!sessionExists) {
@@ -105,6 +117,21 @@ exports.createEnrollment = asyncHandler(async (req, res) => {
       if (!classExists) {
         await session.abortTransaction();
         return res.status(404).json(new ApiResponse(404, null, "Class not found"));
+      }
+
+      // Both Class and AcademicSession carry a `school` reference —
+      // make sure this enrollment isn't mixing a class from one school
+      // with an academic session from another (mirrors the same check
+      // in teacherAssignmentController.validateSchoolAssignment).
+      if (
+        classExists.school &&
+        sessionExists.school &&
+        String(classExists.school) !== String(sessionExists.school)
+      ) {
+        await session.abortTransaction();
+        return res.status(400).json(
+          new ApiResponse(400, null, "Class and academic session belong to different schools"),
+        );
       }
 
       if (classExists.hasSections) {
@@ -146,6 +173,17 @@ exports.createEnrollment = asyncHandler(async (req, res) => {
       if (!programExists) {
         await session.abortTransaction();
         return res.status(404).json(new ApiResponse(404, null, "Program not found"));
+      }
+
+      if (
+        programExists.school &&
+        sessionExists.school &&
+        String(programExists.school) !== String(sessionExists.school)
+      ) {
+        await session.abortTransaction();
+        return res.status(400).json(
+          new ApiResponse(400, null, "Program and academic session belong to different schools"),
+        );
       }
 
       if (programExists.status !== "ACTIVE") {
@@ -213,6 +251,8 @@ exports.createEnrollment = asyncHandler(async (req, res) => {
           session,
         );
 
+    const enrollmentNumber = await generateEnrollmentNumber(academicSession, session);
+
     const [enrollment] = await StudentEnrollment.create(
       [
         {
@@ -223,6 +263,7 @@ exports.createEnrollment = asyncHandler(async (req, res) => {
           program: programId || null,
           currentSemester: programId ? Number(currentSemester) : null,
           rollNumber,
+          enrollmentNumber,
           admissionNumber,
           enrollmentType,
           admissionDate,
@@ -451,6 +492,19 @@ exports.transferStudent = asyncHandler(async (req, res) => {
     if (!newClass) {
       await session.abortTransaction();
       return res.status(404).json(new ApiResponse(404, null, "Target class not found"));
+    }
+
+    const enrollmentSession = await AcademicSession.findById(enrollment.academicSession).session(session);
+
+    if (
+      newClass.school &&
+      enrollmentSession?.school &&
+      String(newClass.school) !== String(enrollmentSession.school)
+    ) {
+      await session.abortTransaction();
+      return res.status(400).json(
+        new ApiResponse(400, null, "Target class does not belong to this enrollment's academic session's school"),
+      );
     }
 
     let newSection = null;

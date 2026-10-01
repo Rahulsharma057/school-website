@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
 import {
@@ -51,6 +51,16 @@ import {
 import { useAllTeachers } from "@/hooks/useTeacher";
 
 export default function SectionsPage() {
+  return (
+    <Suspense fallback={null}>
+      <SectionsPageContent />
+    </Suspense>
+  );
+}
+
+// useSearchParams() requires a Suspense boundary above it during static
+// export — split out so the boundary wraps only what needs it.
+function SectionsPageContent() {
   // ======================================================
   // PRESELECT CLASS FROM URL
   // ======================================================

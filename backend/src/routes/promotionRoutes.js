@@ -32,11 +32,7 @@ router.get(
 // =====================================================
 // Example:
 //
-// GET /promotion/result?classId=XXX
-//
-// OR
-//
-// GET /promotion/result?classId=XXX&academicYear=2026-2027
+// GET /promotion/result?classId=XXX&academicSessionId=XXX
 //
 // Ye exams ke weightage ke according
 // final percentage + PASS/FAIL nikalega.

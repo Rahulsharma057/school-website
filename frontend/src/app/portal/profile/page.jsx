@@ -155,6 +155,7 @@ const SINGLE_TEACHER_DOC_LABELS = {
   aadharCard: "Aadhar Card",
   panCard: "PAN Card",
   resume: "Resume",
+  passbook: "Bank Passbook",
   offerLetter: "Offer Letter",
   joiningLetter: "Joining Letter",
   appointmentLetter: "Appointment Letter",
@@ -166,6 +167,7 @@ const TEACHER_DOCUMENT_TYPES = [
   { value: "aadharCard", label: "Aadhar Card" },
   { value: "panCard", label: "PAN Card" },
   { value: "resume", label: "Resume" },
+  { value: "passbook", label: "Bank Passbook" },
   { value: "degreeCertificates", label: "Degree Certificate" },
   { value: "experienceCertificates", label: "Experience Certificate" },
   { value: "offerLetter", label: "Offer Letter" },
@@ -2587,6 +2589,16 @@ function TeacherProfileView() {
             }}
           >
             <ReadField label="Specialization" value={profile.specialization} />
+          </Grid>
+
+          <Grid
+            size={{
+              xs: 12,
+              sm: 6,
+              md: 4,
+            }}
+          >
+            <ReadField label="Other Qualification" value={profile.otherQualification} />
           </Grid>
 
           <Grid

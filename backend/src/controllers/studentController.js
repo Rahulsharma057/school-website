@@ -10,6 +10,8 @@ const {
   syncProfileFromEnrollment,
 } = require("../services/enrollmentSyncService");
 const generateRollNumber = require("../utils/generateRollNumber");
+const generateAdmissionNumber = require("../utils/generateAdmissionNumber");
+const generateEnrollmentNumber = require("../utils/generateEnrollmentNumber");
 const { hashPassword } = require("../services/authService");
 const asyncHandler = require("../helpers/asyncHandler");
 const ApiResponse = require("../helpers/ApiResponse");
@@ -37,7 +39,7 @@ const STUDENT_LIST_SELECT =
 const STUDENT_LIST_SELECT =
   "user institutionType class program currentSemester academicYear rollNumber " +
   "status profileStatus profilePhoto dateOfBirth parent admissionNumber " +
-  "admissionDate house bloodGroup phone createdAt";
+  "admissionDate house bloodGroup phone createdAt currentEnrollment";
 const STUDENT_DETAIL_SELECT = "-__v";
 
 // ======================================================
@@ -110,6 +112,15 @@ const PROFILE_POPULATE = [
     path: "verifiedBy",
     select: "name email role",
   },
+  {
+    path: "currentEnrollment",
+    select: "enrollmentNumber rollNumber status academicSession class section institutionType",
+    populate: [
+      { path: "academicSession", select: "code name displayName" },
+      { path: "class", select: "className" },
+      { path: "section", select: "name" },
+    ],
+  },
 ];
 
 // ======================================================
@@ -120,6 +131,7 @@ exports.createStudent = asyncHandler(async (req, res) => {
   const {
     name,
     email,
+    phone,
     password,
 
     institutionType = "SCHOOL",
@@ -247,6 +259,17 @@ exports.createStudent = asyncHandler(async (req, res) => {
         return res
           .status(400)
           .json(new ApiResponse(400, null, "Class not found"));
+      }
+
+      if (
+        schoolClass.school &&
+        sessionExists.school &&
+        String(schoolClass.school) !== String(sessionExists.school)
+      ) {
+        await session.abortTransaction();
+        return res
+          .status(400)
+          .json(new ApiResponse(400, null, "Class and academic session belong to different schools"));
       }
 
       if (schoolClass.hasSections) {
@@ -444,6 +467,26 @@ exports.createStudent = asyncHandler(async (req, res) => {
         );
 
     // ==================================================
+    // ADMISSION / ENROLLMENT NUMBER — auto-generated the same way
+    // rollNumber is, unless the admin types one in explicitly. Every
+    // student gets their own (generateAdmissionNumber scans existing
+    // values and hands out the next one), and both the profile and
+    // the enrollment record below share it.
+    // ==================================================
+
+    const finalAdmissionNumber = admissionNumber?.trim()
+      ? admissionNumber.trim()
+      : await generateAdmissionNumber(session);
+
+    // ==================================================
+    // ENROLLMENT NUMBER — session-specific canonical number for THIS
+    // enrollment (distinct from admissionNumber, which is permanent
+    // and never changes across sessions/promotions).
+    // ==================================================
+
+    const enrollmentNumber = await generateEnrollmentNumber(academicSession, session);
+
+    // ==================================================
     // CREATE PROFILE
     // ==================================================
 
@@ -459,10 +502,11 @@ exports.createStudent = asyncHandler(async (req, res) => {
           currentSemester:
             institutionType === "COLLEGE" ? Number(currentSemester) : null,
           rollNumber,
+          phone: phone?.trim() || "",
           address: address || {},
           dateOfBirth: dateOfBirth || null,
           parent: resolvedParentId,
-          admissionNumber: admissionNumber || "",
+          admissionNumber: finalAdmissionNumber,
           admissionDate: admissionDate || null,
           previousSchool: previousSchool || "",
           house: house || "",
@@ -492,7 +536,8 @@ exports.createStudent = asyncHandler(async (req, res) => {
           currentSemester:
             institutionType === "COLLEGE" ? Number(currentSemester) : null,
           rollNumber,
-          admissionNumber: admissionNumber || "",
+          enrollmentNumber,
+          admissionNumber: finalAdmissionNumber,
           admissionDate: admissionDate || null,
           institutionType,
           enrollmentType: "FRESH_ADMISSION",
@@ -501,6 +546,11 @@ exports.createStudent = asyncHandler(async (req, res) => {
       ],
       { session },
     );
+
+    // Point the freshly-created profile at its first enrollment —
+    // same helper every other enrollment-touching endpoint uses, so
+    // this stays the single source of truth for currentEnrollment.
+    await syncProfileFromEnrollment(enrollment, { session });
 
     await session.commitTransaction();
 
@@ -1110,6 +1160,15 @@ exports.getAllStudents = asyncHandler(async (req, res) => {
       .populate("parent", "name email phone")
       .populate("class", "className section")
       .populate("program", "name code totalSemesters")
+      .populate({
+        path: "currentEnrollment",
+        select: "enrollmentNumber rollNumber status academicSession class section",
+        populate: [
+          { path: "academicSession", select: "code name displayName" },
+          { path: "class", select: "className" },
+          { path: "section", select: "name" },
+        ],
+      })
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)

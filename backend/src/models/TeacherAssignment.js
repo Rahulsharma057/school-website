@@ -98,7 +98,15 @@ const teacherAssignmentSchema = new mongoose.Schema(
 // VALIDATION
 // ======================================================
 
-teacherAssignmentSchema.pre("validate", function (next) {
+// FIX: this hook used the legacy callback-style `function (next) {...}`
+// middleware signature, which the installed Mongoose version (9.x) no
+// longer supports (callback middleware was removed — hooks must be
+// synchronous or return a Promise). `next` was undefined at runtime,
+// so EVERY TeacherAssignment save threw "next is not a function"
+// instead of succeeding or reporting a real validation error.
+// Converted to the synchronous-throw style already used correctly
+// elsewhere in this codebase (Class.js, StudentProfile.js).
+teacherAssignmentSchema.pre("validate", function () {
   const hasClass = !!this.class;
   const hasSection = !!this.section;
   const hasProgram = !!this.program;
@@ -112,11 +120,7 @@ teacherAssignmentSchema.pre("validate", function (next) {
   // ====================================================
 
   if (!hasClass && !hasProgram) {
-    return next(
-      new Error(
-        "Assignment must have either class or program"
-      )
-    );
+    throw new Error("Assignment must have either class or program");
   }
 
   // ====================================================
@@ -124,11 +128,7 @@ teacherAssignmentSchema.pre("validate", function (next) {
   // ====================================================
 
   if (hasClass && hasProgram) {
-    return next(
-      new Error(
-        "Assignment cannot have both class and program"
-      )
-    );
+    throw new Error("Assignment cannot have both class and program");
   }
 
   // ====================================================
@@ -150,29 +150,17 @@ teacherAssignmentSchema.pre("validate", function (next) {
 
     // Academic session required
     if (!this.academicSession) {
-      return next(
-        new Error(
-          "Academic session is required for school assignment"
-        )
-      );
+      throw new Error("Academic session is required for school assignment");
     }
 
     // Program must not exist
     if (hasProgram) {
-      return next(
-        new Error(
-          "School assignment cannot have program"
-        )
-      );
+      throw new Error("School assignment cannot have program");
     }
 
     // Semester must not exist
     if (hasSemester) {
-      return next(
-        new Error(
-          "Semester cannot be used for school assignment"
-        )
-      );
+      throw new Error("Semester cannot be used for school assignment");
     }
   }
 
@@ -183,50 +171,27 @@ teacherAssignmentSchema.pre("validate", function (next) {
   if (hasProgram) {
     // Class must not exist
     if (hasClass) {
-      return next(
-        new Error(
-          "College assignment cannot have class"
-        )
-      );
+      throw new Error("College assignment cannot have class");
     }
 
     // Section must not exist
     if (hasSection) {
-      return next(
-        new Error(
-          "Section cannot be used for college assignment"
-        )
-      );
+      throw new Error("Section cannot be used for college assignment");
     }
 
     // Academic session required
     if (!this.academicSession) {
-      return next(
-        new Error(
-          "Academic session is required for college assignment"
-        )
-      );
+      throw new Error("Academic session is required for college assignment");
     }
 
     // Semester required
     if (!hasSemester) {
-      return next(
-        new Error(
-          "Semester is required for college assignment"
-        )
-      );
+      throw new Error("Semester is required for college assignment");
     }
 
     // Semester must be positive integer
-    if (
-      !Number.isInteger(this.semester) ||
-      this.semester < 1
-    ) {
-      return next(
-        new Error(
-          "Semester must be a valid positive integer"
-        )
-      );
+    if (!Number.isInteger(this.semester) || this.semester < 1) {
+      throw new Error("Semester must be a valid positive integer");
     }
   }
 
@@ -236,14 +201,8 @@ teacherAssignmentSchema.pre("validate", function (next) {
 
   // Class teacher only makes sense for school
   if (this.isClassTeacher && !hasClass) {
-    return next(
-      new Error(
-        "isClassTeacher can only be used for school assignment"
-      )
-    );
+    throw new Error("isClassTeacher can only be used for school assignment");
   }
-
-  next();
 });
 
 // ======================================================

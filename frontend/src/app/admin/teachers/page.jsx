@@ -81,6 +81,7 @@ const documentTypes = [
   { value: "aadharCard", label: "Aadhar Card" },
   { value: "panCard", label: "PAN Card" },
   { value: "resume", label: "Resume" },
+  { value: "passbook", label: "Bank Passbook" },
   { value: "degreeCertificates", label: "Degree Certificate" },
   { value: "experienceCertificates", label: "Experience Certificate" },
   { value: "offerLetter", label: "Offer Letter" },
@@ -99,6 +100,7 @@ const SINGLE_DOC_LABELS = {
   aadharCard: "Aadhar Card",
   panCard: "PAN Card",
   resume: "Resume",
+  passbook: "Bank Passbook",
   offerLetter: "Offer Letter",
   joiningLetter: "Joining Letter",
   appointmentLetter: "Appointment Letter",
@@ -116,6 +118,7 @@ const emptyForm = {
   school: "",
   qualification: "",
   specialization: "",
+  otherQualification: "",
   employmentType: "FULL_TIME",
   previousInstitutions: "",
   subjects: "",
@@ -201,6 +204,7 @@ function getFormFromTeacher(teacher) {
     school: teacher?.school?._id || teacher?.school || "",
     qualification: teacher?.qualification || "",
     specialization: teacher?.specialization || "",
+    otherQualification: teacher?.otherQualification || "",
     employmentType: teacher?.employmentType || "FULL_TIME",
     previousInstitutions: Array.isArray(teacher?.previousInstitutions)
       ? teacher.previousInstitutions.join(", ")
@@ -254,6 +258,7 @@ function getPayload(form, isEdit) {
 
     qualification: form.qualification.trim(),
     specialization: form.specialization.trim(),
+    otherQualification: form.otherQualification.trim(),
     employmentType: form.employmentType,
 
     previousInstitutions: form.previousInstitutions
@@ -532,6 +537,18 @@ function TeacherFormDialog({ open, mode, form, errors, onChange, onClose, onSubm
               name="specialization"
               value={form.specialization}
               onChange={onChange}
+            />
+          </Grid>
+
+          <Grid item xs={12}>
+            <Field
+              label="Other Qualification"
+              name="otherQualification"
+              value={form.otherQualification}
+              onChange={onChange}
+              multiline
+              minRows={2}
+              helperText="Anything beyond diploma/graduation — a second degree, certification, etc. (optional)"
             />
           </Grid>
 
@@ -1309,6 +1326,7 @@ function TeacherViewDialog({ teacher, onClose }) {
             <Grid container spacing={2}>
               <Grid item xs={12} sm={6}><Row label="Qualification" value={teacher.qualification} /></Grid>
               <Grid item xs={12} sm={6}><Row label="Specialization" value={teacher.specialization} /></Grid>
+              <Grid item xs={12}><Row label="Other Qualification" value={teacher.otherQualification} /></Grid>
               <Grid item xs={12} sm={6}><Row label="Employment Type" value={teacher.employmentType} /></Grid>
               <Grid item xs={12} sm={6}><Row label="Employee ID" value={teacher.employeeId} /></Grid>
               <Grid item xs={12} sm={6}>

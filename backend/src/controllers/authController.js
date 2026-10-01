@@ -66,9 +66,28 @@ exports.registerUser = asyncHandler(async (req, res) => {
   );
 });
 // CREATE SUPER ADMIN (ONLY FIRST TIME)
+//
+// SECURITY: this route is intentionally public (there is no admin yet to
+// authenticate as on a fresh install), so it must gate on state instead of
+// a token — once ANY Super Admin exists, this becomes a hard 403 forever.
+// Do not remove this check; without it, anyone who can reach the API can
+// mint themselves a Super Admin account at any time.
 
 exports.createSuperAdmin = asyncHandler(async (req, res) => {
   const { name, email, password } = req.body;
+
+  const superAdminExists = await User.exists({
+    role: "SUPER_ADMIN",
+  });
+
+  if (superAdminExists) {
+    return res.status(403).json({
+      success: false,
+
+      message:
+        "Setup already completed. A Super Admin account already exists.",
+    });
+  }
 
   const existingUser = await User.findOne({
     email,

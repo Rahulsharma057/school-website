@@ -161,6 +161,15 @@ const teacherProfileSchema = new mongoose.Schema(
       maxlength: 150,
     },
 
+    // Free text for anything beyond the diploma/graduation captured
+    // above — a second degree, a certification, etc.
+    otherQualification: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 300,
+    },
+
     employmentType: {
       type: String,
       enum: ["FULL_TIME", "PART_TIME", "CONTRACT", "GUEST"],
@@ -394,6 +403,11 @@ const teacherProfileSchema = new mongoose.Schema(
         default: null,
       },
 
+      passbook: {
+        type: documentItemSchema,
+        default: null,
+      },
+
       degreeCertificates: {
         type: [documentItemSchema],
         default: [],
@@ -546,6 +560,7 @@ teacherProfileSchema.statics.SELF_EDITABLE_FIELDS = [
 
   "qualification",
   "specialization",
+  "otherQualification",
   "employmentType",
   "previousInstitutions",
   "experienceYears",
@@ -576,6 +591,7 @@ teacherProfileSchema.statics.ADMIN_ONLY_FIELDS = [
   // Professional
   "qualification",
   "specialization",
+  "otherQualification",
   "employmentType",
   "previousInstitutions",
   "status",
@@ -617,6 +633,7 @@ teacherProfileSchema.statics.DOCUMENT_TYPES = [
   "AADHAR",
   "PAN",
   "RESUME",
+  "PASSBOOK",
   "DEGREE_CERTIFICATE",
   "EXPERIENCE_CERTIFICATE",
   "OFFER_LETTER",

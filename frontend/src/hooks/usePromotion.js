@@ -16,17 +16,17 @@ import { toast } from "react-toastify";
 // GET CLASS STUDENTS FOR PROMOTION
 // =====================================================
 
-export function useClassStudentsForPromotion(classId) {
+export function useClassStudentsForPromotion(classId, { academicSessionId, sectionId } = {}) {
   return useQuery({
-    queryKey: ["promotion-students", classId],
+    queryKey: ["promotion-students", classId, academicSessionId || "", sectionId || ""],
 
     queryFn: async () => {
-      const res = await getClassStudentsForPromotion(classId);
+      const res = await getClassStudentsForPromotion(classId, { academicSessionId, sectionId });
 
       return res.data.data;
     },
 
-    enabled: !!classId,
+    enabled: Boolean(classId && academicSessionId),
 
     staleTime: 1000 * 60 * 2,
   });
@@ -36,20 +36,17 @@ export function useClassStudentsForPromotion(classId) {
 // GET PROMOTION RESULTS
 // =====================================================
 
-export function usePromotionResult({ classId, academicYear } = {}) {
+export function usePromotionResult({ classId, academicSessionId } = {}) {
   return useQuery({
-    queryKey: ["promotion-results", classId, academicYear || ""],
+    queryKey: ["promotion-results", classId, academicSessionId || ""],
 
     queryFn: async () => {
-      const res = await getPromotionResult({
-        classId,
-        academicYear,
-      });
+      const res = await getPromotionResult({ classId, academicSessionId });
 
       return res.data.data;
     },
 
-    enabled: !!classId,
+    enabled: Boolean(classId && academicSessionId),
 
     staleTime: 1000 * 60 * 2,
   });
@@ -68,31 +65,16 @@ export function useBulkPromote() {
     onSuccess: () => {
       toast.success("Promotion process completed");
 
-      queryClient.invalidateQueries({
-        queryKey: ["promotion-students"],
-      });
-
-      queryClient.invalidateQueries({
-        queryKey: ["promotion-results"],
-      });
-
-      queryClient.invalidateQueries({
-        queryKey: ["academic-history"],
-      });
-
-      queryClient.invalidateQueries({
-        queryKey: ["classes"],
-      });
-
-      queryClient.invalidateQueries({
-        queryKey: ["students"],
-      });
+      queryClient.invalidateQueries({ queryKey: ["promotion-students"] });
+      queryClient.invalidateQueries({ queryKey: ["promotion-results"] });
+      queryClient.invalidateQueries({ queryKey: ["academic-history"] });
+      queryClient.invalidateQueries({ queryKey: ["classes"] });
+      queryClient.invalidateQueries({ queryKey: ["students"] });
+      queryClient.invalidateQueries({ queryKey: ["enrollments"] });
     },
 
     onError: (error) => {
-      toast.error(
-        error?.response?.data?.message || error?.message || "Promotion failed",
-      );
+      toast.error(error?.response?.data?.message || error?.message || "Promotion failed");
     },
   });
 }

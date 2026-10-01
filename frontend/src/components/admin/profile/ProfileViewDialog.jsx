@@ -32,8 +32,10 @@ import CalendarMonthOutlinedIcon from "@mui/icons-material/CalendarMonthOutlined
 import DirectionsBusOutlinedIcon from "@mui/icons-material/DirectionsBusOutlined";
 import WarningAmberOutlinedIcon from "@mui/icons-material/WarningAmberOutlined";
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
+import HistoryOutlinedIcon from "@mui/icons-material/HistoryOutlined";
 
 import { useDownloadStudentProfile } from "@/hooks/useStudent";
+import { useEnrollmentsByStudent } from "@/hooks/useStudentEnrollments";
 
 // ======================================================
 // HELPERS
@@ -337,6 +339,13 @@ export default function ProfileViewDialog({
     mutate: downloadProfile,
     isPending: isDownloading,
   } = useDownloadStudentProfile();
+
+  // Enrollment history — one record per academic session the student
+  // has ever been enrolled in (oldest promotion carried forward to
+  // newest). Only fetched for students, and only while the dialog is
+  // actually open with a real profile.
+  const { data: enrollmentHistory = [], isLoading: historyLoading } =
+    useEnrollmentsByStudent(!isTeacher && open ? profile?.user?._id : undefined);
 
   if (!profile) return null;
 
@@ -759,6 +768,35 @@ export default function ProfileViewDialog({
                 />
 
                 <Field
+                  label="Current Session"
+                  value={
+                    profile.currentEnrollment?.academicSession?.displayName ||
+                    profile.currentEnrollment?.academicSession?.name ||
+                    profile.currentEnrollment?.academicSession?.code
+                  }
+                />
+
+                <Field
+                  label="Current Class"
+                  value={profile.currentEnrollment?.class?.className}
+                />
+
+                <Field
+                  label="Current Section"
+                  value={profile.currentEnrollment?.section?.name}
+                />
+
+                <Field
+                  label="Current Roll No."
+                  value={profile.currentEnrollment?.rollNumber}
+                />
+
+                <Field
+                  label="Current Enrollment No."
+                  value={profile.currentEnrollment?.enrollmentNumber}
+                />
+
+                <Field
                   label="Previous School"
                   value={profile.previousSchool}
                 />
@@ -945,6 +983,110 @@ export default function ProfileViewDialog({
                 </Typography>
               </Box>
             )}
+
+            {/* ==================================================
+                ENROLLMENT HISTORY
+            ================================================== */}
+
+            <Box
+              sx={{
+                p: { xs: 1.5, sm: 2 },
+                mb: 2,
+                borderRadius: 2.5,
+                bgcolor: "#fff",
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              <SectionTitle
+                icon={<HistoryOutlinedIcon fontSize="small" />}
+                title="Enrollment History"
+                subtitle="One record per academic session — the most recent is the student's current enrollment"
+              />
+
+              {historyLoading && (
+                <Stack alignItems="center" sx={{ py: 2 }}>
+                  <CircularProgress size={22} />
+                </Stack>
+              )}
+
+              {!historyLoading && enrollmentHistory.length === 0 && (
+                <Typography sx={{ fontSize: 12.5, color: "#94a3b8" }}>
+                  No enrollment records yet.
+                </Typography>
+              )}
+
+              {!historyLoading && enrollmentHistory.length > 0 && (
+                <Stack spacing={1}>
+                  {enrollmentHistory.map((enrollment) => {
+                    const sessionLabel =
+                      enrollment.academicSession?.displayName ||
+                      enrollment.academicSession?.name ||
+                      enrollment.academicSession?.code ||
+                      "Session";
+
+                    const isCurrent =
+                      profile.currentEnrollment?._id === enrollment._id;
+
+                    return (
+                      <Box
+                        key={enrollment._id}
+                        sx={{
+                          p: 1.25,
+                          borderRadius: 2,
+                          bgcolor: isCurrent ? "#eef2ff" : "#f8fafc",
+                          border: isCurrent
+                            ? "1px solid #c7d2fe"
+                            : "1px solid #e2e8f0",
+                        }}
+                      >
+                        <Stack
+                          direction="row"
+                          alignItems="center"
+                          justifyContent="space-between"
+                          flexWrap="wrap"
+                          rowGap={0.5}
+                        >
+                          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                            <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: "#1e293b" }}>
+                              {sessionLabel}
+                            </Typography>
+                            {isCurrent && (
+                              <Chip
+                                label="Current"
+                                size="small"
+                                sx={{
+                                  height: 18,
+                                  fontSize: 10,
+                                  bgcolor: "#3150fd",
+                                  color: "#fff",
+                                }}
+                              />
+                            )}
+                            <Chip
+                              label={enrollment.status}
+                              size="small"
+                              variant="outlined"
+                              sx={{ height: 18, fontSize: 10 }}
+                            />
+                          </Stack>
+
+                          <Typography sx={{ fontSize: 11, color: "#64748b" }}>
+                            {enrollment.enrollmentNumber || "—"}
+                          </Typography>
+                        </Stack>
+
+                        <Typography sx={{ fontSize: 11.5, color: "#475569", mt: 0.5 }}>
+                          {enrollment.class?.className || enrollment.program?.name || "—"}
+                          {enrollment.section?.name ? ` - ${enrollment.section.name}` : ""}
+                          {" · Roll "}
+                          {enrollment.rollNumber || "—"}
+                        </Typography>
+                      </Box>
+                    );
+                  })}
+                </Stack>
+              )}
+            </Box>
           </>
         )}
 

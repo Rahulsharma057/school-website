@@ -39,6 +39,7 @@ documentSchema.pre("validate", function () {
 const PINCODE_REGEX = /^[1-9][0-9]{5}$/;
 const AADHAR_REGEX = /^\d{12}$/;
 const PHONE_REGEX = /^[6-9]\d{9}$/;
+const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
 
 const studentProfileSchema = new mongoose.Schema(
   {
@@ -86,6 +87,20 @@ const studentProfileSchema = new mongoose.Schema(
       index: true,
     },
     currentSemester: { type: Number, default: null, min: 1 },
+
+    // Direct pointer to the student's current/most-recent
+    // StudentEnrollment — the single place to read "current enrollment
+    // number", "current session", etc. from the profile without a
+    // separate lookup. Kept in sync by enrollmentSyncService any time an
+    // enrollment is created, transferred, or has its status changed
+    // (including promotion). null for a student who has never been
+    // enrolled through the Enrollment flow yet.
+    currentEnrollment: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "StudentEnrollment",
+      default: null,
+      index: true,
+    },
 
     rollNumber: { type: String, required: true, trim: true },
 
@@ -233,6 +248,18 @@ const studentProfileSchema = new mongoose.Schema(
     aadharBackPublicId: { type: String, default: "", trim: true },
     documents: { type: [documentSchema], default: [] },
 
+    panNumber: {
+      type: String,
+      default: "",
+      trim: true,
+      uppercase: true,
+      validate: {
+        validator: (v) => !v || PAN_REGEX.test(v),
+        message: "Invalid PAN number",
+      },
+    },
+    udiseCode: { type: String, default: "", trim: true },
+
     fatherName: { type: String, default: "", trim: true },
     motherName: { type: String, default: "", trim: true },
     guardianOccupation: { type: String, default: "", trim: true },
@@ -275,6 +302,21 @@ studentProfileSchema.pre("validate", function () {
 studentProfileSchema.index({ class: 1, status: 1, rollNumber: 1 });
 studentProfileSchema.index({ program: 1, currentSemester: 1, status: 1 });
 
+// admissionNumber is the student's permanent identifier — unique once
+// set. Partial index (only real non-empty strings) verified safe
+// against existing data before adding: no duplicate non-empty
+// admissionNumber values exist in production as of this change.
+studentProfileSchema.index(
+  { admissionNumber: 1 },
+  {
+    unique: true,
+    // MongoDB partial index filters only support a limited operator
+    // set — $ne is NOT one of them (it expands to an unsupported
+    // $not). $gt: "" is the supported equivalent of "non-empty string".
+    partialFilterExpression: { admissionNumber: { $type: "string", $gt: "" } },
+  }
+);
+
 studentProfileSchema.statics.SELF_EDITABLE_FIELDS = [
   "dateOfBirth",
   "phone",
@@ -288,6 +330,8 @@ studentProfileSchema.statics.SELF_EDITABLE_FIELDS = [
   "busRoute",
   "medicalConditions",
   "aadharNumber",
+  "panNumber",
+  "udiseCode",
   "fatherName",
   "motherName",
   "guardianOccupation",
@@ -315,6 +359,8 @@ studentProfileSchema.statics.ADMIN_ONLY_FIELDS = [
   "address",
   "emergencyContact",
   "aadharNumber",
+  "panNumber",
+  "udiseCode",
   "fatherName",
   "motherName",
   "guardianOccupation",
