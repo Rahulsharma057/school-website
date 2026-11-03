@@ -68,13 +68,13 @@ export function useUpdateAttendance() {
 // CLASS ATTENDANCE
 // =====================================================
 
-export function useClassAttendance(classId, date, enabled = true) {
+export function useClassAttendance(classId, date, sectionId, enabled = true) {
   return useQuery({
-    queryKey: ["class-attendance", classId, date],
+    queryKey: ["class-attendance", classId, date, sectionId],
 
     queryFn: async () => {
       try {
-        const res = await getClassAttendance(classId, date);
+        const res = await getClassAttendance(classId, date, sectionId);
 
         return res.data.data;
       } catch (error) {

@@ -35,7 +35,7 @@ import {
 } from "@mui/icons-material";
 
 import { useAllTeachers } from "@/hooks/useTeacher";
-import { useMarkTeacherAttendance } from "@/hooks/useTeacherAttendance";
+import { useMarkTeacherAttendance, useTeacherAttendanceForDate } from "@/hooks/useTeacherAttendance";
 
 // =====================================================
 // CONSTANTS — single source of truth (no duplication)
@@ -112,7 +112,9 @@ const formatDate = (date) =>
       })
     : "-";
 
-const getTeacherId = (t) => t?._id || t?.user?._id || "";
+// `/teachers` returns TeacherProfile docs — t._id is the PROFILE id, but
+// TeacherAttendance.teacher references User, so t.user._id must win.
+const getTeacherId = (t) => t?.user?._id || t?._id || "";
 const getTeacherName = (t) =>
   t?.name || t?.user?.name || t?.fullName || "Unknown Teacher";
 const getTeacherEmail = (t) => t?.email || t?.user?.email || "";
@@ -152,15 +154,27 @@ export default function TeacherAttendancePage() {
   const [statusMap, setStatusMap] = useState({});
   const [search, setSearch] = useState("");
 
+  // Tells us: (a) is this date a holiday/weekly-off at all, and (b)
+  // what each teacher's REAL saved status already is for this date —
+  // previously the page had no idea and just reset every teacher to
+  // PRESENT whenever the teacher list changed, so going back to a
+  // past date silently hid any HALF_DAY/LEAVE/ABSENT that was actually
+  // recorded (and risked overwriting it with PRESENT on save).
+  const { data: dateData, isFetching: dateDataLoading } = useTeacherAttendanceForDate(date);
+  const isDayDisabled = Boolean(dateData?.isHoliday || dateData?.isWeekend);
+
   useEffect(() => {
     if (!teachers.length) return setStatusMap({});
+
+    const recordByTeacher = new Map((dateData?.records || []).map((r) => [r.teacher, r.status]));
+
     const map = {};
     teachers.forEach((t) => {
       const id = getTeacherId(t);
-      if (id) map[id] = DEFAULT_STATUS;
+      if (id) map[id] = recordByTeacher.get(id) || DEFAULT_STATUS;
     });
     setStatusMap(map);
-  }, [teachers]);
+  }, [teachers, dateData]);
 
   const handleStatusChange = useCallback((teacherId, status) => {
     if (!status) return; // ignore deselect clicks on ToggleButtonGroup
@@ -201,7 +215,7 @@ export default function TeacherAttendancePage() {
   }, [teachers, search]);
 
   const handleSubmit = useCallback(() => {
-    if (!date || !teachers.length) return;
+    if (!date || !teachers.length || isDayDisabled) return;
 
     const records = teachers
       .map((t) => {
@@ -213,7 +227,7 @@ export default function TeacherAttendancePage() {
 
     if (!records.length) return;
     markAttendance({ date, records });
-  }, [date, teachers, statusMap, markAttendance]);
+  }, [date, teachers, statusMap, markAttendance, isDayDisabled]);
 
   if (teachersLoading) {
     return (
@@ -356,6 +370,12 @@ export default function TeacherAttendancePage() {
         </Alert>
       )}
 
+      {isDayDisabled && (
+        <Alert severity="info" icon={<EventBusy fontSize="small" />} sx={{ mb: 2, borderRadius: 2, fontWeight: 600 }}>
+          {formatDate(date)} {dateData?.isHoliday ? `is a holiday${dateData.holidayTitle ? ` (${dateData.holidayTitle})` : ""}` : "is a weekly off day"} — attendance is not required and cannot be marked for this date.
+        </Alert>
+      )}
+
       {/* CONTROLS */}
     <Paper elevation={0} sx={cardSx}>
   <Box sx={{ p: { xs: 1.5, md: 2 } }}>
@@ -463,6 +483,7 @@ export default function TeacherAttendancePage() {
           size="small"
           variant="text"
           onClick={markAllPresent}
+          disabled={isDayDisabled}
           startIcon={<CheckCircle />}
           sx={{
             textTransform: "none",
@@ -599,6 +620,7 @@ export default function TeacherAttendancePage() {
               email={getTeacherEmail(teacher)}
               photo={getTeacherPhoto(teacher)}
               status={statusMap[teacherId] || DEFAULT_STATUS}
+              disabled={isDayDisabled}
               onChange={(status) =>
                 handleStatusChange(teacherId, status)
               }
@@ -689,7 +711,7 @@ export default function TeacherAttendancePage() {
             )
           }
           onClick={handleSubmit}
-          disabled={isPending || !teachers.length}
+          disabled={isPending || !teachers.length || isDayDisabled || dateDataLoading}
           sx={{
             flexShrink: 0,
 
@@ -735,7 +757,7 @@ export default function TeacherAttendancePage() {
 // SUB-COMPONENTS
 // =====================================================
 
-function TeacherRow({ index, name, email, photo, status, onChange }) {
+function TeacherRow({ index, name, email, photo, status, onChange, disabled }) {
   return (
     <Box
       sx={{
@@ -773,17 +795,18 @@ function TeacherRow({ index, name, email, photo, status, onChange }) {
         </Box>
       </Stack>
 
-      <StatusToggle value={status} onChange={onChange} />
+      <StatusToggle value={status} onChange={onChange} disabled={disabled} />
     </Box>
   );
 }
 
-function StatusToggle({ value, onChange }) {
+function StatusToggle({ value, onChange, disabled }) {
   return (
     <ToggleButtonGroup
       value={value}
       exclusive
       size="small"
+      disabled={disabled}
       onChange={(_, v) => onChange(v)}
       sx={{ flexWrap: "wrap", gap: 0.75 }}
     >

@@ -1,7 +1,10 @@
 const LeaveRequest = require("../models/LeaveRequest");
 const LeaveQuota = require("../models/LeaveQuota");
+const TeacherAttendance = require("../models/TeacherAttendance");
 const asyncHandler = require("../helpers/asyncHandler");
 const ApiResponse = require("../helpers/ApiResponse");
+const { findHolidayOnDate } = require("../utils/attendanceHelpers");
+const normalizeDate = require("../utils/normalizeDate");
 
 // ================= APPLY LEAVE (Teacher) =================
 // Access: TEACHER
@@ -76,6 +79,36 @@ exports.reviewLeaveRequest = asyncHandler(async (req, res) => {
       { $inc: { usedPaidLeaves: days } },
       { upsert: true, setDefaultsOnInsert: { totalPaidLeaves: 12 } }
     );
+  }
+
+  // FIX: approving a leave used to only touch LeaveQuota — the teacher's
+  // own attendance calendar (TeacherAttendance) never reflected the leave
+  // at all, so an approved leave looked identical to an unmarked day there,
+  // even though salary calc already reads LeaveRequest directly and gets
+  // paid/unpaid right. Mark every day in the range as LEAVE so the
+  // attendance view agrees with what was actually approved. Holidays are
+  // skipped — same rule markTeacherAttendance already enforces, a holiday
+  // never gets an explicit attendance entry.
+  if (status === "APPROVED") {
+    const from = normalizeDate(leave.fromDate);
+    const to = normalizeDate(leave.toDate);
+    const bulkOps = [];
+
+    for (let d = new Date(from); d <= to; d.setDate(d.getDate() + 1)) {
+      const day = normalizeDate(d);
+      const holiday = await findHolidayOnDate(day);
+      if (holiday) continue;
+
+      bulkOps.push({
+        updateOne: {
+          filter: { teacher: leave.teacher, date: day },
+          update: { $set: { status: "LEAVE", markedBy: req.user._id, date: day } },
+          upsert: true,
+        },
+      });
+    }
+
+    if (bulkOps.length) await TeacherAttendance.bulkWrite(bulkOps);
   }
 
   res.json(new ApiResponse(200, leave, "Leave request reviewed successfully"));

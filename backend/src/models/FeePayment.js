@@ -5,6 +5,14 @@ const feePaymentSchema = new mongoose.Schema(
     studentFee: { type: mongoose.Schema.Types.ObjectId, ref: "StudentFee", required: true },
     student: { type: mongoose.Schema.Types.ObjectId, ref: "StudentProfile", required: true },
 
+    // Denormalized from the StudentFee at payment time — lets payment
+    // queries/reports scope and isolate by school/session directly,
+    // without a join, and keeps a historical payment correctly tied to
+    // the session it was actually collected for even if the student is
+    // promoted afterward.
+    school: { type: mongoose.Schema.Types.ObjectId, ref: "School", default: null },
+    academicSession: { type: mongoose.Schema.Types.ObjectId, ref: "AcademicSession", default: null },
+
     componentId: { type: String, required: true },
     componentName: { type: String, required: true },
     installmentNo: { type: Number, default: null }, // null for a ONE_TIME component
@@ -26,5 +34,6 @@ const feePaymentSchema = new mongoose.Schema(
 
 feePaymentSchema.index({ student: 1, paymentDate: -1 });
 feePaymentSchema.index({ collectedBy: 1, paymentDate: -1 });
+feePaymentSchema.index({ academicSession: 1, paymentDate: -1 });
 
 module.exports = mongoose.model("FeePayment", feePaymentSchema);

@@ -47,6 +47,7 @@ import {
 import * as XLSX from "xlsx";
 
 import { useClasses } from "@/hooks/useClasses";
+import { useSectionsByClass } from "@/hooks/useSections";
 import { useStudentsByClass } from "@/hooks/useStudent";
 
 import {
@@ -106,6 +107,7 @@ export default function AttendancePage() {
   // ====================================================
 
   const [classId, setClassId] = useState("");
+  const [sectionId, setSectionId] = useState("");
 
   const [date, setDate] = useState(
     new Date().toISOString().split("T")[0]
@@ -127,6 +129,38 @@ export default function AttendancePage() {
   } = useClasses();
 
   // ====================================================
+  // SELECTED CLASS / SECTIONS
+  // FIX: this page never had a working Section control at all —
+  // item.section (read below in the old dropdown label and in the
+  // Excel export) doesn't exist on Class at all, so it always rendered
+  // as blank. useStudentsByClass(classId) with no section param also
+  // meant a sectioned class's roster pooled every section's students
+  // together instead of letting the admin scope to one.
+  // ====================================================
+
+  const selectedClass = useMemo(
+    () => classes.find((item) => item._id === classId),
+    [classes, classId]
+  );
+
+  const classHasSections = Boolean(selectedClass?.hasSections);
+
+  const { data: sections = [], isLoading: sectionsLoading } = useSectionsByClass(
+    classHasSections ? classId : undefined,
+  );
+
+  const selectedSection = useMemo(
+    () => sections.find((s) => s._id === sectionId),
+    [sections, sectionId],
+  );
+
+  useEffect(() => {
+    setSectionId("");
+  }, [classId]);
+
+  const sectionReady = !classHasSections || Boolean(sectionId);
+
+  // ====================================================
   // STUDENTS
   // ====================================================
 
@@ -134,7 +168,11 @@ export default function AttendancePage() {
     data: studentsData,
     isLoading: studentsLoading,
     isFetching: studentsFetching,
-  } = useStudentsByClass(classId);
+  } = useStudentsByClass(
+    classId,
+    { section: sectionId || undefined },
+    { enabled: Boolean(classId) && sectionReady },
+  );
 
   const classStudents = Array.isArray(studentsData?.students)
     ? studentsData.students
@@ -149,7 +187,7 @@ export default function AttendancePage() {
     isLoading: attendanceLoading,
     isFetching: attendanceFetching,
     refetch,
-  } = useClassAttendance(classId, date);
+  } = useClassAttendance(classId, date, sectionId, Boolean(classId) && sectionReady);
 
   // ====================================================
   // MUTATIONS
@@ -164,15 +202,6 @@ export default function AttendancePage() {
     mutate: updateAttendance,
     isPending: updating,
   } = useUpdateAttendance();
-
-  // ====================================================
-  // SELECTED CLASS
-  // ====================================================
-
-  const selectedClass = useMemo(
-    () => classes.find((item) => item._id === classId),
-    [classes, classId]
-  );
 
   // ====================================================
   // INITIALIZE STATUS
@@ -293,7 +322,7 @@ export default function AttendancePage() {
   // ====================================================
 
   const handleSubmit = () => {
-    if (!classId || !classStudents.length) {
+    if (!classId || !classStudents.length || !sectionReady) {
       return;
     }
 
@@ -309,6 +338,7 @@ export default function AttendancePage() {
 
     const payload = {
       classId,
+      section: sectionId || undefined,
       date,
       records,
     };
@@ -344,7 +374,7 @@ export default function AttendancePage() {
         "Student Name": student?.user?.name || "",
         Email: student?.user?.email || "",
         Class: selectedClass?.className || "",
-        Section: selectedClass?.section || "",
+        Section: selectedSection?.name || "",
         Date: formatDate(date),
         Status: getStatusText(
           statusMap[studentId] || STATUS.PRESENT
@@ -394,7 +424,7 @@ export default function AttendancePage() {
         "Student Name": student?.user?.name || "",
         Email: student?.user?.email || "",
         Class: selectedClass?.className || "",
-        Section: selectedClass?.section || "",
+        Section: selectedSection?.name || "",
         Date: formatDate(date),
         Status: getStatusText(
           statusMap[studentId] || STATUS.PRESENT
@@ -684,12 +714,40 @@ export default function AttendancePage() {
                     key={item._id}
                     value={item._id}
                   >
-                    {item.className} -{" "}
-                    {item.section}
+                    {item.className}
                   </MenuItem>
                 ))}
               </Select>
             </FormControl>
+
+            {/* SECTION — only for a class that actually has sections */}
+
+            {classHasSections && (
+              <FormControl fullWidth size="small">
+                <Select
+                  displayEmpty
+                  value={sectionId}
+                  onChange={(e) => setSectionId(e.target.value)}
+                  disabled={sectionsLoading}
+                  sx={{
+                    height: 35,
+                    borderRadius: 1,
+                    fontSize: 11,
+                    bgcolor: "#fff",
+                  }}
+                >
+                  <MenuItem value="" disabled>
+                    {sectionsLoading ? "Loading..." : "Select Section"}
+                  </MenuItem>
+
+                  {sections.map((s) => (
+                    <MenuItem key={s._id} value={s._id}>
+                      {s.name}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            )}
 
             {/* DATE */}
 
@@ -977,8 +1035,8 @@ export default function AttendancePage() {
                 }}
               >
                 {selectedClass?.className || "Class"}
-                {selectedClass?.section
-                  ? ` - ${selectedClass.section}`
+                {selectedSection?.name
+                  ? ` - ${selectedSection.name}`
                   : ""}
                 {" • "}
                 {formatDate(date)}
@@ -1028,7 +1086,33 @@ export default function AttendancePage() {
 
           {/* EMPTY */}
 
-          {!filteredStudents.length ? (
+          {!sectionReady ? (
+            <Box
+              sx={{
+                py: 5,
+                textAlign: "center",
+              }}
+            >
+              <Typography
+                sx={{
+                  fontSize: 13,
+                  fontWeight: 700,
+                }}
+              >
+                Select a section
+              </Typography>
+
+              <Typography
+                sx={{
+                  fontSize: 11,
+                  color: "#64748b",
+                  mt: 0.5,
+                }}
+              >
+                This class has sections — pick one above to load its students.
+              </Typography>
+            </Box>
+          ) : !filteredStudents.length ? (
             <Box
               sx={{
                 py: 5,
@@ -1521,7 +1605,7 @@ export default function AttendancePage() {
                 variant="contained"
                 size="small"
                 onClick={handleSubmit}
-                disabled={marking || updating}
+                disabled={marking || updating || !sectionReady}
                 sx={{
                   height: 32,
                   minWidth: {

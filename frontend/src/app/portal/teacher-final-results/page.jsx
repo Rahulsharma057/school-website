@@ -129,15 +129,6 @@ function getClassName(finalResult, fallbackClass) {
   );
 }
 
-function getSection(finalResult, fallbackClass) {
-  return (
-    finalResult?.class?.section ||
-    finalResult?.student?.class?.section ||
-    fallbackClass?.section ||
-    "—"
-  );
-}
-
 function getAcademicYear() {
   const now = new Date();
   const year = now.getFullYear();
@@ -162,9 +153,8 @@ function ReportCard({ finalResult, halfYearly, annual, fallbackClass }) {
   const fatherName = getFatherName(finalResult, halfYearly, annual);
   const rollNo = getRollNo(finalResult, halfYearly, annual);
   const className = getClassName(finalResult, fallbackClass);
-  const section = getSection(finalResult, fallbackClass);
 
-  const classDisplay = className !== "—" ? `${className} - ${section}` : "—";
+  const classDisplay = className;
 
   return (
     <Box className="report-card">
@@ -406,7 +396,7 @@ export default function TeacherClassFinalResultPdfPage() {
             )}
             {myClassOptions.map((cls) => (
               <MenuItem key={cls._id} value={cls._id}>
-                {cls.className} - {cls.section}
+                {cls.className}
               </MenuItem>
             ))}
           </TextField>

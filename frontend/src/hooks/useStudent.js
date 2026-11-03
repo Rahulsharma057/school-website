@@ -448,6 +448,8 @@ export function useStudentsByClass(classId, params = {}, options = {}) {
     search: params.search?.trim() || "",
     status: params.status || "",
     academicYear: params.academicYear || "",
+    section: params.section || "",
+    all: Boolean(params.all),
   };
 
   return useQuery({

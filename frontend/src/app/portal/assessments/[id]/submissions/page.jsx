@@ -32,7 +32,11 @@ function SubmissionsContent() {
                 <TableCell>{s.totalScore}</TableCell>
                 <TableCell><Chip label={s.status} size="small" color={statusColor[s.status]} /></TableCell>
                 <TableCell align="right">
-                  <Button size="small" variant="outlined" onClick={() => router.push(`/portal/assessments/submissions/${s._id}`)} sx={{ textTransform: "none" }}>
+                  {/* FIX: was /portal/assessments/submissions/:id (plural,
+                      and nested under this page's own path) — no such
+                      route exists, so View/Grade 404'd. The real grading
+                      page is /portal/assessments/submission/:id. */}
+                  <Button size="small" variant="outlined" onClick={() => router.push(`/portal/assessments/submission/${s._id}`)} sx={{ textTransform: "none" }}>
                     {s.status === "CHECKED" ? "View" : "Grade"}
                   </Button>
                 </TableCell>

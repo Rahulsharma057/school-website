@@ -36,8 +36,7 @@ router.get(
   }),
   getPublicAnnouncement,
 );
-router.get("/ticker", getPublicTicker);
-router.get("/public-list", getPublicAnnouncementsList); 
+router.get("/public-list", getPublicAnnouncementsList);
 // ADMIN
 router.get("/", authMiddleware, allowRoles("SUPER_ADMIN", "ADMIN", "EDITOR"), getAnnouncements);
 router.get("/:id", authMiddleware, allowRoles("SUPER_ADMIN", "ADMIN", "EDITOR"), getAnnouncement);

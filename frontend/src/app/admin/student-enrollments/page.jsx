@@ -15,8 +15,10 @@ import {
   FormControl,
   InputLabel,
   MenuItem,
+  Pagination,
   Select,
   Stack,
+  TextField,
   Typography,
 } from "@mui/material";
 import { Add } from "@mui/icons-material";
@@ -33,6 +35,7 @@ import {
 
 import StudentEnrollmentForm from "@/components/admin/student-enrollment/StudentEnrollmentForm";
 import StudentEnrollmentTable from "@/components/admin/student-enrollment/StudentEnrollmentTable";
+import TransferStudentDialog from "@/components/admin/student-enrollment/TransferStudentDialog";
 
 const getSessionLabel = (session) =>
   session?.displayName || session?.code || session?.name || "Untitled Session";
@@ -47,16 +50,34 @@ export default function StudentEnrollmentsPage() {
 
   const [sessionFilter, setSessionFilter] = useState("");
   const [classFilter, setClassFilter] = useState("");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const limit = 20;
 
   const filterParams = useMemo(
     () => ({
       ...(sessionFilter ? { academicSession: sessionFilter } : {}),
       ...(classFilter ? { class: classFilter } : {}),
+      ...(search.trim() ? { search: search.trim() } : {}),
+      page,
+      limit,
     }),
-    [sessionFilter, classFilter],
+    [sessionFilter, classFilter, search, page],
   );
 
-  const { data: enrollments = [], isLoading, isFetching, error } = useStudentEnrollments(filterParams);
+  // FIX: the backend used to return every matching enrollment with no
+  // limit — fine with a handful of records, but this list only grows
+  // (every promotion/repeat/transfer adds another document), so it's
+  // now paginated server-side. The response shape changed from a bare
+  // array to { enrollments, pagination } to match.
+  const { data, isLoading, isFetching, error } = useStudentEnrollments(filterParams);
+  const enrollments = data?.enrollments ?? [];
+  const pagination = data?.pagination ?? { totalPages: 1 };
+
+  const handleFilterChange = (setter) => (value) => {
+    setter(value);
+    setPage(1); // any filter/search change starts back at page 1
+  };
 
   /* =====================================================
      MUTATIONS
@@ -88,6 +109,14 @@ export default function StudentEnrollmentsPage() {
     setDialogOpen(false);
     setEditing(null);
   };
+
+  /* =====================================================
+     TRANSFER DIALOG — moves a student to a different class/section,
+     or (the common retrofit case) assigns a section to a student who
+     was admitted before their class had any sections at all.
+  ===================================================== */
+
+  const [transferTarget, setTransferTarget] = useState(null);
 
   const handleSubmit = (data) => {
     if (editing?._id) {
@@ -129,7 +158,7 @@ export default function StudentEnrollmentsPage() {
           <Select
             value={sessionFilter}
             label="Academic Session"
-            onChange={(e) => setSessionFilter(e.target.value)}
+            onChange={(e) => handleFilterChange(setSessionFilter)(e.target.value)}
           >
             <MenuItem value="">All Sessions</MenuItem>
             {academicSessions.map((session) => (
@@ -142,7 +171,7 @@ export default function StudentEnrollmentsPage() {
 
         <FormControl size="small" sx={{ minWidth: 220 }}>
           <InputLabel>Class</InputLabel>
-          <Select value={classFilter} label="Class" onChange={(e) => setClassFilter(e.target.value)}>
+          <Select value={classFilter} label="Class" onChange={(e) => handleFilterChange(setClassFilter)(e.target.value)}>
             <MenuItem value="">All Classes</MenuItem>
             {classes.map((c) => (
               <MenuItem key={c._id} value={c._id}>
@@ -151,6 +180,14 @@ export default function StudentEnrollmentsPage() {
             ))}
           </Select>
         </FormControl>
+
+        <TextField
+          size="small"
+          label="Search name, roll / admission / enrollment no."
+          value={search}
+          onChange={(e) => handleFilterChange(setSearch)(e.target.value)}
+          sx={{ minWidth: 260 }}
+        />
       </Stack>
 
       {error && (
@@ -166,13 +203,28 @@ export default function StudentEnrollmentsPage() {
       )}
 
       {!isLoading && (
-        <StudentEnrollmentTable
-          enrollments={enrollments}
-          onEdit={openEdit}
-          onDelete={setDeleteId}
-          onStatusChange={handleStatusChange}
-          isUpdatingStatus={isUpdatingStatus}
-        />
+        <>
+          <StudentEnrollmentTable
+            enrollments={enrollments}
+            onEdit={openEdit}
+            onDelete={setDeleteId}
+            onTransfer={setTransferTarget}
+            onStatusChange={handleStatusChange}
+            isUpdatingStatus={isUpdatingStatus}
+          />
+
+          {pagination.totalPages > 1 && (
+            <Stack direction="row" justifyContent="center" sx={{ mt: 2 }}>
+              <Pagination
+                count={pagination.totalPages}
+                page={page}
+                onChange={(_, value) => setPage(value)}
+                size="small"
+                shape="rounded"
+              />
+            </Stack>
+          )}
+        </>
       )}
 
       {/* =====================================================
@@ -191,6 +243,15 @@ export default function StudentEnrollmentsPage() {
           </Box>
         </DialogContent>
       </Dialog>
+
+      {/* =====================================================
+          TRANSFER DIALOG
+      ===================================================== */}
+      <TransferStudentDialog
+        open={Boolean(transferTarget)}
+        onClose={() => setTransferTarget(null)}
+        enrollment={transferTarget}
+      />
 
       {/* =====================================================
           DELETE CONFIRMATION

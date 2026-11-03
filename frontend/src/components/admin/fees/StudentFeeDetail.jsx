@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import {
-  Box, Button, Chip, Divider, IconButton, LinearProgress, Stack, Table, TableBody, TableCell, TableHead, TableRow, Tooltip, Typography,
+  Box, Button, Checkbox, Chip, Divider, IconButton, LinearProgress, Stack, Table, TableBody, TableCell, TableHead, TableRow, Tooltip, Typography,
 } from "@mui/material";
 
 import PaymentIcon from "@mui/icons-material/Payment";
@@ -19,6 +19,7 @@ import LoadingSkeleton from "@/components/common/LoadingSkeleton";
 import EmptyState from "@/components/common/EmptyState";
 import ConfirmationDialog from "@/components/common/ConfirmationDialog";
 import CollectPaymentDialog from "./CollectPaymentDialog";
+import CollectSelectedInstallmentsDialog from "./CollectSelectedInstallmentsDialog";
 import CustomizeComponentDialog from "./CustomizeComponentDialog";
 import AddCustomComponentDialog from "./AddCustomComponentDialog";
 
@@ -39,6 +40,24 @@ export default function StudentFeeDetail({ studentFeeId }) {
   const [addCustomOpen, setAddCustomOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState(null); // componentId
 
+  // Checkbox-selected installments, per component — { [componentId]: [installmentNo, ...] }.
+  // Lets an admin pick exactly which installments a single payment should
+  // apply to (e.g. #1 and #2 of a 416+416 split), instead of either
+  // targeting one specific installment or auto-spreading across every
+  // unpaid one regardless of which were actually intended.
+  const [selectedInstallments, setSelectedInstallments] = useState({});
+  const [collectSelectedDialog, setCollectSelectedDialog] = useState(null); // component
+
+  const toggleInstallmentSelection = (componentId, installmentNo) => {
+    setSelectedInstallments((prev) => {
+      const current = prev[componentId] || [];
+      const next = current.includes(installmentNo)
+        ? current.filter((n) => n !== installmentNo)
+        : [...current, installmentNo];
+      return { ...prev, [componentId]: next };
+    });
+  };
+
   if (isLoading) return <LoadingSkeleton />;
   if (isError || !studentFee) return <EmptyState title="Unable to load fee record" />;
 
@@ -49,8 +68,11 @@ export default function StudentFeeDetail({ studentFeeId }) {
     downloadReceiptPdf(payment, {
       studentName: student?.user?.name,
       rollNumber: student?.rollNumber,
-      className: studentFee.class ? `${studentFee.class.className || ""} ${studentFee.class.section || ""}`.trim() : "",
-      academicYear: studentFee.academicYear,
+      className: studentFee.class
+        ? `${studentFee.class.className || ""}${studentFee.section?.name ? ` - ${studentFee.section.name}` : ""}`.trim()
+        : "",
+      academicYear:
+        studentFee.academicSession?.displayName || studentFee.academicSession?.code || studentFee.academicYear,
     });
   };
 
@@ -61,7 +83,11 @@ export default function StudentFeeDetail({ studentFeeId }) {
           <Typography variant="h5" fontWeight={700} sx={{ color: "#18181b" }}>
             {student?.user?.name || "Student"} <Typography component="span" sx={{ color: "#a1a1aa", fontSize: 15 }}>({student?.rollNumber})</Typography>
           </Typography>
-          <Typography sx={{ fontSize: 13, color: "#71717a" }}>Academic Year: {studentFee.academicYear}</Typography>
+          <Typography sx={{ fontSize: 13, color: "#71717a" }}>
+            Session: {studentFee.academicSession?.displayName || studentFee.academicSession?.code || studentFee.academicYear}
+            {studentFee.class?.className && ` · ${studentFee.class.className}`}
+            {studentFee.section?.name && ` - ${studentFee.section.name}`}
+          </Typography>
         </Box>
 
         <Chip
@@ -97,6 +123,10 @@ export default function StudentFeeDetail({ studentFeeId }) {
       <Stack spacing={2} mb={4}>
         {studentFee.components.map((c) => {
           const due = c.installments.reduce((sum, i) => sum + (i.amount - i.paidAmount), 0);
+          const selectedForThisComponent = selectedInstallments[c.componentId] || [];
+          const selectedTotal = c.installments
+            .filter((i) => selectedForThisComponent.includes(i.installmentNo))
+            .reduce((sum, i) => sum + Math.round((i.amount - i.paidAmount) * 100) / 100, 0);
           return (
             <Box key={c.componentId} sx={{ border: "1px solid #e4e4e7", borderRadius: 2, overflow: "hidden" }}>
               <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ p: 1.5, bgcolor: "#fafafa" }}>
@@ -131,30 +161,62 @@ export default function StudentFeeDetail({ studentFeeId }) {
               </Stack>
 
               {!c.waived && (
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>#</TableCell>
-                      <TableCell>Due Date</TableCell>
-                      <TableCell align="right">Amount</TableCell>
-                      <TableCell align="right">Paid</TableCell>
-                      <TableCell align="center">Status</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {c.installments.map((i) => (
-                      <TableRow key={i.installmentNo}>
-                        <TableCell>{i.installmentNo}</TableCell>
-                        <TableCell>{i.dueDate ? new Date(i.dueDate).toLocaleDateString("en-IN") : "—"}</TableCell>
-                        <TableCell align="right">₹{i.amount.toLocaleString("en-IN")}</TableCell>
-                        <TableCell align="right">₹{i.paidAmount.toLocaleString("en-IN")}</TableCell>
-                        <TableCell align="center">
-                          <Chip label={i.status} size="small" sx={{ fontSize: 10.5, fontWeight: 600, bgcolor: STATUS_STYLES[i.status]?.bg, color: STATUS_STYLES[i.status]?.color }} />
-                        </TableCell>
+                <>
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell padding="checkbox" />
+                        <TableCell>#</TableCell>
+                        <TableCell>Due Date</TableCell>
+                        <TableCell align="right">Amount</TableCell>
+                        <TableCell align="right">Paid</TableCell>
+                        <TableCell align="center">Status</TableCell>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                    </TableHead>
+                    <TableBody>
+                      {c.installments.map((i) => {
+                        const isUnpaid = i.paidAmount < i.amount;
+                        return (
+                          <TableRow key={i.installmentNo}>
+                            <TableCell padding="checkbox">
+                              {isUnpaid && (
+                                <Checkbox
+                                  size="small"
+                                  checked={selectedForThisComponent.includes(i.installmentNo)}
+                                  onChange={() => toggleInstallmentSelection(c.componentId, i.installmentNo)}
+                                />
+                              )}
+                            </TableCell>
+                            <TableCell>{i.installmentNo}</TableCell>
+                            <TableCell>{i.dueDate ? new Date(i.dueDate).toLocaleDateString("en-IN") : "—"}</TableCell>
+                            <TableCell align="right">₹{i.amount.toLocaleString("en-IN")}</TableCell>
+                            <TableCell align="right">₹{i.paidAmount.toLocaleString("en-IN")}</TableCell>
+                            <TableCell align="center">
+                              <Chip label={i.status} size="small" sx={{ fontSize: 10.5, fontWeight: 600, bgcolor: STATUS_STYLES[i.status]?.bg, color: STATUS_STYLES[i.status]?.color }} />
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+
+                  {selectedForThisComponent.length > 0 && (
+                    <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ p: 1.5, bgcolor: "#f0fdf4", borderTop: "1px solid #e4e4e7" }}>
+                      <Typography sx={{ fontSize: 12.5, color: "#166534" }}>
+                        {selectedForThisComponent.length} installment{selectedForThisComponent.length === 1 ? "" : "s"} selected — ₹{selectedTotal.toLocaleString("en-IN")} due
+                      </Typography>
+                      <Button
+                        size="small"
+                        variant="contained"
+                        disableElevation
+                        onClick={() => setCollectSelectedDialog(c)}
+                        sx={{ bgcolor: "#15803d", textTransform: "none", fontWeight: 600, "&:hover": { bgcolor: "#166534" } }}
+                      >
+                        Collect Selected
+                      </Button>
+                    </Stack>
+                  )}
+                </>
               )}
             </Box>
           );
@@ -202,6 +264,18 @@ export default function StudentFeeDetail({ studentFeeId }) {
       )}
 
       <CollectPaymentDialog open={Boolean(payDialog)} onClose={() => setPayDialog(null)} studentFeeId={studentFeeId} component={payDialog} />
+      <CollectSelectedInstallmentsDialog
+        open={Boolean(collectSelectedDialog)}
+        onClose={() => {
+          if (collectSelectedDialog) {
+            setSelectedInstallments((prev) => ({ ...prev, [collectSelectedDialog.componentId]: [] }));
+          }
+          setCollectSelectedDialog(null);
+        }}
+        studentFeeId={studentFeeId}
+        component={collectSelectedDialog}
+        selectedInstallmentNos={collectSelectedDialog ? selectedInstallments[collectSelectedDialog.componentId] || [] : []}
+      />
       <CustomizeComponentDialog open={Boolean(customizeDialog)} onClose={() => setCustomizeDialog(null)} studentFeeId={studentFeeId} component={customizeDialog} />
       <AddCustomComponentDialog open={addCustomOpen} onClose={() => setAddCustomOpen(false)} studentFeeId={studentFeeId} />
 

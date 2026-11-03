@@ -27,12 +27,28 @@ export default function FeeStructuresTable({ onEdit, onAssign }) {
 
   const columns = [
     {
+      field: "academicSession",
+      headerName: "Session",
+      width: 120,
+      renderCell: ({ value, row }) => value?.displayName || value?.code || value?.name || row.academicYear,
+    },
+    {
       field: "class",
       headerName: "Class",
-      width: 160,
-      renderCell: ({ value }) => <Typography sx={{ fontSize: 14, fontWeight: 600 }}>{value?.className} {value?.section || ""}</Typography>,
+      width: 130,
+      renderCell: ({ value }) => <Typography sx={{ fontSize: 14, fontWeight: 600 }}>{value?.className}</Typography>,
     },
-    { field: "academicYear", headerName: "Academic Year", width: 140 },
+    {
+      field: "section",
+      headerName: "Section",
+      width: 120,
+      renderCell: ({ value }) =>
+        value?.name ? (
+          <Chip label={value.name} size="small" sx={{ fontWeight: 600 }} />
+        ) : (
+          <Chip label="All Sections" size="small" variant="outlined" sx={{ fontWeight: 600, color: "#71717a" }} />
+        ),
+    },
     {
       field: "components",
       headerName: "Components",

@@ -81,7 +81,9 @@ export default function SyllabusBuilder({ editData, clearEdit }) {
   // returns the normalized array (res.data.data) directly.
   const { data: classes = [], isLoading: classesLoading, isError: classesError } = useClasses();
 
-  const getClassLabel = (c) => `${c.className}${c.section ? ` - ${c.section}` : ""}`;
+  // Class model has no `section` field — sections live in a separate
+  // collection — so a class-wide label is just its className.
+  const getClassLabel = (c) => c.className || "";
 
   useEffect(() => {
     if (!editData) {

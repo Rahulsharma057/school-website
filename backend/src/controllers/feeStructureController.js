@@ -1,5 +1,9 @@
 const { randomUUID } = require("crypto");
 const FeeStructure = require("../models/FeeStructure");
+const School = require("../models/School");
+const AcademicSession = require("../models/AcademicSession");
+const Class = require("../models/Class");
+const Section = require("../models/Section");
 const asyncHandler = require("../helpers/asyncHandler");
 const ApiResponse = require("../helpers/ApiResponse");
 const ApiError = require("../helpers/ApiError");
@@ -25,22 +29,75 @@ const validateComponents = (components) => {
   }
 };
 
+// Resolves + cross-validates academicSession/class/section together.
+// Shared by create and update so both enforce exactly the same rules.
+// Returns { school, academicSession, classDoc, sectionDoc } — sectionDoc
+// is null for a class-wide (all-sections) structure.
+async function resolveScope({ academicSessionId, classId, sectionId }) {
+  const academicSession = await AcademicSession.findById(academicSessionId);
+  if (!academicSession) throw new ApiError(404, "Academic session not found");
+
+  const classDoc = await Class.findById(classId);
+  if (!classDoc) throw new ApiError(404, "Class not found");
+
+  if (
+    classDoc.school &&
+    academicSession.school &&
+    String(classDoc.school) !== String(academicSession.school)
+  ) {
+    throw new ApiError(400, "Class and academic session belong to different schools");
+  }
+
+  let sectionDoc = null;
+
+  if (sectionId) {
+    sectionDoc = await Section.findOne({ _id: sectionId, class: classId });
+    if (!sectionDoc) {
+      throw new ApiError(400, "Selected section does not belong to the selected class");
+    }
+  }
+
+  const school = academicSession.school || classDoc.school || (await School.findOne())?._id || null;
+
+  return { school, academicSession, classDoc, sectionDoc };
+}
+
 // ================= CREATE =================
 exports.createFeeStructure = asyncHandler(async (req, res) => {
-  const { class: classId, academicYear, components } = req.body;
+  const { class: classId, academicSession: academicSessionId, section: sectionId, components } = req.body;
 
   if (!classId) throw new ApiError(400, "class is required");
-  if (!academicYear?.trim()) throw new ApiError(400, "academicYear is required");
+  if (!academicSessionId) throw new ApiError(400, "academicSession is required");
   validateComponents(components);
 
-  const existing = await FeeStructure.findOne({ class: classId, academicYear });
+  const { school, academicSession, sectionDoc } = await resolveScope({
+    academicSessionId,
+    classId,
+    sectionId,
+  });
+
+  const existing = await FeeStructure.findOne({
+    school,
+    academicSession: academicSession._id,
+    class: classId,
+    section: sectionDoc?._id || null,
+  });
+
   if (existing) {
-    throw new ApiError(400, "A fee structure already exists for this class and academic year");
+    throw new ApiError(
+      400,
+      sectionDoc
+        ? "A fee structure already exists for this class, section and academic session"
+        : "A class-wide fee structure already exists for this class and academic session",
+    );
   }
 
   const structure = await FeeStructure.create({
+    school,
+    academicSession: academicSession._id,
     class: classId,
-    academicYear,
+    section: sectionDoc?._id || null,
+    academicYear: academicSession.academicYear || academicSession.code,
     components: components.map((c) => ({ ...c, id: c.id || randomUUID() })),
     createdBy: req.user._id,
   });
@@ -52,10 +109,16 @@ exports.createFeeStructure = asyncHandler(async (req, res) => {
 exports.getFeeStructures = asyncHandler(async (req, res) => {
   const filter = {};
   if (req.query.class) filter.class = req.query.class;
+  if (req.query.academicSession) filter.academicSession = req.query.academicSession;
+  if (req.query.section) filter.section = req.query.section;
+  // Backward-compatible — some existing callers still filter by the
+  // display-label string instead of the real session reference.
   if (req.query.academicYear) filter.academicYear = req.query.academicYear;
 
   const structures = await FeeStructure.find(filter)
-    .populate("class", "className section")
+    .populate("class", "className hasSections")
+    .populate("section", "name")
+    .populate("academicSession", "code name displayName")
     .sort({ academicYear: -1, createdAt: -1 });
 
   return res.json(new ApiResponse(200, structures, "Fee structures fetched successfully"));
@@ -63,7 +126,10 @@ exports.getFeeStructures = asyncHandler(async (req, res) => {
 
 // ================= GET ONE =================
 exports.getFeeStructureById = asyncHandler(async (req, res) => {
-  const structure = await FeeStructure.findById(req.params.id).populate("class", "className section");
+  const structure = await FeeStructure.findById(req.params.id)
+    .populate("class", "className hasSections")
+    .populate("section", "name")
+    .populate("academicSession", "code name displayName");
   if (!structure) throw new ApiError(404, "Fee structure not found");
   return res.json(new ApiResponse(200, structure, "Fee structure fetched successfully"));
 });
@@ -78,21 +144,43 @@ exports.updateFeeStructure = asyncHandler(async (req, res) => {
     throw new ApiError(404, "Fee structure not found");
   }
 
-  // UPDATE CLASS
-  if (req.body.class !== undefined) {
-    if (!req.body.class) {
-      throw new ApiError(400, "class is required");
+  // Re-resolve scope whenever class/section/session change together,
+  // so the same cross-checks that apply on create apply here too.
+  const classChanging = req.body.class !== undefined;
+  const sessionChanging = req.body.academicSession !== undefined;
+  const sectionChanging = req.body.section !== undefined;
+
+  if (classChanging || sessionChanging || sectionChanging) {
+    const targetClassId = classChanging ? req.body.class : structure.class;
+    const targetSessionId = sessionChanging ? req.body.academicSession : structure.academicSession;
+    const targetSectionId = sectionChanging ? req.body.section : structure.section;
+
+    if (!targetClassId) throw new ApiError(400, "class is required");
+    if (!targetSessionId) throw new ApiError(400, "academicSession is required");
+
+    const { school, academicSession, sectionDoc } = await resolveScope({
+      academicSessionId: targetSessionId,
+      classId: targetClassId,
+      sectionId: targetSectionId,
+    });
+
+    const duplicate = await FeeStructure.findOne({
+      _id: { $ne: structure._id },
+      school,
+      academicSession: academicSession._id,
+      class: targetClassId,
+      section: sectionDoc?._id || null,
+    });
+
+    if (duplicate) {
+      throw new ApiError(400, "Another fee structure already covers this exact class/section/session scope");
     }
 
-    const Class = require("../models/Class");
-
-    const classExists = await Class.findById(req.body.class);
-
-    if (!classExists) {
-      throw new ApiError(404, "Selected class not found");
-    }
-
-    structure.class = req.body.class;
+    structure.school = school;
+    structure.academicSession = academicSession._id;
+    structure.class = targetClassId;
+    structure.section = sectionDoc?._id || null;
+    structure.academicYear = academicSession.academicYear || academicSession.code;
   }
 
   // UPDATE COMPONENTS
@@ -103,11 +191,6 @@ exports.updateFeeStructure = asyncHandler(async (req, res) => {
       ...c,
       id: c.id || randomUUID(),
     }));
-  }
-
-  // UPDATE ACADEMIC YEAR
-  if (req.body.academicYear !== undefined) {
-    structure.academicYear = req.body.academicYear;
   }
 
   // UPDATE STATUS

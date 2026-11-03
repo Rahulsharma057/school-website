@@ -35,7 +35,7 @@ import { ArrowForward, CalendarMonth, ClassOutlined } from "@mui/icons-material"
 import { useClasses } from "@/hooks/useClasses";
 import { useSectionsByClass } from "@/hooks/useSections";
 import { useAcademicSessions } from "@/hooks/useAcademicSessions";
-import { useClassStudentsForPromotion, useBulkPromote } from "@/hooks/usePromotion";
+import { useClassStudentsForPromotion, usePromotionResult, useBulkPromote } from "@/hooks/usePromotion";
 
 const RESULT_OPTIONS = [
   { value: "PROMOTED", label: "Promoted" },
@@ -47,6 +47,17 @@ const RESULT_OPTIONS = [
 ];
 
 const CLASS_CHANGE_RESULTS = ["PROMOTED", "CONDITIONAL_PROMOTION"];
+
+// FIX: "Maximum update depth exceeded" — `data: x = []` creates a BRAND
+// NEW array every render whenever `data` is still undefined (loading,
+// or the query disabled). That array then fed a useMemo/useEffect
+// dependency below, which saw a "changed" reference on every single
+// render and re-ran every time, calling setState every time, which
+// triggered another render, which made another new [] default... A
+// single shared, stable empty array as the default breaks that loop —
+// same reference every render, so the effects only actually re-run when
+// the real data changes.
+const EMPTY_ARRAY = [];
 
 const getClassName = (classData) => classData?.className || "Unknown Class";
 
@@ -91,13 +102,30 @@ export default function PromotionsPage() {
     Boolean(fromSessionId && fromClassId) && (!fromClassHasSections || Boolean(fromSectionId));
 
   const {
-    data: students = [],
+    data: students = EMPTY_ARRAY,
     isLoading: studentsLoading,
     isFetching: studentsFetching,
   } = useClassStudentsForPromotion(fromClassId, {
     academicSessionId: fromSessionId,
     sectionId: fromClassHasSections ? fromSectionId : undefined,
   });
+
+  // FIX: this endpoint (and its hook) already existed, computing each
+  // student's weighted PASS/FAIL across the session's exams — nothing
+  // in this page ever called it. Every student defaulted to PROMOTED
+  // regardless of whether they actually passed, which is exactly what
+  // "link results to promotion" was missing: a FAIL student silently
+  // got the same default as a PASS one unless the admin happened to
+  // notice and change it by hand.
+  const { data: promotionResults = EMPTY_ARRAY } = usePromotionResult({
+    classId: fromClassId,
+    academicSessionId: fromSessionId,
+  });
+
+  const resultByEnrollmentId = useMemo(
+    () => new Map(promotionResults.map((r) => [String(r.enrollmentId), r.result])),
+    [promotionResults],
+  );
 
   /* =====================================================
      TARGET — session, class, section
@@ -119,23 +147,42 @@ export default function PromotionsPage() {
   }, [toClassId]);
 
   /* =====================================================
-     PER-STUDENT RESULT SELECTION — defaults everyone to
-     PROMOTED once the list loads; admin can override per row.
+     PER-STUDENT RESULT SELECTION — defaults to the student's actual
+     exam result once it's loaded (PASS -> Promoted, FAIL -> Hold Back),
+     falling back to Promoted when there's no result yet (nothing to
+     base a different default on). Admin can still override any row —
+     `touchedIds` tracks which rows they've manually changed, so an
+     auto-default keeps refreshing (e.g. once results finish loading
+     a tick after the student list does) right up until the admin
+     actually picks something for that row themselves.
   ===================================================== */
 
   const [selections, setSelections] = useState({});
+  const [touchedIds, setTouchedIds] = useState(() => new Set());
 
   useEffect(() => {
-    const next = {};
-    for (const s of students) {
-      next[s.enrollmentId] = selections[s.enrollmentId] || "PROMOTED";
-    }
-    setSelections(next);
+    setSelections((prev) => {
+      const next = {};
+      for (const s of students) {
+        if (touchedIds.has(s.enrollmentId) && prev[s.enrollmentId]) {
+          next[s.enrollmentId] = prev[s.enrollmentId];
+          continue;
+        }
+        const result = resultByEnrollmentId.get(String(s.enrollmentId));
+        next[s.enrollmentId] = result?.status === "FAIL" ? "HOLD_BACK" : "PROMOTED";
+      }
+      return next;
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [students, resultByEnrollmentId]);
+
+  useEffect(() => {
+    setTouchedIds(new Set());
   }, [students]);
 
   const handleResultChange = (enrollmentId, result) => {
     setSelections((prev) => ({ ...prev, [enrollmentId]: result }));
+    setTouchedIds((prev) => new Set(prev).add(enrollmentId));
   };
 
   const needsTargetClass = useMemo(
@@ -319,30 +366,45 @@ export default function PromotionsPage() {
                   <TableRow>
                     <TableCell>Roll No</TableCell>
                     <TableCell>Name</TableCell>
-                    <TableCell>Result</TableCell>
+                    <TableCell>Exam Result</TableCell>
+                    <TableCell>Promotion Decision</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {students.map((s) => (
-                    <TableRow key={s.enrollmentId}>
-                      <TableCell>{s.rollNumber}</TableCell>
-                      <TableCell>{s.student?.name}</TableCell>
-                      <TableCell>
-                        <Select
-                          size="small"
-                          value={selections[s.enrollmentId] || "PROMOTED"}
-                          onChange={(e) => handleResultChange(s.enrollmentId, e.target.value)}
-                          sx={{ minWidth: 200 }}
-                        >
-                          {RESULT_OPTIONS.map((opt) => (
-                            <MenuItem key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </MenuItem>
-                          ))}
-                        </Select>
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {students.map((s) => {
+                    const examResult = resultByEnrollmentId.get(String(s.enrollmentId));
+                    return (
+                      <TableRow key={s.enrollmentId}>
+                        <TableCell>{s.rollNumber}</TableCell>
+                        <TableCell>{s.student?.name}</TableCell>
+                        <TableCell>
+                          {!examResult || examResult.status === "NO_RESULT" ? (
+                            <Chip size="small" label="No result yet" />
+                          ) : (
+                            <Chip
+                              size="small"
+                              color={examResult.status === "PASS" ? "success" : "error"}
+                              label={`${examResult.status} — ${examResult.percentage}%`}
+                            />
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <Select
+                            size="small"
+                            value={selections[s.enrollmentId] || "PROMOTED"}
+                            onChange={(e) => handleResultChange(s.enrollmentId, e.target.value)}
+                            sx={{ minWidth: 200 }}
+                          >
+                            {RESULT_OPTIONS.map((opt) => (
+                              <MenuItem key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </MenuItem>
+                            ))}
+                          </Select>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
             </TableContainer>

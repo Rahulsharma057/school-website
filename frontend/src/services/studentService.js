@@ -121,6 +121,10 @@ export const getStudentsByClass = (classId, params = {}) => {
       ...(params.academicYear
         ? { academicYear: params.academicYear }
         : {}),
+
+      ...(params.section ? { section: params.section } : {}),
+
+      ...(params.all ? { all: "true" } : {}),
     },
   });
 };

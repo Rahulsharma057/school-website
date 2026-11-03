@@ -121,14 +121,6 @@ function getClassName(finalResult) {
   );
 }
 
-function getSection(finalResult) {
-  return (
-    finalResult?.class?.section ||
-    finalResult?.student?.class?.section ||
-    "—"
-  );
-}
-
 /* =====================================================
    REPORT CARD
 ===================================================== */
@@ -164,13 +156,7 @@ function ReportCard({
   const className =
     getClassName(finalResult);
 
-  const section =
-    getSection(finalResult);
-
-  const classDisplay =
-    className !== "—"
-      ? `${className} - ${section}`
-      : "—";
+  const classDisplay = className;
 
   return (
     <Box className="report-card">

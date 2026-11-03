@@ -38,14 +38,14 @@ exports.createTimetableEntry = asyncHandler(async (req, res) => {
 
   // Step C: SOFT check — ye teacher, is din, is period mein kahin aur bhi assigned hai?
   const teacherConflict = await Timetable.findOne({ teacher: teacherId, day, period: periodId })
-    .populate("class", "className section");
+    .populate("class", "className");
 
   if (teacherConflict && !allowOverride) {
     return res.status(409).json(
       new ApiResponse(409, {
         conflictType: "TEACHER_DOUBLE_BOOKED",
         conflictWith: {
-          class: `${teacherConflict.class?.className} - ${teacherConflict.class?.section}`,
+          class: teacherConflict.class?.className,
           subject: teacherConflict.subject,
         },
       }, `${teacher.name} is already assigned to another class at this time. Enable override to proceed anyway.`)
@@ -64,7 +64,7 @@ exports.createTimetableEntry = asyncHandler(async (req, res) => {
   });
 
   const populated = await entry.populate([
-    { path: "class", select: "className section" },
+    { path: "class", select: "className" },
     { path: "period" },
     { path: "teacher", select: "name email" },
   ]);
@@ -98,14 +98,14 @@ exports.updateTimetableEntry = asyncHandler(async (req, res) => {
       day: entry.day,
       period: entry.period,
       _id: { $ne: entry._id },
-    }).populate("class", "className section");
+    }).populate("class", "className");
 
     if (teacherConflict && !allowOverride) {
       return res.status(409).json(
         new ApiResponse(409, {
           conflictType: "TEACHER_DOUBLE_BOOKED",
           conflictWith: {
-            class: `${teacherConflict.class?.className} - ${teacherConflict.class?.section}`,
+            class: teacherConflict.class?.className,
             subject: teacherConflict.subject,
           },
         }, `${teacher.name} is already assigned elsewhere at this time. Enable override to proceed.`)
@@ -121,7 +121,7 @@ exports.updateTimetableEntry = asyncHandler(async (req, res) => {
   await entry.save();
 
   const populated = await entry.populate([
-    { path: "class", select: "className section" },
+    { path: "class", select: "className" },
     { path: "period" },
     { path: "teacher", select: "name email" },
   ]);
@@ -162,7 +162,7 @@ exports.getClassTimetable = asyncHandler(async (req, res) => {
 
 exports.getMyTimetable = asyncHandler(async (req, res) => {
   const entries = await Timetable.find({ teacher: req.user._id })
-    .populate("class", "className section")
+    .populate("class", "className")
     .populate("period")
     .sort({ day: 1 });
 

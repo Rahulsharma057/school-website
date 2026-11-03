@@ -30,7 +30,9 @@ import {
   AddCircleOutline,
   DownloadOutlined,
   EventNoteOutlined,
+  ReceiptOutlined,
 } from "@mui/icons-material";
+import { useRouter } from "next/navigation";
 import { useAllTeachers } from "@/hooks/useTeacher";
 import {
   useSetSalaryStructure,
@@ -42,6 +44,7 @@ import {
 import { useLeaveQuota, useSetLeaveQuota } from "@/hooks/useLeaveQuota";
 import { useAddAdjustment, useAdjustments } from "@/hooks/useSalaryAdjustment";
 import { useExportSalary, useExportAttendance } from "@/hooks/useExport";
+import { useAuth } from "@/context/AuthContext";
 
 const months = [
   "January",
@@ -62,6 +65,12 @@ const statusColor = { PENDING: "warning", PARTIAL: "info", PAID: "success" };
 const currentYear = new Date().getFullYear();
 
 export default function SalaryPage() {
+  const router = useRouter();
+  const { user } = useAuth();
+  // Basic pay and yearly leave quota are compensation decisions — kept to
+  // admin/principal (backend rejects these two routes for ACCOUNTANT too).
+  // Running payroll itself (generate/pay/adjust) is open to accountant.
+  const canSetCompensation = ["SUPER_ADMIN", "ADMIN", "PRINCIPAL"].includes(user?.role);
   const { data: teachers = [] } = useAllTeachers();
   const [teacherId, setTeacherId] = useState("");
   const [year, setYear] = useState(currentYear);
@@ -193,9 +202,18 @@ export default function SalaryPage() {
             <MenuItem value="" disabled>
               Select Teacher
             </MenuItem>
+            {/* FIX: `t` here is a TeacherProfile (from GET /teachers) —
+                it has no direct `.name`/`.email` (those live on the
+                populated `.user`), so every item rendered blank. Worse,
+                `value={t._id}` sent the TeacherProfile's own id, but
+                every salary model (SalaryStructure/MonthlySalary/
+                LeaveQuota) stores `teacher` as a ref to User, not
+                TeacherProfile — so even a correctly-identified
+                selection would have saved/queried salary data against
+                the wrong id entirely. */}
             {teachers.map((t) => (
-              <MenuItem key={t._id} value={t._id}>
-                {t.name} ({t.email})
+              <MenuItem key={t.user?._id || t._id} value={t.user?._id || ""} disabled={!t.user?._id}>
+                {t.user?.name || "Unknown"} ({t.user?.email || "no email"})
               </MenuItem>
             ))}
           </Select>
@@ -243,45 +261,47 @@ export default function SalaryPage() {
                 No salary structure set yet.
               </Typography>
             )}
-            <Stack
-              direction={{ xs: "column", sm: "row" }}
-              spacing={2}
-              alignItems={{ sm: "center" }}
-            >
-              <TextField
-                label="Basic Salary (₹)"
-                size="small"
-                type="number"
-                value={structureForm.basicSalary}
-                onChange={(e) =>
-                  setStructureForm({
-                    ...structureForm,
-                    basicSalary: e.target.value,
-                  })
-                }
-              />
-              <TextField
-                label="Joining Date"
-                size="small"
-                type="date"
-                InputLabelProps={{ shrink: true }}
-                value={structureForm.joiningDate}
-                onChange={(e) =>
-                  setStructureForm({
-                    ...structureForm,
-                    joiningDate: e.target.value,
-                  })
-                }
-              />
-              <Button
-                variant="contained"
-                onClick={handleSetStructure}
-                disabled={settingStructure}
-                sx={{ textTransform: "none", fontWeight: 600, borderRadius: 2 }}
+            {canSetCompensation && (
+              <Stack
+                direction={{ xs: "column", sm: "row" }}
+                spacing={2}
+                alignItems={{ sm: "center" }}
               >
-                {settingStructure ? "Saving..." : "Update Structure"}
-              </Button>
-            </Stack>
+                <TextField
+                  label="Basic Salary (₹)"
+                  size="small"
+                  type="number"
+                  value={structureForm.basicSalary}
+                  onChange={(e) =>
+                    setStructureForm({
+                      ...structureForm,
+                      basicSalary: e.target.value,
+                    })
+                  }
+                />
+                <TextField
+                  label="Joining Date"
+                  size="small"
+                  type="date"
+                  InputLabelProps={{ shrink: true }}
+                  value={structureForm.joiningDate}
+                  onChange={(e) =>
+                    setStructureForm({
+                      ...structureForm,
+                      joiningDate: e.target.value,
+                    })
+                  }
+                />
+                <Button
+                  variant="contained"
+                  onClick={handleSetStructure}
+                  disabled={settingStructure}
+                  sx={{ textTransform: "none", fontWeight: 600, borderRadius: 2 }}
+                >
+                  {settingStructure ? "Saving..." : "Update Structure"}
+                </Button>
+              </Stack>
+            )}
           </Paper>
 
           {/* Leave Quota */}
@@ -326,24 +346,26 @@ export default function SalaryPage() {
                 />
               </Box>
             )}
-            <Stack direction="row" spacing={2} alignItems="center">
-              <TextField
-                label="Total Paid Leaves / Year"
-                size="small"
-                type="number"
-                value={quotaInput}
-                onChange={(e) => setQuotaInput(e.target.value)}
-                sx={{ width: 220 }}
-              />
-              <Button
-                variant="contained"
-                onClick={handleSetQuota}
-                disabled={settingQuota}
-                sx={{ textTransform: "none", fontWeight: 600, borderRadius: 2 }}
-              >
-                {settingQuota ? "Saving..." : "Set Quota"}
-              </Button>
-            </Stack>
+            {canSetCompensation && (
+              <Stack direction="row" spacing={2} alignItems="center">
+                <TextField
+                  label="Total Paid Leaves / Year"
+                  size="small"
+                  type="number"
+                  value={quotaInput}
+                  onChange={(e) => setQuotaInput(e.target.value)}
+                  sx={{ width: 220 }}
+                />
+                <Button
+                  variant="contained"
+                  onClick={handleSetQuota}
+                  disabled={settingQuota}
+                  sx={{ textTransform: "none", fontWeight: 600, borderRadius: 2 }}
+                >
+                  {settingQuota ? "Saving..." : "Set Quota"}
+                </Button>
+              </Stack>
+            )}
           </Paper>
 
           {/* Generate Monthly Salary */}
@@ -473,6 +495,9 @@ export default function SalaryPage() {
                     Present/Half/Leave
                   </TableCell>
                   <TableCell sx={{ fontWeight: 700, color: "#475569" }}>
+                    Working/Holiday Days
+                  </TableCell>
+                  <TableCell sx={{ fontWeight: 700, color: "#475569" }}>
                     Base Amount
                   </TableCell>
                   <TableCell sx={{ fontWeight: 700, color: "#475569" }}>
@@ -500,6 +525,9 @@ export default function SalaryPage() {
                     </TableCell>
                     <TableCell>
                       {h.presentDays}P / {h.halfDays}H / {h.paidLeaveDays}PL
+                    </TableCell>
+                    <TableCell>
+                      {h.workingDays}W / {h.holidayDays ?? 0}H
                     </TableCell>
                     <TableCell>₹{h.calculatedSalary}</TableCell>
                     <TableCell>
@@ -541,6 +569,19 @@ export default function SalaryPage() {
                         <Button
                           size="small"
                           variant="outlined"
+                          startIcon={<ReceiptOutlined fontSize="small" />}
+                          onClick={() =>
+                            router.push(
+                              `/admin/salary/slip?teacherId=${teacherId}&month=${h.month}&year=${h.year}`,
+                            )
+                          }
+                          sx={{ textTransform: "none" }}
+                        >
+                          Slip
+                        </Button>
+                        <Button
+                          size="small"
+                          variant="outlined"
                           onClick={() => setAdjustDialog(h)}
                           sx={{ textTransform: "none" }}
                         >
@@ -564,7 +605,7 @@ export default function SalaryPage() {
                 {history.length === 0 && (
                   <TableRow>
                     <TableCell
-                      colSpan={7}
+                      colSpan={8}
                       align="center"
                       sx={{ py: 4, color: "#94a3b8" }}
                     >

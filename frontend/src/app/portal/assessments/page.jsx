@@ -37,7 +37,7 @@ function ListContent() {
             {assessments.map((a) => (
               <TableRow key={a._id} hover>
                 <TableCell sx={{ fontWeight: 600 }}>{a.title}</TableCell>
-                <TableCell>{a.class?.className}-{a.class?.section}</TableCell>
+                <TableCell>{a.class?.className}</TableCell>
                 <TableCell>{a.subject}</TableCell>
                 <TableCell>{a.questions.length} ({a.totalMarks} marks)</TableCell>
                 <TableCell><Chip label={a.status} size="small" color={statusColor[a.status]} /></TableCell>

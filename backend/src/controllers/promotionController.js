@@ -130,10 +130,14 @@ exports.getPromotionResult = asyncHandler(async (req, res) => {
     return res.status(404).json(new ApiResponse(404, null, "Academic session not found"));
   }
 
-  // Exam/Result still key off the legacy free-text academicYear label
-  // rather than an AcademicSession ref — using the session's own label
-  // here (instead of trusting a client-supplied string) at least keeps
-  // this single lookup honest about which session it means.
+  // FIX: Exam/Result historically only carried a free-text academicYear
+  // label, so this matched on that string alone. Exam now also carries
+  // a real academicSession ObjectId (backfilled by the migration script
+  // for old records, auto-set on create for new ones) — matching on
+  // EITHER means a newly-created exam links reliably even if its
+  // academicYear string happens to be formatted differently from this
+  // session's own label, while an exam that hasn't been migrated yet
+  // still matches exactly as it always did.
   const year = academicSession.academicYear || academicSession.code;
 
   const enrollments = await StudentEnrollment.find({
@@ -151,8 +155,8 @@ exports.getPromotionResult = asyncHandler(async (req, res) => {
   }).populate({
     path: "exam",
     match: {
-      academicYear: year,
       resultContribution: true,
+      $or: [{ academicSession: academicSessionId }, { academicYear: year }],
     },
     select: "examName examType weightage isFinal sequence",
   });
@@ -176,7 +180,14 @@ exports.getPromotionResult = asyncHandler(async (req, res) => {
       weighted += r.percentage * examWeight;
       weight += examWeight;
 
-      if (r.overallStatus === "FAIL") {
+      // FIX: Result's own pass/fail field is named `status` (set from
+      // calculateResult()'s local `overallStatus` variable at save time
+      // — see resultController.js's enterResult) — there is no
+      // `overallStatus` field on the Result document itself. Reading
+      // r.overallStatus here was always undefined, so `failed` could
+      // never become true and this endpoint reported every student as
+      // PASS regardless of their actual result.
+      if (r.status === "FAIL") {
         failed = true;
       }
     }
@@ -189,7 +200,7 @@ exports.getPromotionResult = asyncHandler(async (req, res) => {
       exams: studentResults.map((r) => ({
         exam: r.exam.examName,
         percentage: r.percentage,
-        status: r.overallStatus,
+        status: r.status,
       })),
     });
   }

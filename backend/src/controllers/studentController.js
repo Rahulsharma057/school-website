@@ -31,15 +31,25 @@ const NESTED_FIELD_KEYS = {
   emergencyContact: ["name", "phone", "relation"],
   address: ["street", "city", "state", "pincode"],
 };
-/* 
+/*
 const STUDENT_LIST_SELECT =
   "user institutionType class program currentSemester academicYear rollNumber " +
   "status profileStatus profilePhoto dateOfBirth parent admissionNumber " +
   "admissionDate house bloodGroup phone createdAt"; */
+// FIX: aadharFrontUrl/aadharBackUrl/aadharNumber were trimmed out of the
+// list projection along with the genuinely heavy fields (documents[],
+// address, emergencyContact, etc.) — but the list table itself reads
+// student.aadharFrontUrl/aadharBackUrl directly to show each row's
+// Aadhar-complete/partial/missing badge. Without these in the select,
+// that check always saw `undefined` for every student, so the list
+// showed "Aadhar missing" even for students who had already uploaded
+// both sides. These three are short strings/scalars, not heavy data —
+// cheap to include.
 const STUDENT_LIST_SELECT =
   "user institutionType class program currentSemester academicYear rollNumber " +
   "status profileStatus profilePhoto dateOfBirth parent admissionNumber " +
-  "admissionDate house bloodGroup phone createdAt currentEnrollment";
+  "admissionDate house bloodGroup phone createdAt currentEnrollment " +
+  "aadharFrontUrl aadharBackUrl aadharNumber";
 const STUDENT_DETAIL_SELECT = "-__v";
 
 // ======================================================
@@ -93,8 +103,12 @@ function isValidObjectId(id) {
 
 const PROFILE_POPULATE = [
   {
+    // FIX: "section" doesn't exist on the Class schema — a class's
+    // sections are a separate collection. The real, correctly-populated
+    // section for a student lives at currentEnrollment.section below;
+    // selecting it here just silently returned undefined.
     path: "class",
-    select: "className section",
+    select: "className",
   },
   {
     path: "program",
@@ -814,6 +828,27 @@ exports.updateStudentByAdmin = asyncHandler(async (req, res) => {
         .json(new ApiResponse(404, null, "Student profile not found"));
     }
 
+    // FIX: rollNumber's real, validated source of truth is the current
+    // StudentEnrollment (unique per academicSession+class+section/
+    // program+semester) — this used to only ever touch
+    // StudentProfile.rollNumber, which has no uniqueness constraint of
+    // its own. That let an admin silently set a DUPLICATE roll number
+    // here (profile would happily save it) while the enrollment — the
+    // thing promotion, enrollment number generation and every roster
+    // screen actually trust — quietly kept the OLD one, going out of
+    // sync with what this edit screen just showed as saved.
+    if (
+      Object.prototype.hasOwnProperty.call(updates, "rollNumber") &&
+      updates.rollNumber !== profile.rollNumber &&
+      profile.currentEnrollment
+    ) {
+      await StudentEnrollment.findByIdAndUpdate(
+        profile.currentEnrollment,
+        { $set: { rollNumber: updates.rollNumber } },
+        { session, runValidators: true },
+      );
+    }
+
     profile.set(updates);
 
     // pre("validate") hook ab trigger hoga — institutionType/class/program
@@ -1158,7 +1193,7 @@ exports.getAllStudents = asyncHandler(async (req, res) => {
       .select(STUDENT_LIST_SELECT) // ← fix: heavy fields hata diye, ab sirf list ke zaroori fields
       .populate("user", "name email role isActive")
       .populate("parent", "name email phone")
-      .populate("class", "className section")
+      .populate("class", "className")
       .populate("program", "name code totalSemesters")
       .populate({
         path: "currentEnrollment",
@@ -1247,7 +1282,7 @@ exports.getStudentsByClass = asyncHandler(async (req, res) => {
   }
 
   const classData = await Class.findById(classId)
-    .select("className section")
+    .select("className")
     .lean();
 
   if (!classData) {
@@ -1260,15 +1295,21 @@ exports.getStudentsByClass = asyncHandler(async (req, res) => {
   // ------------------------------------------------------
 
   if (req.query.all === "true") {
-    const students = await StudentProfile.find({
+    const allFilter = {
       class: classId,
       institutionType: "SCHOOL",
       status: "ACTIVE",
-    })
+    };
+    // NEW — optional section narrowing, for screens (Collect Fee, Assign
+    // Fee) that need "just this section", not the whole class.
+    if (req.query.section) allFilter.section = req.query.section;
+
+    const students = await StudentProfile.find(allFilter)
       .select(
         [
           "user",
           "class",
+          "section",
           "rollNumber",
           "academicYear",
           "status",
@@ -1277,7 +1318,8 @@ exports.getStudentsByClass = asyncHandler(async (req, res) => {
         ].join(" "),
       )
       .populate("user", "name email isActive")
-      .populate("class", "className section")
+      .populate("class", "className")
+      .populate("section", "name")
       .sort({ rollNumber: 1 })
       .lean();
 
@@ -1313,6 +1355,7 @@ exports.getStudentsByClass = asyncHandler(async (req, res) => {
     institutionType: "SCHOOL",
     status: "ACTIVE",
   };
+  if (req.query.section) filter.section = req.query.section;
 
   const search = req.query.search?.trim();
 
@@ -1345,6 +1388,7 @@ exports.getStudentsByClass = asyncHandler(async (req, res) => {
         [
           "user",
           "class",
+          "section",
           "rollNumber",
           "academicYear",
           "status",
@@ -1355,7 +1399,8 @@ exports.getStudentsByClass = asyncHandler(async (req, res) => {
         ].join(" "),
       )
       .populate("user", "name email role isActive")
-      .populate("class", "className section")
+      .populate("class", "className")
+      .populate("section", "name")
       .sort({ rollNumber: 1 })
       .skip(skip)
       .limit(limit)
@@ -2300,11 +2345,12 @@ exports.getLeftStudents = asyncHandler(async (req, res) => {
     status: "LEFT",
   })
     .select(
-      "user class program rollNumber academicYear " +
+      "user class section program rollNumber academicYear " +
         "status leftReason leftDate profilePhoto",
     )
     .populate("user", "name email isActive")
-    .populate("class", "className section")
+    .populate("class", "className")
+    .populate("section", "name")
     .populate("program", "name code")
     .sort({
       leftDate: -1,
@@ -2589,8 +2635,6 @@ exports.getStudentStatistics = asyncHandler(async (req, res) => {
             classId: "$_id",
 
             className: "$class.className",
-
-            section: "$class.section",
 
             totalStudents: 1,
 
@@ -2999,6 +3043,28 @@ exports.getStudentsWithMissingDocument = asyncHandler(async (req, res) => {
       },
     },
 
+    // FIX: "section" was being read off the CLASS document
+    // ($class.section), which has no such field — a class's sections
+    // live in a separate collection, referenced from this student's
+    // OWN `section` field, not embedded on Class. That projection
+    // always came back undefined. Looking up the real Section
+    // document via this student's section field instead.
+    {
+      $lookup: {
+        from: "sections",
+        localField: "section",
+        foreignField: "_id",
+        as: "section",
+      },
+    },
+
+    {
+      $unwind: {
+        path: "$section",
+        preserveNullAndEmptyArrays: true,
+      },
+    },
+
     {
       $project: {
         _id: 1,
@@ -3022,7 +3088,7 @@ exports.getStudentsWithMissingDocument = asyncHandler(async (req, res) => {
         class: {
           _id: "$class._id",
           className: "$class.className",
-          section: "$class.section",
+          section: "$section.name",
         },
       },
     },
@@ -3173,12 +3239,20 @@ exports.getStudentsWithMissingAadhar = asyncHandler(async (req, res) => {
 
   const skip = (page - 1) * limit;
 
+  // FIX: .populate("class", "className section") was selecting a
+  // `section` field that doesn't exist on the Class schema at all — a
+  // class's sections are a separate Section collection, referenced
+  // from StudentProfile's OWN `section` field, not embedded on Class.
+  // That always came back undefined, so the frontend's class/section
+  // label for every row in this report silently read "ClassName -
+  // undefined". Populating StudentProfile.section directly instead.
   const [students, total] = await Promise.all([
     StudentProfile.find(filter)
       .select(
         [
           "user",
           "class",
+          "section",
           "rollNumber",
           "academicYear",
           "status",
@@ -3190,7 +3264,8 @@ exports.getStudentsWithMissingAadhar = asyncHandler(async (req, res) => {
         ].join(" "),
       )
       .populate("user", "name email isActive")
-      .populate("class", "className section")
+      .populate("class", "className")
+      .populate("section", "name")
       .sort({
         rollNumber: 1,
       })

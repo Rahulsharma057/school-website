@@ -353,7 +353,6 @@ studentProfileSchema.statics.ADMIN_ONLY_FIELDS = [
   "admissionDate",
   "previousSchool",
   "house", // FIX — was missing, so admins could set it at creation
-           // but never edit it afterwards
   "parent",
   "phone",
   "address",

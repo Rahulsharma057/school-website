@@ -534,7 +534,7 @@ function CreateAssessmentContent() {
 
               {uniqueClasses.map((c) => (
                 <MenuItem key={String(c._id)} value={c._id}>
-                  {c.className} - {c.section}
+                  {c.className}
                 </MenuItem>
               ))}
             </Select>

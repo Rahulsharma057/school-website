@@ -27,11 +27,15 @@ router.post(
 router.get(
   "/",
   authMiddleware,
+  // ACCOUNTANT needs this to pick a class on any fee screen (Assign Fee,
+  // Due List, Fee Structures) — read-only, same scope as everywhere else
+  // Accountant appears (salaryRoutes.js, feeStructureRoutes.js, etc).
   allowRoles(
     "SUPER_ADMIN",
     "ADMIN",
     "PRINCIPAL",
-    "TEACHER"
+    "TEACHER",
+    "ACCOUNTANT"
   ),
   getAllClasses
 );
@@ -43,7 +47,8 @@ router.get(
     "SUPER_ADMIN",
     "ADMIN",
     "PRINCIPAL",
-    "TEACHER"
+    "TEACHER",
+    "ACCOUNTANT"
   ),
   getClassById
 );

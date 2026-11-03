@@ -29,6 +29,7 @@ import {
 import { Assessment, CheckCircle, DoneAll, Save, School } from "@mui/icons-material";
 
 import { useClasses } from "@/hooks/useClasses";
+import { useSectionsByClass } from "@/hooks/useSections";
 import { useExamsByClass } from "@/hooks/useExam";
 import { useStudentsByClass } from "@/hooks/useStudent";
 import { useEnterResult, useClassResults } from "@/hooks/useResult";
@@ -51,12 +52,29 @@ export default function ResultsPage() {
 
   const { data: classes = [], isLoading: classesLoading } = useClasses();
   const [classId, setClassId] = useState("");
+  const [sectionId, setSectionId] = useState("");
   const [examId, setExamId] = useState("");
+
+  const selectedClassForSections = classes.find((c) => c._id === classId);
+  const classHasSections = Boolean(selectedClassForSections?.hasSections);
+  const { data: sections = [], isLoading: sectionsLoading } = useSectionsByClass(
+    classHasSections ? classId : undefined,
+  );
+  const sectionReady = !classHasSections || Boolean(sectionId);
 
   const { data: examsData, isLoading: examsLoading } = useExamsByClass(classId);
   const exams = useMemo(() => examsData?.data || examsData?.exams || [], [examsData]);
 
-  const { data: studentsData, isLoading: studentsLoading } = useStudentsByClass(classId);
+  // FIX: this never scoped by section at all — a class with 2 sections
+  // had BOTH sections' students pooled into one roster, including
+  // roll-number collisions across sections (each section's own roll
+  // numbers restart at 1). Entering marks here could silently save
+  // against the wrong student if two sections shared a roll number.
+  const { data: studentsData, isLoading: studentsLoading } = useStudentsByClass(
+    classId,
+    { section: sectionId || undefined },
+    { enabled: Boolean(classId) && sectionReady },
+  );
   const students = studentsData?.students ?? [];
 
   const { data: results = [] } = useClassResults(examId);
@@ -80,13 +98,23 @@ export default function ResultsPage() {
   const getStudentId = (stu) => stu.user?._id || stu._id;
   const getStudentName = (stu) => stu.user?.name || stu.name || "Unknown Student";
 
-  const handleMarkChange = (studentId, subjectName, componentName, value) => {
+  // FIX: this and buildMarksPayload/getExistingComponentValue below used
+  // to key everything off `subjectName` (a free-text string on the exam
+  // document) and send THAT as `marks[].subject` when saving — but
+  // Result.marks[].subject is a real Subject ObjectId (deliberately
+  // changed from a string earlier specifically to avoid typo-based
+  // mismatches — see the comment on Result.js's subjectMarksSchema).
+  // Every save from this admin page was being rejected by the backend's
+  // "Subject does not belong to this exam" check, since the id it
+  // expected never matched a subject NAME. Re-keyed by `subjectId`
+  // throughout; `subjectName` is kept only for display labels below.
+  const handleMarkChange = (studentId, subjectId, componentName, value) => {
     setMarksForm((prev) => ({
       ...prev,
       [studentId]: {
         ...prev[studentId],
-        [subjectName]: {
-          ...prev[studentId]?.[subjectName],
+        [subjectId]: {
+          ...prev[studentId]?.[subjectId],
           [componentName]: value,
         },
       },
@@ -104,18 +132,18 @@ export default function ResultsPage() {
     const isAbsent = Boolean(absentMap[studentId]);
 
     return selectedExam.subjects.map((s) => ({
-      subject: s.subjectName,
+      subject: s.subject,
       status: isAbsent ? "ABSENT" : "PRESENT",
       components: (s.components || []).map((c) => ({
         component: c.name,
-        marksObtained: isAbsent ? 0 : Number(marksForm[studentId]?.[s.subjectName]?.[c.name] || 0),
+        marksObtained: isAbsent ? 0 : Number(marksForm[studentId]?.[s.subject]?.[c.name] || 0),
       })),
     }));
   };
 
 const getExistingComponentValue = (
   studentId,
-  subjectName,
+  subjectId,
   componentName
 ) => {
   try {
@@ -144,11 +172,15 @@ const getExistingComponentValue = (
       ? existingResult.marks
       : [];
 
+    // FIX: was matching `m.subject` (a real Subject ObjectId on the
+    // saved Result) against `subjectName` (a free-text string) — never
+    // matched, so a previously-saved mark never pre-filled into the
+    // form on reload. Matches against the subject id now.
     const subjectMark = marks.find(
       (m) =>
         m &&
         m.subject &&
-        String(m.subject) === String(subjectName)
+        String(m.subject?._id || m.subject) === String(subjectId)
     );
 
     if (!subjectMark) return "";
@@ -252,15 +284,35 @@ const getExistingComponentValue = (
               size="small"
               fullWidth={isMobile}
               value={classId}
-              onChange={(e) => { setClassId(e.target.value); setExamId(""); }}
+              onChange={(e) => { setClassId(e.target.value); setSectionId(""); setExamId(""); }}
               disabled={classesLoading}
               sx={{ minWidth: { sm: 220 } }}
             >
               <MenuItem value="" disabled>{classesLoading ? "Loading classes..." : "Select Class"}</MenuItem>
+              {/* FIX: Class has no `section` field (sections are
+                  separate documents) — this always rendered "ClassName -"
+                  with nothing after the dash. */}
               {classes.map((c) => (
-                <MenuItem key={c._id} value={c._id}>{c.className} - {c.section}</MenuItem>
+                <MenuItem key={c._id} value={c._id}>{c.className}</MenuItem>
               ))}
             </Select>
+
+            {classHasSections && (
+              <Select
+                displayEmpty
+                size="small"
+                fullWidth={isMobile}
+                value={sectionId}
+                onChange={(e) => { setSectionId(e.target.value); setExamId(""); }}
+                disabled={sectionsLoading}
+                sx={{ minWidth: { sm: 160 } }}
+              >
+                <MenuItem value="" disabled>{sectionsLoading ? "Loading sections..." : "Select Section"}</MenuItem>
+                {sections.map((s) => (
+                  <MenuItem key={s._id} value={s._id}>{s.name}</MenuItem>
+                ))}
+              </Select>
+            )}
 
             <Select
               displayEmpty
@@ -291,14 +343,15 @@ const getExistingComponentValue = (
 
       {/* STATES */}
       {!classId && <EmptyState title="Choose a class to begin" subtitle="Select a class and exam above to start entering results." />}
-      {classId && studentsLoading && (
+      {classId && !sectionReady && <EmptyState title="Select a section" subtitle="This class has sections — pick one above to load its students." />}
+      {classId && sectionReady && studentsLoading && (
         <Stack spacing={1}>
           <Skeleton variant="rounded" height={48} />
           <Skeleton variant="rounded" height={220} />
         </Stack>
       )}
-      {classId && !studentsLoading && !students.length && <EmptyState title="No students found" subtitle="This class doesn't have any students yet." />}
-      {classId && students.length > 0 && !examId && <EmptyState title="Select an exam" subtitle="Choose an exam above to enter or view marks." />}
+      {classId && sectionReady && !studentsLoading && !students.length && <EmptyState title="No students found" subtitle="This class/section doesn't have any students yet." />}
+      {classId && sectionReady && students.length > 0 && !examId && <EmptyState title="Select an exam" subtitle="Choose an exam above to enter or view marks." />}
 
       {/* RESULTS */}
       {selectedExam && students.length > 0 && (
@@ -383,8 +436,8 @@ const getExistingComponentValue = (
                                   type="number"
                                   label={c.name}
                                   disabled={isAbsent}
-                                  defaultValue={getExistingComponentValue(studentId, s.subjectName, c.name)}
-                                  onChange={(e) => handleMarkChange(studentId, s.subjectName, c.name, e.target.value)}
+                                  defaultValue={getExistingComponentValue(studentId, s.subject, c.name)}
+                                  onChange={(e) => handleMarkChange(studentId, s.subject, c.name, e.target.value)}
                                   inputProps={{ min: 0, max: c.maxMarks, style: { textAlign: "center", width: 44 } }}
                                 />
                               ))}
@@ -448,8 +501,8 @@ const getExistingComponentValue = (
                               type="number"
                               label={`${c.name} (${c.maxMarks})`}
                               disabled={isAbsent}
-                              defaultValue={getExistingComponentValue(studentId, s.subjectName, c.name)}
-                              onChange={(e) => handleMarkChange(studentId, s.subjectName, c.name, e.target.value)}
+                              defaultValue={getExistingComponentValue(studentId, s.subject, c.name)}
+                              onChange={(e) => handleMarkChange(studentId, s.subject, c.name, e.target.value)}
                               inputProps={{ min: 0, max: c.maxMarks }}
                               sx={{ width: "calc(50% - 4px)" }}
                             />

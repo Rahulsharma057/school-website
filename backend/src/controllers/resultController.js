@@ -4,6 +4,8 @@ const Result = require("../models/Result");
 const Exam = require("../models/Exam");
 const TeacherAssignment = require("../models/TeacherAssignment");
 const StudentProfile = require("../models/StudentProfile");
+const StudentEnrollment = require("../models/StudentEnrollment");
+const AcademicSession = require("../models/AcademicSession");
 const ExcelJS = require("exceljs");
 
 const asyncHandler = require("../helpers/asyncHandler");
@@ -33,21 +35,58 @@ const createValidationError = (message, statusCode = 400) => {
 // bulkEnterResults se submit kar sakta tha. Ab explicitly block hai.
 const RESULT_ENTRY_BLOCKED_ROLES = new Set(["STUDENT", "PARENT"]);
 
-const isTeacherAssignedToClass = async (teacherId, classId) => {
+// FIX: ab sectionId optional 3rd param leta hai — same pattern jo
+// attendanceController mein already fix hai. sectionId na diya jaaye
+// to purana behavior (class ka koi bhi active assignment pass) hi
+// chalta hai. sectionId diya jaaye to ek section-specific assignment
+// (section: <kisi doosre section ka id>) us section ke liye fail ho
+// jaata hai — sirf matching-section ya whole-class (section: null)
+// assignment pass karta hai.
+const isTeacherAssignedToClass = async (teacherId, classId, sectionId = null) => {
   if (!teacherId || !classId) {
     return false;
   }
 
-  const assignment = await TeacherAssignment.findOne({
+  const query = {
     teacher: teacherId,
     class: classId,
     status: "ACTIVE",
-  }).select("_id");
+  };
+
+  if (sectionId) {
+    query.$or = [{ section: sectionId }, { section: null }];
+  }
+
+  const assignment = await TeacherAssignment.findOne(query).select("_id");
 
   return !!assignment;
 };
 
-const authorizeExam = async (req, exam) => {
+// Teacher ke saare ACTIVE assignments is class ke liye collect karo —
+// batata hai teacher whole-class authorized hai (koi assignment section:
+// null) ya sirf kuch specific sections ke liye (section-specific
+// assignments only). list/bulk endpoints (jo ek-saath multiple students
+// handle karte hain) ye use karte hain taaki section-scoped teacher ko
+// sirf apne section ke students mile, poori class nahi.
+const getTeacherClassSectionScope = async (teacherId, classId) => {
+  const assignments = await TeacherAssignment.find({
+    teacher: teacherId,
+    class: classId,
+    status: "ACTIVE",
+  }).select("section");
+
+  const wholeClass = assignments.some((assignment) => !assignment.section);
+
+  const sectionIds = new Set(
+    assignments
+      .filter((assignment) => assignment.section)
+      .map((assignment) => String(assignment.section)),
+  );
+
+  return { wholeClass, sectionIds };
+};
+
+const authorizeExam = async (req, exam, sectionId = null) => {
   // FIX: STUDENT/PARENT jaise roles ko yahin explicitly deny — ye kabhi
   // results write/read (class-level) nahi kar sakte, chahe TEACHER na
   // hon isliye pehle wale generic `true` fallback mein aa jaate the.
@@ -60,7 +99,7 @@ const authorizeExam = async (req, exam) => {
     return true;
   }
 
-  return isTeacherAssignedToClass(req.user._id, exam.class);
+  return isTeacherAssignedToClass(req.user._id, exam.class, sectionId);
 };
 
 // =====================================================
@@ -103,7 +142,51 @@ const assertExamOpenForResultEntry = (exam) => {
 // STUDENT CLASS VALIDATION
 // =====================================================
 
-const assertStudentBelongsToClass = async (studentId, classId) => {
+// FIX: this (and the identical checks inline in bulkEnterResults /
+// downloadResultTemplate) used to ONLY check the student's CURRENT
+// StudentProfile.class. That's right for a CURRENT exam, but Exam still
+// scopes itself by a free-text `academicYear` string rather than a real
+// AcademicSession reference — so entering/importing results for an
+// OLDER exam, for a student who has SINCE been promoted out of that
+// exam's class, silently excluded them (their profile.class had moved
+// on). Fixing that properly needs Exam to carry a real academicSession
+// reference — a much bigger schema/UI change across exam creation,
+// filtering and uniqueness checks — so this is a narrower, additive fix
+// instead: a student is eligible if EITHER they're currently in the
+// class (unchanged, existing behavior), OR they have a historical
+// StudentEnrollment for that class in a session whose own `code` (or
+// its legacy `academicYear` string) textually matches this exam's
+// academicYear. The additive OR means this can only ever ADD back
+// students who were wrongly excluded — it never removes anyone who
+// already passed the old check.
+const getEligibleStudentUserIdsForExam = async (exam) => {
+  const currentlyInClass = await StudentProfile.find({
+    class: exam.class,
+    status: "ACTIVE",
+  }).select("user");
+
+  const eligible = new Set(currentlyInClass.map((s) => String(s.user)));
+
+  if (exam.academicYear) {
+    const matchingSessions = await AcademicSession.find({
+      $or: [{ code: exam.academicYear }, { academicYear: exam.academicYear }],
+    }).select("_id");
+
+    if (matchingSessions.length) {
+      const historicalEnrollments = await StudentEnrollment.find({
+        class: exam.class,
+        academicSession: { $in: matchingSessions.map((s) => s._id) },
+        status: { $ne: "LEFT" },
+      }).select("student");
+
+      historicalEnrollments.forEach((e) => eligible.add(String(e.student)));
+    }
+  }
+
+  return eligible;
+};
+
+const assertStudentBelongsToClass = async (studentId, classId, exam) => {
   if (!studentId || !classId) {
     throw createValidationError("Student and class are required");
   }
@@ -114,13 +197,20 @@ const assertStudentBelongsToClass = async (studentId, classId) => {
     status: "ACTIVE",
   }).select("_id user class");
 
-  if (!student) {
-    throw createValidationError(
-      "Student does not belong to this class or is not active",
-    );
+  if (student) return student;
+
+  // Not currently in the class — fall back to the historical-enrollment
+  // check before rejecting outright (see getEligibleStudentUserIdsForExam).
+  if (exam) {
+    const eligibleIds = await getEligibleStudentUserIdsForExam(exam);
+    if (eligibleIds.has(String(studentId))) {
+      return StudentProfile.findOne({ user: studentId }).select("_id user class");
+    }
   }
 
-  return student;
+  throw createValidationError(
+    "Student does not belong to this class or is not active",
+  );
 };
 
 // =====================================================
@@ -1043,8 +1133,22 @@ exports.enterResult = asyncHandler(async (req, res) => {
   // tak pahunch jaata tha aur "student belongs to class or not" ye
   // info leak ho sakti thi 403 se pehle. Ab authorization sabse pehli
   // gate hai.
+  //
+  // FIX: ab student ka section bhi authorization mein factor hota hai —
+  // ek teacher jo sirf Section A ke liye assigned hai wo Section B ke
+  // student ke marks save nahi kar sakta, chahe dono same class mein
+  // hon. Section neutrally pehle hi fetch kar lete hain (koi error
+  // throw nahi karta) taaki 403 se pehle "student exists or not" leak
+  // na ho — sirf section value authorization check mein use hota hai.
+  const studentProfileForAuth = await StudentProfile.findOne({
+    user: studentId,
+  }).select("section");
 
-  const authorized = await authorizeExam(req, exam);
+  const authorized = await authorizeExam(
+    req,
+    exam,
+    studentProfileForAuth?.section || null,
+  );
 
   if (!authorized) {
     return res
@@ -1064,7 +1168,7 @@ exports.enterResult = asyncHandler(async (req, res) => {
 
     validateExamConfiguration(exam);
 
-    await assertStudentBelongsToClass(studentId, exam.class);
+    await assertStudentBelongsToClass(studentId, exam.class, exam);
   } catch (err) {
     return res
       .status(err.statusCode || 400)
@@ -1100,6 +1204,7 @@ exports.enterResult = asyncHandler(async (req, res) => {
         student: studentId,
         class: exam.class,
         academicYear: exam.academicYear,
+        academicSession: exam.academicSession,
         periodName: exam.periodName,
         marks: calculation.marks,
         selectedOptionalSubjects,
@@ -1154,7 +1259,7 @@ exports.getMyResults = asyncHandler(async (req, res) => {
       "exam",
       "examName academicYear examCategory term sequence weightage isFinal resultContribution",
     )
-    .populate("class", "className section")
+    .populate("class", "className")
     .populate("marks.subject", "name code")
     .sort({
       createdAt: -1,
@@ -1215,6 +1320,22 @@ exports.getClassResults = asyncHandler(async (req, res) => {
       .json(new ApiResponse(403, null, "You are not authorized to view results for this class"));
   }
 
+  // FIX: naya — ek TEACHER jiska class ke sirf ek specific section
+  // (e.g. Section A) se assignment hai, poori class ke results dekh
+  // sakta tha (Section B included) kyunki authorizeExam sirf "kisi bhi
+  // section ka assignment hai ya nahi" check karta tha. Ab, agar
+  // teacher ka koi whole-class (section: null) assignment nahi hai,
+  // response sirf unke assigned sections tak restrict hota hai.
+  let allowedSectionIds = null; // null => no restriction
+
+  if (req.user.role === "TEACHER") {
+    const scope = await getTeacherClassSectionScope(req.user._id, exam.class);
+
+    if (!scope.wholeClass) {
+      allowedSectionIds = scope.sectionIds;
+    }
+  }
+
   try {
     const results = await Result.find({
       exam: examId,
@@ -1232,7 +1353,7 @@ exports.getClassResults = asyncHandler(async (req, res) => {
     const studentProfiles = await StudentProfile.find({
       user: { $in: studentIds },
     })
-      .select("user rollNumber fatherName")
+      .select("user rollNumber fatherName section")
       .lean();
 
     const profileMap = new Map(
@@ -1244,7 +1365,21 @@ exports.getClassResults = asyncHandler(async (req, res) => {
     // User document delete ho chuka ho. Ab safe hai.
     // =================================================
 
-    const formattedResults = results.map((result) => {
+    const visibleResults = allowedSectionIds
+      ? results.filter((result) => {
+          const studentIdForProfile = result.student?._id
+            ? String(result.student._id)
+            : String(result.student || "");
+
+          const profile = profileMap.get(studentIdForProfile);
+
+          return (
+            profile?.section && allowedSectionIds.has(String(profile.section))
+          );
+        })
+      : results;
+
+    const formattedResults = visibleResults.map((result) => {
       const resultObj = result.toObject();
 
       const rawStudent = result.student;
@@ -1319,7 +1454,7 @@ exports.getStudentAcademicResult = asyncHandler(async (req, res) => {
   const studentProfile = await StudentProfile.findOne({
     user: targetStudent,
     status: "ACTIVE",
-  }).select("class");
+  }).select("class section");
 
   if (!studentProfile?.class) {
     return res
@@ -1331,13 +1466,15 @@ exports.getStudentAcademicResult = asyncHandler(async (req, res) => {
   // record dekh sakta hai). Koi bhi TEACHER, chahe wo us student ke
   // class se assigned ho ya na ho, kisi bhi studentId + academicYear
   // ke against pura academic result nikal sakta tha. Ab TEACHER role
-  // ke liye class-assignment verify hota hai; STUDENT already apna
+  // ke liye class-assignment verify hota hai (section-specific
+  // assignment ho to sirf wahi section allowed); STUDENT already apna
   // hi id use karta hai (upar), aur baaki staff roles pehle ki tarah
   // allowed rehte hain.
   if (req.user.role === "TEACHER") {
     const assigned = await isTeacherAssignedToClass(
       req.user._id,
       studentProfile.class,
+      studentProfile.section,
     );
 
     if (!assigned) {
@@ -1472,14 +1609,29 @@ exports.downloadResultTemplate = asyncHandler(async (req, res) => {
   // STUDENTS
   // -------------------------------------------------
 
-  const students = await StudentProfile.find({
-    class: exam.class,
-    status: "ACTIVE",
+  const eligibleUserIds = await getEligibleStudentUserIdsForExam(exam);
+
+  let students = await StudentProfile.find({
+    user: { $in: Array.from(eligibleUserIds) },
   })
     .populate("user", "name email")
     .sort({
       rollNumber: 1,
     });
+
+  // FIX: section-scoped teacher (no whole-class assignment) ko sirf
+  // apne assigned section ke students ka template milna chahiye — warna
+  // wo doosre section ke students ke liye marks import kar sakta tha.
+  if (req.user.role === "TEACHER") {
+    const scope = await getTeacherClassSectionScope(req.user._id, exam.class);
+
+    if (!scope.wholeClass) {
+      students = students.filter(
+        (student) =>
+          student.section && scope.sectionIds.has(String(student.section)),
+      );
+    }
+  }
 
   // -------------------------------------------------
   // EXISTING RESULTS
@@ -1782,14 +1934,34 @@ exports.bulkEnterResults = asyncHandler(async (req, res) => {
   // CLASS STUDENTS
   // -------------------------------------------------
 
-  const classStudents = await StudentProfile.find({
-    class: exam.class,
-    status: "ACTIVE",
-  }).select("user");
+  const validStudentIds = await getEligibleStudentUserIdsForExam(exam);
 
-  const validStudentIds = new Set(
-    classStudents.map((student) => String(student.user)),
-  );
+  // FIX: section-scoped teacher (no whole-class assignment) bulk-import
+  // se bhi doosre section ke students ke marks save nahi kar sakta —
+  // har record ke studentId ka section neeche loop mein verify hota hai.
+  let teacherAllowedSectionIds = null;
+  let studentSectionMap = new Map();
+
+  if (req.user.role === "TEACHER") {
+    const scope = await getTeacherClassSectionScope(req.user._id, exam.class);
+
+    if (!scope.wholeClass) {
+      teacherAllowedSectionIds = scope.sectionIds;
+
+      const profiles = await StudentProfile.find({
+        user: { $in: Array.from(validStudentIds) },
+      })
+        .select("user section")
+        .lean();
+
+      studentSectionMap = new Map(
+        profiles.map((profile) => [
+          String(profile.user),
+          profile.section ? String(profile.section) : null,
+        ]),
+      );
+    }
+  }
 
   // -------------------------------------------------
   // BULK OPERATIONS
@@ -1834,6 +2006,23 @@ exports.bulkEnterResults = asyncHandler(async (req, res) => {
       });
 
       continue;
+    }
+
+    // -----------------------------------------------
+    // SECTION SCOPE (section-restricted teacher only)
+    // -----------------------------------------------
+
+    if (teacherAllowedSectionIds) {
+      const studentSection = studentSectionMap.get(studentKey);
+
+      if (!studentSection || !teacherAllowedSectionIds.has(studentSection)) {
+        skipped.push({
+          studentId,
+          reason: "Student is not in your assigned section",
+        });
+
+        continue;
+      }
     }
 
     // -----------------------------------------------
@@ -1885,6 +2074,7 @@ exports.bulkEnterResults = asyncHandler(async (req, res) => {
             student: studentId,
             class: exam.class,
             academicYear: exam.academicYear,
+            academicSession: exam.academicSession,
             periodName: exam.periodName,
             marks: calculation.marks,
             selectedOptionalSubjects,

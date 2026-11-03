@@ -37,6 +37,7 @@ import AccountBalanceWalletIcon from "@mui/icons-material/AccountBalanceWallet";
 import ReceiptLongIcon from "@mui/icons-material/ReceiptLong";
 import AssignmentIcon from "@mui/icons-material/Assignment";
 import PaymentsIcon from "@mui/icons-material/Payments";
+import MonetizationOnIcon from "@mui/icons-material/MonetizationOn";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import ScheduleOutlinedIcon from "@mui/icons-material/ScheduleOutlined";
 import CalendarMonthOutlinedIcon from "@mui/icons-material/CalendarMonthOutlined";
@@ -350,6 +351,13 @@ const schoolMenu = [
     title: "Assign Fees",
     path: "/admin/fees/assign",
     icon: <PaymentsIcon />,
+    roles: STAFF_WITH_ACCOUNTANT,
+  },
+
+  {
+    title: "Collect Fee",
+    path: "/admin/fees/collect",
+    icon: <MonetizationOnIcon />,
     roles: STAFF_WITH_ACCOUNTANT,
   },
 

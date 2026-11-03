@@ -9,8 +9,12 @@ const asyncHandler = require("../helpers/asyncHandler");
 exports.exportTeacherAttendance = asyncHandler(async (req, res) => {
   const { teacherId, month, year } = req.query;
 
-  const monthStart = new Date(year, month - 1, 1);
-  const monthEnd = new Date(year, month, 0, 23, 59, 59);
+  // Consistent with the UTC-based month boundaries used everywhere
+  // else attendance/holiday dates are matched (see salaryController.js
+  // and teacherAttendanceController.js) — avoids a record right at the
+  // edge of the month landing in the wrong export on a non-UTC server.
+  const monthStart = new Date(Date.UTC(year, month - 1, 1));
+  const monthEnd = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
 
   const records = await TeacherAttendance.find({
     teacher: teacherId,

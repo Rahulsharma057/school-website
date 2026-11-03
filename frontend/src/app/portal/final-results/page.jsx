@@ -438,15 +438,7 @@ function ReportCard({
     finalResult?.student?.class?.name ||
     "—";
 
-  const section =
-    finalResult?.class?.section ||
-    finalResult?.student?.class?.section ||
-    "—";
-
-  const classDisplay =
-    className !== "—"
-      ? `${className}${section !== "—" ? ` - ${section}` : ""}`
-      : "—";
+  const classDisplay = className;
 
   const isPassed =
     finalResult?.status === "PASS";

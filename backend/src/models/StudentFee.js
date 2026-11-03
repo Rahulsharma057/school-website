@@ -32,8 +32,42 @@ const studentFeeComponentSchema = new mongoose.Schema(
 const studentFeeSchema = new mongoose.Schema(
   {
     student: { type: mongoose.Schema.Types.ObjectId, ref: "StudentProfile", required: true },
+
+    // Single-tenant — auto-attached by the controller.
+    school: { type: mongoose.Schema.Types.ObjectId, ref: "School", required: true },
+
+    // FIX: this is the core fix this record used to lack — a StudentFee
+    // was only ever tied to StudentProfile (permanent identity) + a
+    // free-text academicYear string, never to a specific
+    // StudentEnrollment. Since a student can have several historical
+    // enrollments, there was no way to tell "this fee belongs to WHICH
+    // year's enrollment" from the data itself — only from the
+    // coincidence of StudentProfile.class currently matching. After a
+    // promotion, profile.class moves on to the new class, silently
+    // orphaning that guess for every OLDER fee record. `enrollment` is
+    // the real, permanent link.
+    enrollment: { type: mongoose.Schema.Types.ObjectId, ref: "StudentEnrollment", required: true },
+    academicSession: { type: mongoose.Schema.Types.ObjectId, ref: "AcademicSession", required: true },
+
     class: { type: mongoose.Schema.Types.ObjectId, ref: "Class", required: true },
+    // FIX: no section at all previously — a fee generated for a
+    // section-specific structure had no record of which section the
+    // student was actually in when it was generated.
+    section: { type: mongoose.Schema.Types.ObjectId, ref: "Section", default: null },
+
     feeStructure: { type: mongoose.Schema.Types.ObjectId, ref: "FeeStructure", required: true },
+
+    // A class-wide structure (section=null) and a section-specific structure
+    // can both legitimately target the same student+session (see
+    // FeeStructure's unique index note). Rather than creating a second
+    // StudentFee doc per student per session — which every consumer of this
+    // model (collect-fee screen, fee detail page, getMyFee, dashboard, due
+    // list) assumes doesn't happen — a second applicable structure's
+    // components are merged into this same document, and its id recorded
+    // here so it isn't merged in twice.
+    additionalStructures: [{ type: mongoose.Schema.Types.ObjectId, ref: "FeeStructure" }],
+
+    // Denormalized display label — see FeeStructure.js for the same note.
     academicYear: { type: String, required: true },
     components: [studentFeeComponentSchema],
 
@@ -45,7 +79,11 @@ const studentFeeSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-studentFeeSchema.index({ student: 1, academicYear: 1 }, { unique: true });
+// FIX: was {student, academicYear} (a free-text string). Scoping by the
+// real academicSession reference instead means this can never silently
+// diverge from StudentEnrollment's own {student, academicSession}
+// uniqueness — one fee record per student per actual session.
+studentFeeSchema.index({ student: 1, academicSession: 1 }, { unique: true });
 
 // Recompute totals + per-component/installment status whenever this doc is saved.
 studentFeeSchema.methods.recomputeTotals = function () {

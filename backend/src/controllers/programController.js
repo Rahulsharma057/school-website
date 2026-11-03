@@ -1,4 +1,5 @@
 const Program = require("../models/Program");
+const School = require("../models/School");
 const asyncHandler = require("../helpers/asyncHandler");
 const ApiResponse = require("../helpers/ApiResponse");
 
@@ -12,15 +13,34 @@ exports.createProgram = asyncHandler(async (req, res) => {
     return res.status(400).json(new ApiResponse(400, null, "durationYears and totalSemesters are required"));
   }
 
-  const program = await Program.create({
-    name: name.trim(),
-    code: code ? String(code).trim().toUpperCase() : "",
-    durationYears: Number(durationYears),
-    totalSemesters: Number(totalSemesters),
-    programCoordinator: programCoordinator || null,
-  });
+  // FIX: `school` is a required field on Program (and part of its own
+  // uniqueness scoping, {school,name} / {school,code}) but was never set
+  // here at all — every create attempt failed with an uncaught Mongoose
+  // validation error ("Path `school` is required"), surfaced as a raw
+  // 500. Same single-tenant resolution pattern used elsewhere in this
+  // codebase (e.g. feeStructureController's resolveScope).
+  const school = await School.findOne();
+  if (!school) {
+    return res.status(400).json(new ApiResponse(400, null, "School configuration not found — set up School Settings first"));
+  }
 
-  res.status(201).json(new ApiResponse(201, program, "Program created successfully"));
+  try {
+    const program = await Program.create({
+      school: school._id,
+      name: name.trim(),
+      code: code ? String(code).trim().toUpperCase() : "",
+      durationYears: Number(durationYears),
+      totalSemesters: Number(totalSemesters),
+      programCoordinator: programCoordinator || null,
+    });
+
+    res.status(201).json(new ApiResponse(201, program, "Program created successfully"));
+  } catch (error) {
+    if (error?.code === 11000) {
+      return res.status(400).json(new ApiResponse(400, null, "A program with this name or code already exists"));
+    }
+    throw error;
+  }
 });
 
 exports.getAllPrograms = asyncHandler(async (req, res) => {

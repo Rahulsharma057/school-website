@@ -58,7 +58,8 @@ exports.reactivateStudent = asyncHandler(async (req, res) => {
 exports.getLeftStudents = asyncHandler(async (req, res) => {
   const students = await StudentProfile.find({ status: "LEFT" })
     .populate("user", "name email")
-    .populate("class", "className section")
+    .populate("class", "className")
+    .populate("section", "name")
     .sort({ leftDate: -1 });
 
   res.json(new ApiResponse(200, students, "Left students fetched successfully"));

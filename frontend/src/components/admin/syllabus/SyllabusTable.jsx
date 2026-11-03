@@ -93,8 +93,9 @@ export default function SyllabusTable({ onEdit }) {
     }
   };
 
-  // FIX: className + section, not `name` (Class model has no `name` field)
-  const getClassLabel = (c) => `${c.className}${c.section ? ` - ${c.section}` : ""}`;
+  // FIX: className, not `name` (Class model has no `name` field, and no
+  // `section` field either — sections live in a separate collection).
+  const getClassLabel = (c) => c.className || "";
 
   if (isLoading) return <LoadingSkeleton />;
   if (isError) return <EmptyState title="Unable to load syllabi" />;

@@ -670,7 +670,8 @@ teacherProfileSchema.index(
   },
 );
 
-teacherProfileSchema.index({ status: 1 });
+// `status` already gets its own index via `index: true` on the field
+// above — only the compound one is needed here.
 teacherProfileSchema.index({ school: 1, status: 1 });
 
 module.exports = mongoose.model("TeacherProfile", teacherProfileSchema);

@@ -22,7 +22,12 @@ import SmsIcon from "@mui/icons-material/Sms";
 import { toast } from "react-toastify";
 
 import { useClasses } from "@/hooks/useClasses";
+import { useSectionsByClass } from "@/hooks/useSections";
+import { useAcademicSessions } from "@/hooks/useAcademicSessions";
 import { useDueList } from "@/hooks/fees/useStudentFee";
+
+const getSessionLabel = (session) =>
+  session?.displayName || session?.code || session?.name || "Untitled Session";
 import { buildSmsLink, buildDueReminderMessage } from "@/utils/smsHelper";
 
 import LoadingSkeleton from "@/components/common/LoadingSkeleton";
@@ -32,8 +37,9 @@ import SendReminderQueueDialog from "./SendReminderQueueDialog";
 export default function DueListTable() {
   const router = useRouter();
 
+  const [academicSessionId, setAcademicSessionId] = useState("");
   const [classId, setClassId] = useState("");
-  const [academicYear, setAcademicYear] = useState("");
+  const [sectionId, setSectionId] = useState("");
   const [onlyOverdue, setOnlyOverdue] = useState(false);
   const [search, setSearch] = useState("");
 
@@ -44,10 +50,23 @@ export default function DueListTable() {
 
   const { data: classesData } = useClasses();
   const classes = classesData || [];
+  const { data: academicSessions = [] } = useAcademicSessions();
+
+  const selectedClass = useMemo(() => classes.find((c) => c._id === classId) || null, [classes, classId]);
+  const classHasSections = Boolean(selectedClass?.hasSections);
+  const { data: sections = [], isLoading: sectionsLoading } = useSectionsByClass(
+    classHasSections ? classId : undefined,
+  );
+
+  const handleClassChange = (value) => {
+    setClassId(value);
+    setSectionId(""); // changing class must never keep a stale section selected
+  };
 
   const { data, isLoading, isError } = useDueList({
     classId: classId || undefined,
-    academicYear: academicYear || undefined,
+    academicSession: academicSessionId || undefined,
+    sectionId: classHasSections ? sectionId || undefined : undefined,
     onlyOverdue: onlyOverdue ? "true" : undefined,
   });
 
@@ -92,7 +111,7 @@ export default function DueListTable() {
       studentName: name,
 
       className: row.class
-        ? `${row.class.className || ""} ${row.class.section || ""}`.trim()
+        ? `${row.class.className || ""}${row.section?.name ? ` - ${row.section.name}` : ""}`.trim()
         : "",
 
       totalDue: row.totalDue,
@@ -175,10 +194,17 @@ export default function DueListTable() {
     {
       field: "class",
       headerName: "Class",
-      width: 130,
+      width: 100,
 
-      renderCell: ({ value }) =>
-        `${value?.className || ""} ${value?.section || ""}`.trim(),
+      renderCell: ({ value }) => value?.className || "",
+    },
+
+    {
+      field: "section",
+      headerName: "Section",
+      width: 90,
+
+      renderCell: ({ value }) => value?.name || "—",
     },
 
     {
@@ -302,15 +328,33 @@ export default function DueListTable() {
   return (
     <Box>
       <Stack direction="row" flexWrap="wrap" gap={2} mb={3} alignItems="center">
+        {/* Academic Session */}
+        <TextField
+          select
+          size="small"
+          label="Academic Session (optional)"
+          value={academicSessionId}
+          onChange={(e) => setAcademicSessionId(e.target.value)}
+          sx={{ width: 200 }}
+        >
+          <MenuItem value="">All sessions</MenuItem>
+          {academicSessions.map((session) => (
+            <MenuItem key={session._id} value={session._id}>
+              {getSessionLabel(session)}
+              {session.isActive ? " (Active)" : ""}
+            </MenuItem>
+          ))}
+        </TextField>
+
         {/* Class */}
         <TextField
           select
           size="small"
           label="Class (optional)"
           value={classId}
-          onChange={(e) => setClassId(e.target.value)}
+          onChange={(e) => handleClassChange(e.target.value)}
           sx={{
-            width: 200,
+            width: 160,
           }}
         >
           <MenuItem value="">All classes</MenuItem>
@@ -318,21 +362,27 @@ export default function DueListTable() {
           {classes.map((c) => (
             <MenuItem key={c._id} value={c._id}>
               {c.className}
-              {c.section ? ` - ${c.section}` : ""}
             </MenuItem>
           ))}
         </TextField>
 
-        {/* Academic Year */}
-        <TextField
-          size="small"
-          label="Academic Year (optional)"
-          value={academicYear}
-          onChange={(e) => setAcademicYear(e.target.value)}
-          sx={{
-            width: 160,
-          }}
-        />
+        {/* Section — only meaningful once a sectioned class is picked */}
+        {classHasSections && (
+          <TextField
+            select
+            size="small"
+            label="Section (optional)"
+            value={sectionId}
+            onChange={(e) => setSectionId(e.target.value)}
+            disabled={sectionsLoading}
+            sx={{ width: 140 }}
+          >
+            <MenuItem value="">All sections</MenuItem>
+            {sections.map((section) => (
+              <MenuItem key={section._id} value={section._id}>{section.name}</MenuItem>
+            ))}
+          </TextField>
+        )}
 
         {/* Search */}
         <TextField

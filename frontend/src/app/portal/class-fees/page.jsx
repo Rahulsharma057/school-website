@@ -1,14 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-import { Box, Chip, Stack, TextField, Typography } from "@mui/material";
+import { Box, Chip, MenuItem, Stack, TextField, Typography } from "@mui/material";
 import { DataGrid } from "@mui/x-data-grid";
 
 import { useMyClassFeeSummary } from "@/hooks/fees/useMyClassFeeSummary";
+import { useAcademicSessions } from "@/hooks/useAcademicSessions";
 
 import LoadingSkeleton from "@/components/common/LoadingSkeleton";
 import EmptyState from "@/components/common/EmptyState";
+
+const getSessionLabel = (session) =>
+  session?.displayName || session?.code || session?.name || "Untitled Session";
 
 const STATUS_STYLES = {
   PAID: { bg: "#dcfce7", color: "#15803d" },
@@ -17,9 +21,20 @@ const STATUS_STYLES = {
 };
 
 export default function TeacherClassFeesPage() {
-  const [academicYear, setAcademicYear] = useState("");
+  const { data: academicSessions = [] } = useAcademicSessions();
+  const [academicSessionId, setAcademicSessionId] = useState("");
 
-  const { data, isLoading, isError } = useMyClassFeeSummary(academicYear || undefined);
+  // Default to the active session once sessions load, instead of making
+  // the teacher type a free-text year string that had to exactly match
+  // what admin typed on the fee structure.
+  useEffect(() => {
+    if (!academicSessionId && academicSessions.length) {
+      const active = academicSessions.find((s) => s.isActive);
+      setAcademicSessionId(active?._id || academicSessions[0]._id);
+    }
+  }, [academicSessions, academicSessionId]);
+
+  const { data, isLoading, isError } = useMyClassFeeSummary(academicSessionId || undefined);
 
   const rows = (data || []).map((r) => ({ ...r, id: r._id }));
 
@@ -67,17 +82,24 @@ export default function TeacherClassFeesPage() {
 
       <Stack direction="row" mb={3}>
         <TextField
+          select
           size="small"
-          label="Academic Year"
-          placeholder="2026-27"
-          value={academicYear}
-          onChange={(e) => setAcademicYear(e.target.value)}
-          sx={{ width: 180 }}
-        />
+          label="Academic Session"
+          value={academicSessionId}
+          onChange={(e) => setAcademicSessionId(e.target.value)}
+          sx={{ width: 220 }}
+        >
+          {academicSessions.map((session) => (
+            <MenuItem key={session._id} value={session._id}>
+              {getSessionLabel(session)}
+              {session.isActive ? " (Active)" : ""}
+            </MenuItem>
+          ))}
+        </TextField>
       </Stack>
 
-      {!academicYear ? (
-        <EmptyState title="Enter an academic year" description="e.g. 2026-27, to see your class's fee status." />
+      {!academicSessionId ? (
+        <EmptyState title="Select an academic session" description="Choose a session to see your class's fee status." />
       ) : isLoading ? (
         <LoadingSkeleton />
       ) : isError ? (

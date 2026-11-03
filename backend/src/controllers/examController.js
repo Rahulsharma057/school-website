@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const Exam = require("../models/Exam");
 const asyncHandler = require("../helpers/asyncHandler");
 const ApiResponse = require("../helpers/ApiResponse");
+const { resolveAcademicSessionId } = require("../utils/resolveAcademicSession");
 
 // =====================================================
 // CONSTANTS
@@ -542,10 +543,20 @@ exports.createExam = asyncHandler(async (req, res) => {
 
   const normalizedSubjects = subjects.map(normalizeSubject);
 
+  // Best-effort link to the real AcademicSession — explicit
+  // academicSessionId wins if the caller sends one, otherwise resolved
+  // from the academicYear string (see resolveAcademicSession.js for why
+  // this isn't a plain string match). Never blocks creation on a miss.
+  const resolvedAcademicSessionObjectId = await resolveAcademicSessionId({
+    academicSessionId: req.body.academicSessionId,
+    academicYear: resolvedAcademicYear,
+  });
+
   const exam = await Exam.create({
     examName: String(examName).trim(),
     examCode: examCode ? String(examCode).trim().toUpperCase() : "",
     academicYear: String(resolvedAcademicYear).trim(),
+    academicSession: resolvedAcademicSessionObjectId,
     institutionType,
     class: effectiveClassId,
     program: effectiveProgramId,
@@ -610,7 +621,7 @@ exports.getAllExams = asyncHandler(async (req, res) => {
   }
 
   const exams = await Exam.find(query)
-    .populate("class", "className section")
+    .populate("class", "className")
     .populate("program", "name code totalSemesters")
     .populate("createdBy", "name email")
     .sort({ academicYear: -1, semester: 1, startDate: 1, createdAt: -1 });
@@ -637,7 +648,7 @@ exports.getSchoolExams = asyncHandler(async (req, res) => {
   // sort no-op tha, exams random/insertion order mein aate the.
   // "startDate" se replace kiya (schema mein actually exist karta hai).
   const exams = await Exam.find(query)
-    .populate("class", "className section")
+    .populate("class", "className")
     .sort({ startDate: 1, createdAt: 1 });
 
   return res.json(new ApiResponse(200, exams, "School exams fetched successfully"));
@@ -680,7 +691,7 @@ exports.getExamById = asyncHandler(async (req, res) => {
   if (!isValidObjectId(id)) return res.status(400).json(new ApiResponse(400, null, "Invalid exam ID"));
 
   const exam = await Exam.findById(id)
-    .populate("class", "className section")
+    .populate("class", "className")
     .populate("program", "name code totalSemesters")
     .populate("createdBy", "name email")
     .populate("subjects.subject", "name code");
@@ -817,6 +828,13 @@ exports.updateExam = asyncHandler(async (req, res) => {
   if (req.body.examName !== undefined) exam.examName = String(req.body.examName).trim();
   if (req.body.examCode !== undefined) exam.examCode = String(req.body.examCode || "").trim().toUpperCase();
   if (req.body.academicYear !== undefined) exam.academicYear = String(req.body.academicYear).trim();
+
+  if (req.body.academicYear !== undefined || req.body.academicSessionId !== undefined) {
+    exam.academicSession = await resolveAcademicSessionId({
+      academicSessionId: req.body.academicSessionId,
+      academicYear: exam.academicYear,
+    });
+  }
 
   if (req.body.institutionType !== undefined) {
     exam.institutionType = req.body.institutionType;

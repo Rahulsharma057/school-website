@@ -9,14 +9,28 @@ exports.createSubject = asyncHandler(async (req, res) => {
     return res.status(400).json(new ApiResponse(400, null, "Subject name is required"));
   }
 
-  const subject = await Subject.create({
-    name: name.trim(),
-    code: code ? String(code).trim().toUpperCase() : "",
-    level: level || "BOTH",
-    hasPractical: Boolean(hasPractical),
-  });
+  try {
+    const subject = await Subject.create({
+      name: name.trim(),
+      code: code ? String(code).trim().toUpperCase() : "",
+      level: level || "BOTH",
+      hasPractical: Boolean(hasPractical),
+    });
 
-  res.status(201).json(new ApiResponse(201, subject, "Subject created successfully"));
+    res.status(201).json(new ApiResponse(201, subject, "Subject created successfully"));
+  } catch (error) {
+    // FIX: a duplicate {name, level} used to fall straight through to the
+    // global error handler as an uncaught Mongoose E11000 — a raw
+    // "E11000 duplicate key error collection: ..." message (leaking
+    // internal collection/index names) with a 500 status, instead of the
+    // clean 400 a duplicate-name input error actually is.
+    if (error?.code === 11000) {
+      return res
+        .status(400)
+        .json(new ApiResponse(400, null, "A subject with this name already exists for this level"));
+    }
+    throw error;
+  }
 });
 
 exports.getAllSubjects = asyncHandler(async (req, res) => {

@@ -42,7 +42,7 @@ function TimetableContent() {
                   <TableCell>P{e.period?.periodNumber}</TableCell>
                   <TableCell>{e.period?.startTime}-{e.period?.endTime}</TableCell>
                   <TableCell>{e.subject}</TableCell>
-                  <TableCell>{isTeacher ? `${e.class?.className}-${e.class?.section}` : e.teacher?.name}</TableCell>
+                  <TableCell>{isTeacher ? e.class?.className : e.teacher?.name}</TableCell>
                 </TableRow>
               ))
           )}

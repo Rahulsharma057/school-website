@@ -13,6 +13,7 @@ import {
 import DashboardIcon from "@mui/icons-material/Dashboard";
 import LayersIcon from "@mui/icons-material/Layers";
 import PersonAddIcon from "@mui/icons-material/PersonAdd";
+import MonetizationOnIcon from "@mui/icons-material/MonetizationOn";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import ReceiptLongIcon from "@mui/icons-material/ReceiptLong";
 
@@ -37,6 +38,13 @@ const TILES = [
     icon: PersonAddIcon,
     href: "/admin/fees/assign",
     color: "#15803d",
+  },
+  {
+    title: "Collect Fee",
+    desc: "Browse a class roster and collect payment",
+    icon: MonetizationOnIcon,
+    href: "/admin/fees/collect",
+    color: "#0891b2",
   },
   {
     title: "Due List",

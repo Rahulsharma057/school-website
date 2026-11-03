@@ -26,7 +26,29 @@ const monthlySalarySchema = new mongoose.Schema(
     absentDays: { type: Number, required: true },
     leaveDays: { type: Number, required: true },
 
-    calculatedSalary: { type: Number, required: true }, // total banti hui salary
+    // FIX: these were already being computed and assigned in
+    // generateMonthlySalary()/addAdjustment() but were never declared
+    // on this schema, so Mongoose silently dropped them on save —
+    // halfDays/paidLeaveDays/unpaidLeaveDays never persisted, and
+    // worse, netSalary/totalDeductions/totalBonus being undefined made
+    // `salary.totalDeductions += amount` evaluate to NaN every time an
+    // adjustment was added, corrupting dueAmount (a real field) with
+    // NaN. Declaring them here is what actually fixes that — the
+    // calculation logic itself was already correct.
+    halfDays: { type: Number, default: 0 },
+    paidLeaveDays: { type: Number, default: 0 },
+    unpaidLeaveDays: { type: Number, default: 0 },
+
+    // Holiday days within the salary month — tracked separately so the
+    // payroll snapshot can show it (holidays are excluded from
+    // workingDays entirely, so they never affect calculatedSalary).
+    holidayDays: { type: Number, default: 0 },
+
+    calculatedSalary: { type: Number, required: true }, // base, before adjustments
+    totalDeductions: { type: Number, default: 0 },
+    totalBonus: { type: Number, default: 0 },
+    netSalary: { type: Number, required: true }, // calculatedSalary - totalDeductions + totalBonus
+
     payments: [paymentSchema],
     paidAmount: { type: Number, default: 0 },
     dueAmount: { type: Number, default: 0 },

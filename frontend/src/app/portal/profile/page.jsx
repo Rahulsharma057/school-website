@@ -613,7 +613,7 @@ function ProfileHeader({ profile, type }) {
                 <Chip
                   size="small"
                   label={`${safeValue(profile?.class?.className)} - ${safeValue(
-                    profile?.class?.section,
+                    profile?.currentEnrollment?.section?.name,
                   )}`}
                   variant="outlined"
                   sx={{

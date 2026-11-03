@@ -110,10 +110,13 @@ router.delete(
 
 // ======================================================
 // GET ALL TEACHERS
-// SUPER_ADMIN / ADMIN / PRINCIPAL
+// SUPER_ADMIN / ADMIN / PRINCIPAL / ACCOUNTANT (read-only — the Salary
+// page's teacher picker needs this list to even render for an accountant;
+// without it the whole payroll screen was unusable for that role even
+// after its own salary/generate/pay routes were opened up to them)
 // ======================================================
 
-router.get("/", authMiddleware, allowRoles(...ADMIN_ROLES), getAllTeachers);
+router.get("/", authMiddleware, allowRoles(...ADMIN_ROLES, "ACCOUNTANT"), getAllTeachers);
 
 // ======================================================
 // GET TEACHER BY ID
@@ -122,7 +125,7 @@ router.get("/", authMiddleware, allowRoles(...ADMIN_ROLES), getAllTeachers);
 router.get(
   "/:teacherId",
   authMiddleware,
-  allowRoles(...ADMIN_ROLES),
+  allowRoles(...ADMIN_ROLES, "ACCOUNTANT"),
   getTeacherById,
 );
 

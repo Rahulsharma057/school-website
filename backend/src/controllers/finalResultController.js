@@ -528,6 +528,19 @@ const generateClassWiseFinalResult = async ({
   const generatedStudents = [];
   const skippedStudents = [];
 
+  // FIX: naya — agar ek student ka pehle se (purani/pre-fix generation
+  // se, ya kisi Result delete hone ke baad) FinalResult document maujood
+  // hai jo in EXACT dono exams (halfYearly + annual) ko sourceExams bata
+  // raha hai, lekin ab un dono mein se ek ka Result hi exist nahi karta —
+  // to wo FinalResult ab stale hai (uske source data incomplete ho gaya
+  // hai) phir bhi PUBLISHED reh kar student ko ek purana/ghalat result
+  // dikhata rehta tha, kyunki regenerate sirf is student ko skip kar
+  // deta tha, existing document ko touch nahi karta. Record delete nahi
+  // karte (real academic data hai) — sirf unpublish, taaki student ko
+  // galat result na dikhe, aur admin ko sahi data milne par dobara
+  // publish karne ka option rahe.
+  const staleUnpublishOps = [];
+
   // -------------------------------------------------
   // EACH STUDENT
   // -------------------------------------------------
@@ -559,6 +572,21 @@ const generateClassWiseFinalResult = async ({
         reason: !halfYearly
           ? "Half Yearly result missing"
           : "Annual result missing",
+      });
+
+      staleUnpublishOps.push({
+        updateOne: {
+          filter: {
+            student: studentId,
+            class: classId,
+            academicYear,
+            isPublished: true,
+            sourceExams: { $all: [halfYearlyExam._id, annualExam._id] },
+          },
+          update: {
+            $set: { isPublished: false },
+          },
+        },
       });
 
       continue;
@@ -800,12 +828,34 @@ const generateClassWiseFinalResult = async ({
   }
 
   // -------------------------------------------------
+  // UNPUBLISH STALE FINAL RESULTS
+  // -------------------------------------------------
+  // Runs even if every student was skipped below — that's exactly the
+  // case where a leftover stale FinalResult (generated before its
+  // source exam Result was removed/never completed) most needs to stop
+  // being shown to the student as a valid published result.
+
+  let unpublishedStaleCount = 0;
+
+  if (staleUnpublishOps.length) {
+    const staleResult = await FinalResult.bulkWrite(staleUnpublishOps, {
+      ordered: false,
+    });
+
+    unpublishedStaleCount = staleResult.modifiedCount || 0;
+  }
+
+  // -------------------------------------------------
   // NO BULK OPERATIONS
   // -------------------------------------------------
 
   if (!bulkOps.length) {
     throw Object.assign(
-      new Error("No final results could be generated"),
+      new Error(
+        unpublishedStaleCount
+          ? `No final results could be generated. ${unpublishedStaleCount} stale published result(s) were unpublished because their source exam results are incomplete.`
+          : "No final results could be generated",
+      ),
       {
         statusCode: 400,
       },
@@ -835,6 +885,8 @@ const generateClassWiseFinalResult = async ({
 
     modifiedCount:
       bulkResult.modifiedCount || 0,
+
+    unpublishedStaleCount,
   };
 };
 
@@ -898,7 +950,7 @@ exports.getClassFinalResults = asyncHandler(async (req, res) => {
     academicYear,
   })
     .populate("student", "name email")
-    .populate("class", "className section")
+    .populate("class", "className")
     // FIX: "sequence" field exist nahi karta Exam schema mein — hataya.
     .populate(
       "sourceExams",
@@ -1181,7 +1233,7 @@ exports.getMyFinalResults = asyncHandler(async (req, res) => {
     isPublished: true,
   })
     .populate("student", "name email")
-    .populate("class", "className section")
+    .populate("class", "className")
     // FIX: "sequence" hataya, exist nahi karta.
     .populate("sourceExams", "examName examCategory weightage")
     .sort({
@@ -1282,7 +1334,7 @@ exports.getFinalResultById = asyncHandler(async (req, res) => {
 
   let result = await FinalResult.findById(id)
     .populate("student", "name email")
-    .populate("class", "className section")
+    .populate("class", "className")
     // FIX: "sequence" hataya, exist nahi karta.
     .populate(
       "sourceExams",
@@ -1528,7 +1580,7 @@ exports.generateSchoolFinalResult = asyncHandler(async (req, res) => {
       },
     })
       .populate("student", "name email")
-      .populate("class", "className section")
+      .populate("class", "className")
       .populate(
         "sourceExams",
         "examName examCategory weightage"

@@ -4,7 +4,7 @@ import { useState } from "react";
 import {
   Box, Typography, Paper, Select, MenuItem, Table, TableHead, TableBody,
   TableRow, TableCell, Button, Stack, Avatar, Dialog, DialogTitle,
-  DialogContent, DialogActions, TextField, Chip, IconButton, Alert,
+  DialogContent, DialogActions, Chip, IconButton, Alert,
   FormControlLabel, Checkbox,
 } from "@mui/material";
 import { CalendarMonthOutlined, Delete, Warning } from "@mui/icons-material";
@@ -12,6 +12,7 @@ import AdminGuard from "@/components/admin/AdminGuard";
 import { useClasses } from "@/hooks/useClasses";
 import { useAllTeachers } from "@/hooks/useTeacher";
 import { usePeriodSlots } from "@/hooks/usePeriodSlot";
+import { useSubjects } from "@/hooks/useSubject";
 import {
   useClassTimetable, useCreateTimetableEntry, useDeleteTimetableEntry,
 } from "@/hooks/useTimetable";
@@ -23,6 +24,7 @@ function TimetableContent() {
   const { data: classes = [] } = useClasses();
   const { data: teachers = [] } = useAllTeachers();
   const { data: periods = [] } = usePeriodSlots();
+  const { data: subjects = [] } = useSubjects();
 
   const [classId, setClassId] = useState("");
   const { data: entries = [] } = useClassTimetable(classId);
@@ -94,7 +96,11 @@ function TimetableContent() {
       <Paper elevation={0} sx={{ p: 3, mb: 3, border: "1px solid #e2e8f0", borderRadius: 3 }}>
         <Select size="small" displayEmpty value={classId} onChange={(e) => setClassId(e.target.value)} sx={{ minWidth: 250 }}>
           <MenuItem value="" disabled>Select Class</MenuItem>
-          {classes.map((c) => <MenuItem key={c._id} value={c._id}>{c.className} - {c.section}</MenuItem>)}
+          {/* FIX: was `{c.className} - {c.section}` — Class has no
+              `section` field at all (sections are separate documents
+              referencing a class), so every row rendered with a dangling
+              " - " and nothing after it. */}
+          {classes.map((c) => <MenuItem key={c._id} value={c._id}>{c.className}</MenuItem>)}
         </Select>
       </Paper>
 
@@ -158,11 +164,27 @@ function TimetableContent() {
           Add Period — {cellDialog && DAY_LABELS[cellDialog.day]}
         </DialogTitle>
         <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2, pt: 1 }}>
-          <TextField label="Subject" size="small" value={subject} onChange={(e) => setSubject(e.target.value)} />
+          {/* FIX: was a free-text TextField — any typo ("Math" vs
+              "Maths") produced a different string on different
+              timetable entries with no way to notice. Now constrained
+              to the real Subject catalog, same source Exam/Result use. */}
+          <Select size="small" displayEmpty value={subject} onChange={(e) => setSubject(e.target.value)}>
+            <MenuItem value="" disabled>Select Subject</MenuItem>
+            {subjects.map((s) => (
+              <MenuItem key={s._id} value={s.name}>{s.name}</MenuItem>
+            ))}
+          </Select>
 
           <Select size="small" displayEmpty value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
             <MenuItem value="" disabled>Select Teacher</MenuItem>
-            {teachers.map((t) => <MenuItem key={t._id} value={t._id}>{t.name}</MenuItem>)}
+            {/* FIX: `t` is a TeacherProfile — Timetable.teacher refs
+                User, so the value must be `t.user._id`, and the display
+                name lives on `t.user.name`, not directly on `t`. */}
+            {teachers.map((t) => (
+              <MenuItem key={t.user?._id || t._id} value={t.user?._id || ""} disabled={!t.user?._id}>
+                {t.user?.name || "Unknown"}
+              </MenuItem>
+            ))}
           </Select>
 
           {conflictInfo && (

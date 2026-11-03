@@ -1428,46 +1428,64 @@ function StudentEditDialog({ student, open, onClose }) {
   // available at that moment — it should NOT keep resetting every time
   // liveStudent refetches in the background, or in-progress edits would
   // be wiped out mid-typing.
+  //
+  // FIX: the list row this dialog is opened with is deliberately
+  // trimmed (STUDENT_LIST_SELECT, backend) — it never carries
+  // aadharNumber/panNumber/udiseCode/fatherName/motherName/
+  // guardianOccupation/category/religion/medicalConditions/
+  // emergencyContact/address/bio/previousSchool/transportMode/busRoute.
+  // Seeding only from that row (as this used to do) meant those fields
+  // showed empty forever, even once the full record loaded via
+  // useStudentById, because this effect's dependency was only
+  // [student?._id] — it never re-ran when liveStudent arrived. A
+  // second effect below re-seeds ONCE, the first time the full record
+  // becomes available for the student currently open, without
+  // re-seeding on every later background refetch (which would wipe an
+  // admin's in-progress edit).
+  const liveSeededForRef = useRef(null);
+
+  const buildFormFromStudent = (s) => ({
+    phone: s.phone || "",
+    dateOfBirth: toDateInput(s.dateOfBirth),
+    bloodGroup: s.bloodGroup || "",
+    bio: s.bio || "",
+    status: s.status || "ACTIVE",
+    rollNumber: s.rollNumber || "",
+    academicYear: s.academicYear || "",
+    admissionNumber: s.admissionNumber || "",
+    admissionDate: toDateInput(s.admissionDate),
+    previousSchool: s.previousSchool || "",
+    house: s.house || "",
+    aadharNumber: s.aadharNumber || "",
+    panNumber: s.panNumber || "",
+    udiseCode: s.udiseCode || "",
+    fatherName: s.fatherName || "",
+    motherName: s.motherName || "",
+    guardianOccupation: s.guardianOccupation || "",
+    category: s.category || "",
+    religion: s.religion || "",
+    nationality: s.nationality || "Indian",
+    transportMode: s.transportMode || "",
+    busRoute: s.busRoute || "",
+    medicalConditions: s.medicalConditions || "",
+    currentSemester: s.currentSemester || "",
+    address: {
+      street: s.address?.street || "",
+      city: s.address?.city || "",
+      state: s.address?.state || "",
+      pincode: s.address?.pincode || "",
+    },
+    emergencyContact: {
+      name: s.emergencyContact?.name || "",
+      phone: s.emergencyContact?.phone || "",
+      relation: s.emergencyContact?.relation || "",
+    },
+  });
+
   useEffect(() => {
     if (!student) return;
 
-    setForm({
-      phone: student.phone || "",
-      dateOfBirth: toDateInput(student.dateOfBirth),
-      bloodGroup: student.bloodGroup || "",
-      bio: student.bio || "",
-      status: student.status || "ACTIVE",
-      rollNumber: student.rollNumber || "",
-      academicYear: student.academicYear || "",
-      admissionNumber: student.admissionNumber || "",
-      admissionDate: toDateInput(student.admissionDate),
-      previousSchool: student.previousSchool || "",
-      house: student.house || "",
-      aadharNumber: student.aadharNumber || "",
-      panNumber: student.panNumber || "",
-      udiseCode: student.udiseCode || "",
-      fatherName: student.fatherName || "",
-      motherName: student.motherName || "",
-      guardianOccupation: student.guardianOccupation || "",
-      category: student.category || "",
-      religion: student.religion || "",
-      nationality: student.nationality || "Indian",
-      transportMode: student.transportMode || "",
-      busRoute: student.busRoute || "",
-      medicalConditions: student.medicalConditions || "",
-      currentSemester: student.currentSemester || "",
-      address: {
-        street: student.address?.street || "",
-        city: student.address?.city || "",
-        state: student.address?.state || "",
-        pincode: student.address?.pincode || "",
-      },
-      emergencyContact: {
-        name: student.emergencyContact?.name || "",
-        phone: student.emergencyContact?.phone || "",
-        relation: student.emergencyContact?.relation || "",
-      },
-    });
+    setForm(buildFormFromStudent(student));
 
     setErrors({});
     setTab(0);
@@ -1476,7 +1494,18 @@ function StudentEditDialog({ student, open, onClose }) {
     setDocFiles([]);
     setDocLabel("");
     setDocType("OTHER");
+    liveSeededForRef.current = null; // haven't merged the full record for this student yet
   }, [student?._id]);
+
+  // Re-seed once the FULL record arrives, so trimmed-list fields that
+  // were blank on open (Aadhar/PAN/UDISE/parent names/address/etc.)
+  // actually show up once useStudentById resolves.
+  useEffect(() => {
+    if (!liveStudent || liveStudent._id !== student?._id) return;
+    if (liveSeededForRef.current === liveStudent._id) return;
+    liveSeededForRef.current = liveStudent._id;
+    setForm(buildFormFromStudent(liveStudent));
+  }, [liveStudent, student?._id]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -2698,7 +2727,7 @@ function SchoolDirectory({ classes, onView, onEdit, onDelete, onMarkLeft, onReac
                 <Typography sx={{ fontWeight: 850, fontSize: 15, color: INK[900] }}>Student Directory</Typography>
                 {selectedClass && (
                   <Typography sx={{ fontSize: 10.5, color: INK[400], mt: 0.1 }}>
-                    {selectedClass.className} • Section {selectedClass.section}
+                    {selectedClass.className}
                   </Typography>
                 )}
               </Box>
@@ -2720,7 +2749,7 @@ function SchoolDirectory({ classes, onView, onEdit, onDelete, onMarkLeft, onReac
               >
                 <MenuItem value="">All Classes</MenuItem>
                 {classes.map((c) => (
-                  <MenuItem key={c._id} value={c._id}>{c.className} - {c.section}</MenuItem>
+                  <MenuItem key={c._id} value={c._id}>{c.className}</MenuItem>
                 ))}
               </Select>
             </FormControl>
@@ -2826,7 +2855,7 @@ function SchoolDirectory({ classes, onView, onEdit, onDelete, onMarkLeft, onReac
           totalPages={totalPages}
           totalStudents={totalStudents}
           fetching={studentsFetching}
-          label={selectedClass ? `${selectedClass.className} - ${selectedClass.section}` : "Student Directory"}
+          label={selectedClass ? selectedClass.className : "Student Directory"}
         />
       )}
     </Paper>
@@ -3110,7 +3139,7 @@ function MissingDocumentsReport({ classes }) {
               <Select value={classId} label="Class" onChange={(e) => { setClassId(e.target.value); setPage(1); }}>
                 <MenuItem value="">All Classes</MenuItem>
                 {classes.map((c) => (
-                  <MenuItem key={c._id} value={c._id}>{c.className} - {c.section}</MenuItem>
+                  <MenuItem key={c._id} value={c._id}>{c.className}</MenuItem>
                 ))}
               </Select>
             </FormControl>
@@ -3145,7 +3174,7 @@ function MissingDocumentsReport({ classes }) {
                   <Box minWidth={0}>
                     <Typography noWrap sx={{ fontSize: 12.5, fontWeight: 700 }}>{s.user?.name || "—"}</Typography>
                     <Typography noWrap sx={{ fontSize: 10.5, color: INK[400] }}>
-                      {s.class?.className ? `${s.class.className} - ${s.class.section} • ` : ""}Roll {s.rollNumber ?? "—"}
+                      {s.class?.className ? `${s.class.className}${s.section?.name ? ` - ${s.section.name}` : ""} • ` : ""}Roll {s.rollNumber ?? "—"}
                     </Typography>
                   </Box>
                 </Stack>
@@ -3202,7 +3231,7 @@ function MissingAadharReport({ classes }) {
               <Select value={classId} label="Class" onChange={(e) => { setClassId(e.target.value); setPage(1); }}>
                 <MenuItem value="">All Classes</MenuItem>
                 {classes.map((c) => (
-                  <MenuItem key={c._id} value={c._id}>{c.className} - {c.section}</MenuItem>
+                  <MenuItem key={c._id} value={c._id}>{c.className}</MenuItem>
                 ))}
               </Select>
             </FormControl>
@@ -3237,7 +3266,7 @@ function MissingAadharReport({ classes }) {
                   <Box minWidth={0}>
                     <Typography noWrap sx={{ fontSize: 12.5, fontWeight: 700 }}>{s.user?.name || "—"}</Typography>
                     <Typography noWrap sx={{ fontSize: 10.5, color: INK[400] }}>
-                      {s.class?.className ? `${s.class.className} - ${s.class.section} • ` : ""}Roll {s.rollNumber ?? "—"}
+                      {s.class?.className ? `${s.class.className}${s.section?.name ? ` - ${s.section.name}` : ""} • ` : ""}Roll {s.rollNumber ?? "—"}
                     </Typography>
                   </Box>
                 </Stack>

@@ -131,7 +131,7 @@ export default function FinalResultsPage() {
               </MenuItem>
               {classes.map((c) => (
                 <MenuItem key={c._id} value={c._id}>
-                  {c.className} - {c.section}
+                  {c.className}
                 </MenuItem>
               ))}
             </TextField>

@@ -39,6 +39,16 @@ const examSchema = new mongoose.Schema(
     examName: { type: String, required: true, trim: true },
     examCode: { type: String, trim: true, uppercase: true, default: "" },
     academicYear: { type: String, required: true, trim: true },
+    // Real link to AcademicSession, alongside the legacy academicYear
+    // string (kept as-is — existing records/queries still depend on
+    // it). Nullable: older exams won't have this until the migration
+    // script backfills it; new exams get it auto-resolved on create.
+    academicSession: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "AcademicSession",
+      default: null,
+      index: true,
+    },
 
     institutionType: { type: String, enum: ["SCHOOL", "COLLEGE"], required: true },
 

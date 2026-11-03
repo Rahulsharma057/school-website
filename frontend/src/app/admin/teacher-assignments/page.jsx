@@ -63,6 +63,14 @@ import {
 } from "@/hooks/useTeacherAssignments";
 
 import { useAllTeachers } from "@/hooks/useTeacher";
+import { useSubjects } from "@/hooks/useSubject";
+
+// A shared, stable empty array — using a fresh `[]` as a destructuring
+// default creates a NEW reference every render, which is dangerous
+// anywhere that value then feeds a useEffect/useMemo dependency array
+// (see admin/promotions/page.jsx's "Maximum update depth exceeded" fix).
+// academicSessions below feeds exactly that kind of effect.
+const EMPTY_ARRAY = [];
 
 export default function TeacherAssignmentsPage() {
   const theme = useTheme();
@@ -75,11 +83,12 @@ export default function TeacherAssignmentsPage() {
   const { data: teacherResponse = [], isLoading: teachersLoading } = useAllTeachers();
   const { data: classes = [], isLoading: classesLoading } = useClasses();
   const { data: programs = [], isLoading: programsLoading } = usePrograms();
+  const { data: subjects = [] } = useSubjects();
 
   // NEW — academic sessions. Backend requires academicSessionId on
   // every assignment (school AND college), so this was a hard
   // dependency that was previously missing entirely from this page.
-  const { data: academicSessions = [], isLoading: sessionsLoading } = useAcademicSessions();
+  const { data: academicSessions = EMPTY_ARRAY, isLoading: sessionsLoading } = useAcademicSessions();
 
   const { data: assignments = [], isLoading: assignmentsLoading, isFetching: assignmentsFetching } = useAllAssignments();
 
@@ -953,26 +962,37 @@ export default function TeacherAssignmentsPage() {
               )}
 
               {/* SUBJECT */}
-              <TextField
-                fullWidth
-                size="small"
-                label="Subject"
-                value={form.subject}
-                onChange={handleChange("subject")}
-                error={Boolean(errors.subject)}
-                helperText={
-                  errors.subject ||
-                  (form.institutionType === "SCHOOL" && form.isClassTeacher ? "Optional for class teacher" : "Required")
-                }
-                placeholder="e.g. Mathematics"
-                InputProps={{
-                  startAdornment: (
+              {/* FIX: was a free-text TextField — an admin could type
+                  "Math", "Maths", "MATHS" across different assignments
+                  for the same real subject, which then couldn't be
+                  matched/grouped against anything (Exam/Result both
+                  reference the real Subject catalog by id). Constrained
+                  to that same catalog now, same as Timetable's subject
+                  field. */}
+              <FormControl fullWidth size="small" error={Boolean(errors.subject)}>
+                <InputLabel>Subject</InputLabel>
+                <Select
+                  label="Subject"
+                  value={form.subject}
+                  onChange={handleChange("subject")}
+                  startAdornment={
                     <InputAdornment position="start">
                       <SubjectOutlined sx={{ color: "#7c3aed", fontSize: 20 }} />
                     </InputAdornment>
-                  ),
-                }}
-              />
+                  }
+                >
+                  <MenuItem value="">
+                    <em>Select Subject</em>
+                  </MenuItem>
+                  {subjects.map((s) => (
+                    <MenuItem key={s._id} value={s.name}>{s.name}</MenuItem>
+                  ))}
+                </Select>
+                <FormHelperText>
+                  {errors.subject ||
+                    (form.institutionType === "SCHOOL" && form.isClassTeacher ? "Optional for class teacher" : "Required")}
+                </FormHelperText>
+              </FormControl>
 
               {/* CLASS TEACHER — sirf SCHOOL ke liye */}
               {form.institutionType === "SCHOOL" && (

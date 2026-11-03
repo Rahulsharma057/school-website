@@ -24,6 +24,8 @@ router.post(
 );
 
 // ================= GET ALL =================
+// ACCOUNTANT needs section read access for the same reason as
+// classRoutes.js — every fee screen's Section dropdown depends on it.
 
 router.get(
   "/",
@@ -32,7 +34,8 @@ router.get(
     "SUPER_ADMIN",
     "ADMIN",
     "PRINCIPAL",
-    "TEACHER"
+    "TEACHER",
+    "ACCOUNTANT"
   ),
   getAllSections
 );
@@ -46,7 +49,8 @@ router.get(
     "SUPER_ADMIN",
     "ADMIN",
     "PRINCIPAL",
-    "TEACHER"
+    "TEACHER",
+    "ACCOUNTANT"
   ),
   getSectionsByClass
 );
@@ -60,7 +64,8 @@ router.get(
     "SUPER_ADMIN",
     "ADMIN",
     "PRINCIPAL",
-    "TEACHER"
+    "TEACHER",
+    "ACCOUNTANT"
   ),
   getSectionById
 );

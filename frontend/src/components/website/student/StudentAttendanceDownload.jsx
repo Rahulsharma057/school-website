@@ -54,7 +54,7 @@ export default function StudentAttendanceDownload({ student, classId }) {
 
         Class: item.class?.className || "-",
 
-        Section: item.class?.section || "-",
+        Section: item.section?.name || "-",
       }));
 
       // =================================================

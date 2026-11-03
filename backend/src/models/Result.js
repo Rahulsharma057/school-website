@@ -85,6 +85,15 @@ const resultSchema = new mongoose.Schema(
     class: { type: mongoose.Schema.Types.ObjectId, ref: "Class", required: true },
 
     academicYear: { type: String, trim: true, default: null },
+    // Denormalized from exam.academicSession the same way academicYear
+    // already is — nullable for the same backward-compatibility reason
+    // (see Exam.js).
+    academicSession: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "AcademicSession",
+      default: null,
+      index: true,
+    },
 
     periodType: { type: String, enum: ["YEARLY", "TERM", "SEMESTER", "OTHER"], default: "YEARLY" },
     periodName: { type: String, trim: true, default: null },

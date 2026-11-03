@@ -60,6 +60,8 @@ exports.collectPayment = asyncHandler(async (req, res) => {
           {
             studentFee: studentFee._id,
             student: studentFee.student,
+            school: studentFee.school,
+            academicSession: studentFee.academicSession,
             componentId,
             componentName: component.name,
             installmentNo: inst.installmentNo,

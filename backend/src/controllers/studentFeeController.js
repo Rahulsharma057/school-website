@@ -4,6 +4,8 @@ const { randomUUID } = require("crypto");
 const StudentFee = require("../models/StudentFee");
 const FeeStructure = require("../models/FeeStructure");
 const StudentProfile = require("../models/StudentProfile");
+const StudentEnrollment = require("../models/StudentEnrollment");
+const AcademicSession = require("../models/AcademicSession");
 const FeePayment = require("../models/FeePayment");
 const TeacherAssignment = require("../models/TeacherAssignment");
 const {
@@ -26,6 +28,12 @@ const STUDENT_POPULATE = {
   ],
 };
 
+const SCOPE_POPULATE = [
+  { path: "class", select: "className hasSections" },
+  { path: "section", select: "name" },
+  { path: "academicSession", select: "code name displayName" },
+];
+
 // Builds the components array for one student from a structure + optional
 // per-student overrides. Shared by single-assign and bulk-assign.
 const buildComponentsForStudent = (structure, overridesByComponentId = {}) =>
@@ -33,10 +41,27 @@ const buildComponentsForStudent = (structure, overridesByComponentId = {}) =>
     buildComponentFromStructure(sc, overridesByComponentId[sc.id] || {}),
   );
 
+// Has this structure already contributed its components to this StudentFee
+// doc (either as the original assignment or a later merge)?
+const structureAlreadyApplied = (studentFee, structureId) =>
+  String(studentFee.feeStructure) === String(structureId) ||
+  studentFee.additionalStructures.some((id) => String(id) === String(structureId));
+
 // ================= ASSIGN FEE TO ONE STUDENT =================
 // body: { studentId, feeStructureId, overrides?: { [componentId]: { totalAmount, installmentCount, waived, ... } } }
+//
+// FIX: this used to match purely on StudentProfile.class — which is a
+// denormalized "current" pointer that moves on with every promotion —
+// so a fee generated for an OLDER academic session's structure could
+// silently pick up whatever class the student happens to be in TODAY.
+// The real source of truth for "is this student actually in the
+// class/section this fee structure targets, for the session it
+// targets" is their StudentEnrollment, so that's what gets matched now.
 exports.assignFeeToStudent = asyncHandler(async (req, res) => {
   const { studentId, feeStructureId, overrides = {} } = req.body;
+
+  if (!studentId) throw new ApiError(400, "studentId is required");
+  if (!feeStructureId) throw new ApiError(400, "feeStructureId is required");
 
   const [student, structure] = await Promise.all([
     StudentProfile.findById(studentId),
@@ -46,21 +71,63 @@ exports.assignFeeToStudent = asyncHandler(async (req, res) => {
   if (!student) throw new ApiError(404, "Student not found");
   if (!structure) throw new ApiError(404, "Fee structure not found");
 
-  const already = await StudentFee.findOne({
-    student: studentId,
-    academicYear: structure.academicYear,
-  });
-  if (already)
+  const enrollmentQuery = {
+    student: student.user,
+    academicSession: structure.academicSession,
+    class: structure.class,
+    status: "ACTIVE",
+  };
+  if (structure.section) enrollmentQuery.section = structure.section;
+
+  const enrollment = await StudentEnrollment.findOne(enrollmentQuery);
+
+  if (!enrollment) {
     throw new ApiError(
       400,
-      "Fee is already assigned to this student for this academic year",
+      structure.section
+        ? "This student is not currently enrolled in the exact class/section/session this fee structure targets"
+        : "This student is not currently enrolled in the class/session this fee structure targets",
     );
+  }
+
+  const existing = await StudentFee.findOne({
+    student: studentId,
+    academicSession: structure.academicSession,
+  });
+
+  if (existing) {
+    if (structureAlreadyApplied(existing, structure._id)) {
+      throw new ApiError(
+        400,
+        "This fee structure is already assigned to this student for this academic session",
+      );
+    }
+
+    // A different structure (e.g. the class-wide one) was already assigned
+    // this session — merge this structure's components into that same
+    // record instead of creating a second StudentFee for the student.
+    const components = buildComponentsForStudent(structure, overrides);
+    existing.components.push(...components);
+    existing.additionalStructures.push(structure._id);
+    existing.recomputeTotals();
+    await existing.save();
+
+    return res
+      .status(200)
+      .json(
+        new ApiResponse(200, existing, "Fee structure merged into student's existing fee record"),
+      );
+  }
 
   const components = buildComponentsForStudent(structure, overrides);
 
   const studentFee = new StudentFee({
     student: studentId,
-    class: student.class,
+    school: structure.school,
+    enrollment: enrollment._id,
+    academicSession: structure.academicSession,
+    class: structure.class,
+    section: enrollment.section || null,
     feeStructure: structure._id,
     academicYear: structure.academicYear,
     components,
@@ -76,56 +143,103 @@ exports.assignFeeToStudent = asyncHandler(async (req, res) => {
     );
 });
 
-// ================= BULK-ASSIGN TO A WHOLE CLASS =================
-// body: { feeStructureId } — assigns the structure to every ACTIVE student
-// in structure.class who doesn't already have a StudentFee for that year.
-// Skips (doesn't error on) students who already have one.
+// ================= BULK-ASSIGN TO A WHOLE CLASS (OR CLASS+SECTION) =================
+// body: { feeStructureId } — assigns the structure to every ACTIVE
+// StudentEnrollment matching the structure's academicSession + class
+// (+ section, if the structure is section-specific), skipping students
+// who already have a StudentFee for that session.
 exports.bulkAssignFeeToClass = asyncHandler(async (req, res) => {
   const { feeStructureId } = req.body;
+
+  if (!feeStructureId) throw new ApiError(400, "feeStructureId is required");
 
   const structure = await FeeStructure.findById(feeStructureId);
   if (!structure) throw new ApiError(404, "Fee structure not found");
 
-  const students = await StudentProfile.find({
+  const enrollmentQuery = {
+    academicSession: structure.academicSession,
     class: structure.class,
     status: "ACTIVE",
+  };
+  if (structure.section) enrollmentQuery.section = structure.section;
+
+  const enrollments = await StudentEnrollment.find(enrollmentQuery);
+
+  if (!enrollments.length) {
+    throw new ApiError(
+      400,
+      structure.section
+        ? "No active students currently enrolled in this exact class/section/session"
+        : "No active students currently enrolled in this class for this session",
+    );
+  }
+
+  const profiles = await StudentProfile.find({ user: { $in: enrollments.map((e) => e.student) } }).select("_id user");
+  const profileByUser = new Map(profiles.map((p) => [String(p.user), p]));
+
+  const existingFees = await StudentFee.find({
+    student: { $in: profiles.map((p) => p._id) },
+    academicSession: structure.academicSession,
   });
-  if (!students.length)
-    throw new ApiError(400, "No active students found in this class");
+  const existingByStudent = new Map(existingFees.map((sf) => [String(sf.student), sf]));
 
-  const existingIds = new Set(
-    (
-      await StudentFee.find({
-        student: { $in: students.map((s) => s._id) },
-        academicYear: structure.academicYear,
-      }).select("student")
-    ).map((sf) => String(sf.student)),
-  );
+  const newDocs = [];
+  const toMerge = [];
+  let skippedNoProfile = 0;
+  let skippedAlreadyApplied = 0;
 
-  const toCreate = students.filter((s) => !existingIds.has(String(s._id)));
+  for (const enrollment of enrollments) {
+    const profile = profileByUser.get(String(enrollment.student));
+    if (!profile) {
+      skippedNoProfile += 1; // enrollment exists but StudentProfile doesn't — data inconsistency elsewhere, not this endpoint's job to fix
+      continue;
+    }
 
-  const docs = toCreate.map((student) => {
+    const existing = existingByStudent.get(String(profile._id));
+
+    if (existing) {
+      if (structureAlreadyApplied(existing, structure._id)) {
+        skippedAlreadyApplied += 1;
+        continue;
+      }
+      // A different structure already covers this student this session —
+      // merge this structure's components into that same record.
+      existing.components.push(...buildComponentsForStudent(structure));
+      existing.additionalStructures.push(structure._id);
+      existing.recomputeTotals();
+      toMerge.push(existing);
+      continue;
+    }
+
     const components = buildComponentsForStudent(structure);
     const sf = new StudentFee({
-      student: student._id,
-      class: student.class,
+      student: profile._id,
+      school: structure.school,
+      enrollment: enrollment._id,
+      academicSession: structure.academicSession,
+      class: structure.class,
+      section: enrollment.section || null,
       feeStructure: structure._id,
       academicYear: structure.academicYear,
       components,
     });
     sf.recomputeTotals();
-    return sf;
-  });
+    newDocs.push(sf);
+  }
 
-  if (docs.length) await StudentFee.insertMany(docs);
+  if (newDocs.length) await StudentFee.insertMany(newDocs);
+  if (toMerge.length) await Promise.all(toMerge.map((sf) => sf.save()));
+
+  const assignedCount = newDocs.length + toMerge.length;
+  const skippedCount = skippedAlreadyApplied + skippedNoProfile;
 
   return res
     .status(201)
     .json(
       new ApiResponse(
         201,
-        { assigned: docs.length, skipped: existingIds.size },
-        `Fee assigned to ${docs.length} student(s)${existingIds.size ? `, ${existingIds.size} already had it` : ""}`,
+        { assigned: assignedCount, skipped: skippedCount },
+        `Fee assigned to ${assignedCount} student(s)${skippedCount ? `, ${skippedCount} skipped (already assigned)` : ""}`,
       ),
     );
 });
@@ -134,7 +248,7 @@ exports.bulkAssignFeeToClass = asyncHandler(async (req, res) => {
 exports.getStudentFeeById = asyncHandler(async (req, res) => {
   const studentFee = await StudentFee.findById(req.params.id)
     .populate(STUDENT_POPULATE)
-    .populate("class", "className section");
+    .populate(SCOPE_POPULATE);
 
   if (!studentFee) throw new ApiError(404, "Student fee record not found");
 
@@ -148,9 +262,26 @@ exports.getMyFee = asyncHandler(async (req, res) => {
   const profile = await StudentProfile.findOne({ user: req.user._id });
   if (!profile) throw new ApiError(404, "Student profile not found");
 
-  const studentFee = await StudentFee.findOne({ student: profile._id }).sort({
-    createdAt: -1,
-  });
+  // FIX: this used to just grab the most-recently-CREATED StudentFee for
+  // the student, with no session filter — after a promotion that could
+  // just as easily be an older session's record as the current one,
+  // depending purely on insert order. Prefer the ACTIVE academic
+  // session's record; only fall back to "most recent overall" if the
+  // student has no fee record for the active session at all.
+  const activeSession = await AcademicSession.findOne({ isActive: true }).select("_id");
+  let studentFee = null;
+
+  if (activeSession) {
+    studentFee = await StudentFee.findOne({ student: profile._id, academicSession: activeSession._id })
+      .populate(SCOPE_POPULATE);
+  }
+
+  if (!studentFee) {
+    studentFee = await StudentFee.findOne({ student: profile._id })
+      .populate(SCOPE_POPULATE)
+      .sort({ createdAt: -1 });
+  }
+
   if (!studentFee) throw new ApiError(404, "No fee record found for you yet");
 
   return res.json(
@@ -344,18 +475,27 @@ exports.removeCustomFeeComponent = asyncHandler(async (req, res) => {
 });
 
 // ================= CLASS FEE SUMMARY (admin dashboard list) =================
+// Accepts either the real academicSessionId or the legacy academicYear
+// string (backward compatible) — academicSessionId takes precedence.
+// NEW: optional sectionId narrows it to one section instead of the
+// whole class.
 exports.getClassFeeSummary = asyncHandler(async (req, res) => {
-  const { classId, academicYear } = req.query;
-  if (!classId || !academicYear)
-    throw new ApiError(400, "classId and academicYear are required");
+  const { classId, academicYear, academicSession, sectionId } = req.query;
+  if (!classId || (!academicYear && !academicSession))
+    throw new ApiError(400, "classId and academicSession (or academicYear) are required");
 
-  const records = await StudentFee.find({ class: classId, academicYear })
+  const filter = { class: classId };
+  if (academicSession) filter.academicSession = academicSession;
+  else filter.academicYear = academicYear;
+  if (sectionId) filter.section = sectionId;
+
+  const records = await StudentFee.find(filter)
     .populate({
       path: "student",
       select: "rollNumber user",
       populate: { path: "user", select: "name email" },
     })
-    .select("student totalAmount totalPaid totalDue status")
+    .select("student section totalAmount totalPaid totalDue status")
     .sort({ totalDue: -1 });
 
   return res.json(
@@ -365,15 +505,17 @@ exports.getClassFeeSummary = asyncHandler(async (req, res) => {
 
 // ================= DUE LIST (across classes, optionally filtered) =================
 exports.getDueList = asyncHandler(async (req, res) => {
-  const { classId, academicYear, onlyOverdue } = req.query;
+  const { classId, academicYear, academicSession, sectionId, onlyOverdue } = req.query;
 
   const filter = { totalDue: { $gt: 0 } };
   if (classId) filter.class = classId;
-  if (academicYear) filter.academicYear = academicYear;
+  if (academicSession) filter.academicSession = academicSession;
+  else if (academicYear) filter.academicYear = academicYear;
+  if (sectionId) filter.section = sectionId;
 
   let records = await StudentFee.find(filter)
     .populate(STUDENT_POPULATE)
-    .populate("class", "className section")
+    .populate(SCOPE_POPULATE)
     .sort({ totalDue: -1 });
 
   if (onlyOverdue === "true") {
@@ -396,13 +538,43 @@ exports.getDueList = asyncHandler(async (req, res) => {
 
 // ================= GET FEE BY STUDENT ID (for the collect-payment picker) =================
 exports.getStudentFeeByStudentId = asyncHandler(async (req, res) => {
-  const studentFee = await StudentFee.findOne({ student: req.params.studentId })
-    .sort({ createdAt: -1 })
-    .populate(STUDENT_POPULATE)
-    .populate("class", "className section");
+  // Same fix as getMyFee — prefer the active session's record over
+  // whichever record happens to be the most recently created one.
+  const activeSession = await AcademicSession.findOne({ isActive: true }).select("_id");
+  let studentFee = null;
+
+  if (activeSession) {
+    studentFee = await StudentFee.findOne({ student: req.params.studentId, academicSession: activeSession._id })
+      .populate(STUDENT_POPULATE)
+      .populate(SCOPE_POPULATE);
+  }
+
+  if (!studentFee) {
+    studentFee = await StudentFee.findOne({ student: req.params.studentId })
+      .sort({ createdAt: -1 })
+      .populate(STUDENT_POPULATE)
+      .populate(SCOPE_POPULATE);
+  }
 
   if (!studentFee)
     throw new ApiError(404, "No fee record found for this student");
+
+  // FIX: this route allows TEACHER alongside the admin-tier roles, but
+  // had no check that the requesting teacher is actually assigned to
+  // this student's class — same gap confirmed live on the equivalent
+  // attendance route and fixed there; closed here too even though this
+  // particular endpoint isn't currently called by any frontend page,
+  // since it's still reachable by a direct API call.
+  if (req.user.role === "TEACHER") {
+    const assignment = await TeacherAssignment.findOne({
+      teacher: req.user._id,
+      class: studentFee.class,
+      status: "ACTIVE",
+    });
+    if (!assignment) {
+      throw new ApiError(403, "You are not assigned to this student's class");
+    }
+  }
 
   return res.json(
     new ApiResponse(200, studentFee, "Student fee fetched successfully"),
@@ -410,7 +582,7 @@ exports.getStudentFeeByStudentId = asyncHandler(async (req, res) => {
 });
 
 // ================= FEE DASHBOARD (overall + class-wise + month-wise) =================
-// query: academicYear?, classId?, from?, to?
+// query: academicYear? | academicSession?, classId?, from?, to?
 // - "overall" + "classWise" come from StudentFee (current snapshot of
 //   totals) filtered by academicYear/classId.
 // - "monthWise" comes from FeePayment (actual transactions) filtered by
@@ -420,10 +592,11 @@ exports.getStudentFeeByStudentId = asyncHandler(async (req, res) => {
 // frontend already has the classes list loaded for its filters and merges
 // the label itself, avoiding a guess about the Class model's exact name.
 exports.getFeeDashboard = asyncHandler(async (req, res) => {
-  const { academicYear, classId, from, to } = req.query;
+  const { academicYear, academicSession, classId, from, to } = req.query;
 
   const sfMatch = {};
-  if (academicYear) sfMatch.academicYear = academicYear;
+  if (academicSession) sfMatch.academicSession = new mongoose.Types.ObjectId(academicSession);
+  else if (academicYear) sfMatch.academicYear = academicYear;
   if (classId) sfMatch.class = new mongoose.Types.ObjectId(classId);
 
   const [overallAgg, classWiseAgg] = await Promise.all([
@@ -491,7 +664,7 @@ exports.getFeeDashboard = asyncHandler(async (req, res) => {
 
   const monthPipeline = [{ $match: paymentMatch }];
 
-  if (academicYear || classId) {
+  if (academicYear || academicSession || classId) {
     // "studentfees" is Mongoose's default pluralized collection name for
     // the StudentFee model — only join when actually needed for filtering.
     monthPipeline.push(
@@ -506,7 +679,8 @@ exports.getFeeDashboard = asyncHandler(async (req, res) => {
       { $unwind: "$sf" },
     );
     const sfFilter = {};
-    if (academicYear) sfFilter["sf.academicYear"] = academicYear;
+    if (academicSession) sfFilter["sf.academicSession"] = new mongoose.Types.ObjectId(academicSession);
+    else if (academicYear) sfFilter["sf.academicYear"] = academicYear;
     if (classId) sfFilter["sf.class"] = new mongoose.Types.ObjectId(classId);
     monthPipeline.push({ $match: sfFilter });
   }
@@ -560,10 +734,10 @@ exports.getFeeDashboard = asyncHandler(async (req, res) => {
 // class's fee data, unlike getClassFeeSummary (admin-only, arbitrary classId).
 
 exports.getMyClassFeeSummary = asyncHandler(async (req, res) => {
-  const { academicYear } = req.query;
+  const { academicYear, academicSession } = req.query;
 
-  if (!academicYear) {
-    throw new ApiError(400, "academicYear is required");
+  if (!academicYear && !academicSession) {
+    throw new ApiError(400, "academicSession (or academicYear) is required");
   }
 
   const assignment = await TeacherAssignment.findOne({
@@ -576,10 +750,12 @@ exports.getMyClassFeeSummary = asyncHandler(async (req, res) => {
     throw new ApiError(404, "No class assigned to you yet");
   }
 
-  const records = await StudentFee.find({
-    class: assignment.class,
-    academicYear,
-  })
+  const filter = { class: assignment.class };
+  if (academicSession) filter.academicSession = academicSession;
+  else filter.academicYear = academicYear;
+  if (assignment.section) filter.section = assignment.section;
+
+  const records = await StudentFee.find(filter)
     .populate({
       path: "student",
       select: "rollNumber user",

@@ -146,13 +146,7 @@ const drawExamHeader = (pdf, pageWidth, result, y) => {
     align: "right",
   });
 
-  const classLine = result.class?.className
-    ? `${result.class.className}${
-        result.class.section
-          ? ` - ${result.class.section}`
-          : ""
-      }`
-    : "";
+  const classLine = result.class?.className || "";
 
   if (classLine) {
     pdf.setFont("helvetica", "normal");
@@ -782,13 +776,7 @@ function ResultsContent() {
                       color: COLORS.muted,
                     }}
                   >
-                    {result.class?.className
-                      ? `${result.class.className}${
-                          result.class.section
-                            ? ` - ${result.class.section}`
-                            : ""
-                        }`
-                      : "Result"}
+                    {result.class?.className || "Result"}
                   </Typography>
                 </Box>
 

@@ -91,7 +91,12 @@ function TasksContent() {
           </Select>
           <Select size="small" displayEmpty value={teacherFilter} onChange={(e) => { setTeacherFilter(e.target.value); setPage(1); }} sx={{ minWidth: 200 }}>
             <MenuItem value="">All Teachers</MenuItem>
-            {teachers.map((t) => <MenuItem key={t._id} value={t._id}>{t.name}</MenuItem>)}
+            {/* FIX: `t` is a TeacherProfile — name/email live on `t.user`,
+                and Task.assignedTo refs User, so the filter value must be
+                `t.user._id` too, not the TeacherProfile's own id. */}
+            {teachers.map((t) => (
+              <MenuItem key={t.user?._id || t._id} value={t.user?._id || ""}>{t.user?.name || "Unknown"}</MenuItem>
+            ))}
           </Select>
         </Stack>
       </Paper>
@@ -148,7 +153,11 @@ function TasksContent() {
           <TextField label="Description" size="small" multiline rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           <Select size="small" displayEmpty value={form.assignedTo} onChange={(e) => setForm({ ...form, assignedTo: e.target.value })}>
             <MenuItem value="" disabled>Select Teacher</MenuItem>
-            {teachers.map((t) => <MenuItem key={t._id} value={t._id}>{t.name} ({t.email})</MenuItem>)}
+            {teachers.map((t) => (
+              <MenuItem key={t.user?._id || t._id} value={t.user?._id || ""} disabled={!t.user?._id}>
+                {t.user?.name || "Unknown"} ({t.user?.email || "no email"})
+              </MenuItem>
+            ))}
           </Select>
           <Stack direction="row" spacing={2}>
             <Select size="small" value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })} sx={{ flex: 1 }}>

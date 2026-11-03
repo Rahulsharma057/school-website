@@ -53,6 +53,7 @@ import {
 import { useClasses } from "@/hooks/useClasses";
 import { useSubjects } from "@/hooks/useSubject";
 import { usePrograms } from "@/hooks/useProgram";
+import { useAcademicSessions } from "@/hooks/useAcademicSessions";
 
 // =====================================================
 // CONSTANTS
@@ -246,6 +247,7 @@ export default function ExamsPage() {
   const { data: classesData, isLoading: classesLoading } = useClasses();
   const { data: subjectsData, isLoading: subjectsLoading } = useSubjects();
   const { data: programsData, isLoading: programsLoading } = usePrograms();
+  const { data: academicSessions = [] } = useAcademicSessions();
 
   // ===================================================
   // NORMALIZE API DATA
@@ -281,7 +283,12 @@ export default function ExamsPage() {
 
   const openCreate = () => {
     setEditingExam(null);
-    setForm(emptyForm());
+    // Default to the active session's code instead of a computed
+    // "thisYear-nextYear" string that likely doesn't match any real
+    // session's code format, which would otherwise show the new
+    // Academic Year dropdown as blank until the admin touches it.
+    const activeSession = academicSessions.find((s) => s.isActive);
+    setForm({ ...emptyForm(), academicYear: activeSession?.code || "" });
     setFormError("");
     setCopySourceExamId("");
     setOpen(true);
@@ -566,6 +573,34 @@ export default function ExamsPage() {
     if (!anyUsed) return null;
     return { total, ok: Math.abs(total - 100) < 0.01 };
   };
+
+  // NEW — live cross-exam weightage total (Half Yearly 30 + Annual 70 =
+  // 100, etc.) while the admin is still filling the form, instead of
+  // only finding out after Save that validateSiblingCombination
+  // rejected it. Mirrors that backend rule exactly: siblings = same
+  // institutionType + class (or program+semester) + academicYear,
+  // excluding this exam itself when editing, counting only exams that
+  // actually contribute to the final result.
+  const siblingWeightageStatus = useMemo(() => {
+    if (!form.resultContribution) return null;
+    if (form.institutionType === "SCHOOL" && !form.classId) return null;
+    if (form.institutionType === "COLLEGE" && (!form.programId || !form.semester)) return null;
+
+    const siblings = exams.filter((e) => {
+      if (editingExam && String(e._id) === String(editingExam._id)) return false;
+      if (e.institutionType !== form.institutionType) return false;
+      if (e.academicYear !== form.academicYear) return false;
+      if (!e.resultContribution) return false;
+      if (form.institutionType === "SCHOOL") {
+        return String(e.class?._id || e.class) === String(form.classId);
+      }
+      return String(e.program?._id || e.program) === String(form.programId) && Number(e.semester) === Number(form.semester);
+    });
+
+    const existingTotal = siblings.reduce((sum, e) => sum + Number(e.weightage || 0), 0);
+    const combined = existingTotal + Number(form.weightage || 0);
+    return { existingTotal, combined, ok: combined <= 100, siblingCount: siblings.length };
+  }, [exams, editingExam, form.resultContribution, form.institutionType, form.classId, form.programId, form.semester, form.academicYear, form.weightage]);
 
   // ===================================================
   // SUBMIT
@@ -1018,7 +1053,6 @@ export default function ExamsPage() {
                     {exam.institutionType === "SCHOOL" ? (
                       <Typography variant="body2" color="text.secondary">
                         Class: {exam.class?.className || "N/A"}
-                        {exam.class?.section ? ` - ${exam.class.section}` : ""}
                       </Typography>
                     ) : (
                       <Typography variant="body2" color="text.secondary">
@@ -1165,15 +1199,37 @@ export default function ExamsPage() {
                   </Grid>
 
                   <Grid size={{ xs: 12, md: 3 }}>
+                    {/* FIX: was a free-text field — any typo/format
+                        difference from the real AcademicSession's code
+                        ("2026-27" vs "2026-2027") silently broke anything
+                        matching by that string (sibling-exam checks,
+                        promotion's result-linking, etc.). Constrained to
+                        the real session catalog now; the stored value is
+                        still a plain string underneath (Exam schema is
+                        unchanged), it just can't drift from a real
+                        session's code anymore. */}
                     <TextField
+                      select
                       fullWidth
-                      label="Academic Year"
+                      label="Academic Year / Session"
                       value={form.academicYear}
                       disabled={isPublishedLocked}
                       onChange={(e) =>
                         updateForm("academicYear", e.target.value)
                       }
-                    />
+                    >
+                      {academicSessions.length === 0 && (
+                        <MenuItem value={form.academicYear} disabled>
+                          No academic sessions found
+                        </MenuItem>
+                      )}
+                      {academicSessions.map((session) => (
+                        <MenuItem key={session._id} value={session.code}>
+                          {session.displayName || session.code}
+                          {session.isActive ? " (Active)" : ""}
+                        </MenuItem>
+                      ))}
+                    </TextField>
                   </Grid>
 
                   <Grid size={{ xs: 12, md: 4 }}>
@@ -1402,9 +1458,7 @@ export default function ExamsPage() {
                       copySourceOptions.map((item) => (
                         <MenuItem key={item._id} value={item._id}>
                           {item.examName}
-                          {item.class?.className
-                            ? ` — ${item.class.className}${item.class.section ? ` ${item.class.section}` : ""}`
-                            : ""}
+                          {item.class?.className ? ` — ${item.class.className}` : ""}
                           {item.program?.name
                             ? ` — ${item.program.name} Sem ${item.semester || ""}`
                             : ""}
@@ -1857,6 +1911,18 @@ export default function ExamsPage() {
                       onChange={(e) => updateForm("weightage", e.target.value)}
                       helperText="e.g. Half Yearly 30, Annual 70"
                     />
+                    {siblingWeightageStatus && (
+                      <Chip
+                        size="small"
+                        color={siblingWeightageStatus.ok ? "success" : "error"}
+                        sx={{ mt: 0.75 }}
+                        label={
+                          siblingWeightageStatus.siblingCount > 0
+                            ? `Other exams already use ${siblingWeightageStatus.existingTotal}% — combined total ${siblingWeightageStatus.combined}%${siblingWeightageStatus.ok ? "" : " (exceeds 100)"}`
+                            : `Combined total ${siblingWeightageStatus.combined}%${siblingWeightageStatus.ok ? "" : " (exceeds 100)"}`
+                        }
+                      />
+                    )}
                   </Grid>
 
                   <Grid size={{ xs: 6, md: 4 }}>

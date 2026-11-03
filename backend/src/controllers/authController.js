@@ -1,4 +1,7 @@
+const jwt = require("jsonwebtoken");
+
 const User = require("../models/User");
+const RevokedToken = require("../models/RevokedToken");
 
 const asyncHandler = require("../helpers/asyncHandler");
 const ApiResponse = require("../helpers/ApiResponse");
@@ -197,6 +200,29 @@ res.cookie("token", token, getCookieOptions());
 // LOGOUT
 
 exports.logoutUser = asyncHandler(async (req, res) => {
+  // FIX: this used to only clear the cookie client-side — the token
+  // itself stayed fully valid server-side for its whole 7-day life,
+  // confirmed live by replaying the exact same cookie after logout and
+  // getting a 200. Revoke this specific token (by its jti) so
+  // authMiddleware rejects it from this point on, regardless of whether
+  // a copy of the cookie survives the logout anywhere else.
+  const token = req.cookies?.token;
+
+  if (token) {
+    try {
+      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      if (decoded.jti && decoded.exp) {
+        await RevokedToken.updateOne(
+          { jti: decoded.jti },
+          { $set: { jti: decoded.jti, expiresAt: new Date(decoded.exp * 1000) } },
+          { upsert: true },
+        );
+      }
+    } catch (_err) {
+      // Already invalid/expired — nothing to revoke, logout proceeds as normal.
+    }
+  }
+
 res.clearCookie("token", getCookieOptions());
 
   res.json({

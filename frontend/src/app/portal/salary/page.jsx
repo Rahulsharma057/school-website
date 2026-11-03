@@ -1,13 +1,16 @@
 "use client";
 
 import PortalGuard from "@/components/PortalGuard";
-import { Box, Typography, Paper, Table, TableHead, TableBody, TableRow, TableCell, Chip, LinearProgress, CircularProgress } from "@mui/material";
+import { Box, Typography, Paper, Table, TableHead, TableBody, TableRow, TableCell, Chip, LinearProgress, CircularProgress, Button } from "@mui/material";
+import { Receipt } from "@mui/icons-material";
+import { useRouter } from "next/navigation";
 import { useMySalary } from "@/hooks/useSalary";
 
 const months = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 const statusColor = { PENDING: "warning", PARTIAL: "info", PAID: "success" };
 
 function SalaryContent() {
+  const router = useRouter();
   const { data: history = [], isLoading } = useMySalary();
   if (isLoading) return <CircularProgress />;
 
@@ -22,6 +25,7 @@ function SalaryContent() {
             <TableCell>Amount</TableCell>
             <TableCell>Paid</TableCell>
             <TableCell>Status</TableCell>
+            <TableCell>Slip</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -34,6 +38,15 @@ function SalaryContent() {
                 <LinearProgress variant="determinate" value={(h.paidAmount / h.calculatedSalary) * 100} sx={{ mt: 0.5, height: 5, borderRadius: 2 }} />
               </TableCell>
               <TableCell><Chip label={h.status} size="small" color={statusColor[h.status]} /></TableCell>
+              <TableCell>
+                <Button
+                  size="small"
+                  startIcon={<Receipt />}
+                  onClick={() => router.push(`/portal/salary/slip?month=${h.month}&year=${h.year}`)}
+                >
+                  View Slip
+                </Button>
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>

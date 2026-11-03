@@ -8,11 +8,12 @@ export const updateAttendance = (data) => {
   return api.patch("/attendance/update", data);
 };
 
-export const getClassAttendance = (classId, date) => {
+export const getClassAttendance = (classId, date, sectionId) => {
   return api.get("/attendance/class", {
     params: {
       classId,
       date,
+      ...(sectionId ? { section: sectionId } : {}),
     },
   });
 };

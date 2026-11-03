@@ -90,7 +90,7 @@ exports.updateAssessmentStatus = asyncHandler(async (req, res) => {
 
 exports.getMyAssessments = asyncHandler(async (req, res) => {
   const assessments = await Assessment.find({ createdBy: req.user._id })
-    .populate("class", "className section")
+    .populate("class", "className")
     .sort({ createdAt: -1 })
     .lean();
 
@@ -100,7 +100,7 @@ exports.getMyAssessments = asyncHandler(async (req, res) => {
 // ================= GET ASSESSMENT BY ID (Teacher: full with answers; Student: without correct answers) =================
 
 exports.getAssessmentById = asyncHandler(async (req, res) => {
-  const assessment = await Assessment.findById(req.params.id).populate("class", "className section").lean();
+  const assessment = await Assessment.findById(req.params.id).populate("class", "className").lean();
   if (!assessment) return res.status(404).json(new ApiResponse(404, null, "Assessment not found"));
 
   if (req.user.role === "STUDENT") {

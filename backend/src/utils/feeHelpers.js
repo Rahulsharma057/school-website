@@ -2,9 +2,15 @@ const FeePayment = require("../models/FeePayment");
 
 // Splits a total amount into N installments, evenly — last installment absorbs
 // any rounding remainder so the sum always equals totalAmount exactly.
+// FIX: base used to floor to the nearest PAISE (2 decimals), so an odd
+// whole-rupee total like 833 split into 2 produced 416.50 + 416.50 —
+// mathematically fine but not how Indian school fee receipts are meant
+// to read. Flooring to the nearest whole RUPEE instead gives 416 + 417
+// (remainder still absorbed by the last installment), and a total that
+// genuinely has paise (833.50) still comes out exact across the split.
 function splitIntoInstallments(totalAmount, count, startDate = new Date(), frequencyMonths = 1) {
   const n = Math.max(1, Number(count) || 1);
-  const base = Math.floor((totalAmount / n) * 100) / 100;
+  const base = Math.floor(totalAmount / n);
   const installments = [];
   let allocated = 0;
 

@@ -119,7 +119,7 @@ export const useClassFeeSummary = (params) =>
   useQuery({
     queryKey: ["class-fee-summary", params],
     queryFn: async () => (await getClassFeeSummary(params)).data?.data,
-    enabled: Boolean(params?.classId && params?.academicYear),
+    enabled: Boolean(params?.classId && (params?.academicSession || params?.academicYear)),
   });
 
 export const useDueList = (params) =>

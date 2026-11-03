@@ -331,9 +331,7 @@ const getSubjectName = (subject) =>
   // =====================================================
 
   const buildFileName = (ext) =>
-    `final-result-${selectedClass?.className || "class"}${
-      selectedClass?.section ? `-${selectedClass.section}` : ""
-    }-${academicYear}.${ext}`;
+    `final-result-${selectedClass?.className || "class"}-${academicYear}.${ext}`;
 
   // =====================================================
   // DIRECT PDF DOWNLOAD — built natively with jsPDF-AutoTable (vector
@@ -362,9 +360,7 @@ const getSubjectName = (subject) =>
     y += 5;
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(8.5);
-    const classLine = `${selectedClass?.className || "Class"}${
-      selectedClass?.section ? ` - ${selectedClass.section}` : ""
-    }   |   Academic Year: ${academicYear}`;
+    const classLine = `${selectedClass?.className || "Class"}   |   Academic Year: ${academicYear}`;
     pdf.text(classLine, pageWidth / 2, y, { align: "center" });
 
     if (combinedExamNames) {
@@ -585,9 +581,7 @@ const getSubjectName = (subject) =>
         { text: SCHOOL_NAME, bold: true, size: 16 },
         { text: "FINAL RESULT REPORT", bold: true, size: 12 },
         {
-          text: `${selectedClass?.className || "Class"}${
-            selectedClass?.section ? ` - ${selectedClass.section}` : ""
-          }   |   Academic Year: ${academicYear}`,
+          text: `${selectedClass?.className || "Class"}   |   Academic Year: ${academicYear}`,
           bold: true,
           size: 10,
         },
@@ -1008,10 +1002,7 @@ const getSubjectName = (subject) =>
             {classId && academicYear && (
               <Alert severity="info" sx={{ mt: 3 }}>
                 Showing final result for{" "}
-                <b>
-                  {selectedClass?.className || "Selected Class"}
-                  {selectedClass?.section ? ` - ${selectedClass.section}` : ""}
-                </b>{" "}
+                <b>{selectedClass?.className || "Selected Class"}</b>{" "}
                 — Academic Year <b>{academicYear}</b>
               </Alert>
             )}
@@ -1132,9 +1123,6 @@ const getSubjectName = (subject) =>
 
               <Typography variant="subtitle1" fontWeight={600} mt={0.5}>
                 {selectedClass?.className || "Class"}
-                {selectedClass?.section
-                  ? ` - ${selectedClass.section}`
-                  : ""}
               </Typography>
 
               <Typography variant="body2" color="text.secondary">

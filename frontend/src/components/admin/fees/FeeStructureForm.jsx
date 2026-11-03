@@ -23,11 +23,15 @@ import {
 import AddIcon from "@mui/icons-material/Add";
 import DeleteIcon from "@mui/icons-material/Delete";
 
-import { useQuery } from "@tanstack/react-query";
 import { toast } from "react-toastify";
 
-import { getAllClasses } from "@/services/classService";
+import { useClasses } from "@/hooks/useClasses";
+import { useSectionsByClass } from "@/hooks/useSections";
+import { useAcademicSessions } from "@/hooks/useAcademicSessions";
 import { useSaveFeeStructure } from "@/hooks/fees/useFeeStructures";
+
+const getSessionLabel = (session) =>
+  session?.displayName || session?.code || session?.name || "Untitled Session";
 
 const CATEGORIES = ["TUITION", "EXAM", "REGISTRATION", "UNIFORM", "TRANSPORT", "LIBRARY", "LAB", "SPORTS", "ADMISSION", "OTHER"];
 
@@ -42,37 +46,49 @@ const emptyComponent = () => ({
 });
 
 export default function FeeStructureForm({ editData, clearEdit }) {
+  const [academicSessionId, setAcademicSessionId] = useState("");
   const [classId, setClassId] = useState("");
-  const [academicYear, setAcademicYear] = useState("");
+  const [sectionId, setSectionId] = useState(""); // "" = all sections
   const [status, setStatus] = useState(true);
   const [components, setComponents] = useState([emptyComponent()]);
 
- const { data: classesData } = useQuery({
-  queryKey: ["classes-for-fee-structure"],
-  queryFn: async () => (await getAllClasses()).data,
-});
+  const { data: classes = [] } = useClasses();
+  const { data: academicSessions = [] } = useAcademicSessions();
 
-const classes = classesData?.data || [];
+  const selectedClass = classes.find((c) => c._id === classId) || null;
+  const classHasSections = Boolean(selectedClass?.hasSections);
 
+  const { data: sections = [], isLoading: sectionsLoading } = useSectionsByClass(
+    classHasSections ? classId : undefined,
+  );
 
   const mutation = useSaveFeeStructure(editData?._id);
 
   useEffect(() => {
     if (!editData) {
+      setAcademicSessionId("");
       setClassId("");
-      setAcademicYear("");
+      setSectionId("");
       setStatus(true);
       setComponents([emptyComponent()]);
       return;
     }
 
+    setAcademicSessionId(editData.academicSession?._id || editData.academicSession || "");
     setClassId(editData.class?._id || editData.class || "");
-    setAcademicYear(editData.academicYear || "");
+    setSectionId(editData.section?._id || editData.section || "");
     setStatus(editData.status ?? true);
     setComponents(
       (editData.components || []).map((c) => ({ ...c, id: c.id || crypto.randomUUID() })),
     );
   }, [editData]);
+
+  // Changing Class must reset ONLY the section — never the academic
+  // session or the components already being edited.
+  const handleClassChange = (value) => {
+    setClassId(value);
+    setSectionId("");
+  };
 
   const addComponent = () => setComponents((prev) => [...prev, emptyComponent()]);
   const updateComponent = (id, patch) =>
@@ -82,8 +98,8 @@ const classes = classesData?.data || [];
   const totalAmount = components.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
 
   const handleSubmit = () => {
+    if (!academicSessionId) return toast.error("Select an academic session");
     if (!classId) return toast.error("Select a class");
-    if (!academicYear.trim()) return toast.error("Academic year is required");
     if (!components.length) return toast.error("Add at least one fee component");
 
     for (const c of components) {
@@ -95,8 +111,9 @@ const classes = classesData?.data || [];
 
     mutation.mutate(
       {
+        academicSession: academicSessionId,
         class: classId,
-        academicYear,
+        section: classHasSections ? sectionId || undefined : undefined,
         status,
         components: components.map(({ id, ...c }) => ({ ...c, id, amount: Number(c.amount) })),
       },
@@ -122,24 +139,57 @@ const classes = classesData?.data || [];
         </Stack>
 
         <Grid container spacing={2} mb={3}>
-          <Grid size={{ xs: 12, md: 5 }}>
-            <TextField select fullWidth size="small" label="Class" value={classId} onChange={(e) => setClassId(e.target.value)}>
+          <Grid size={{ xs: 12, md: 4 }}>
+            <TextField
+              select
+              fullWidth
+              size="small"
+              label="Academic Session *"
+              value={academicSessionId}
+              onChange={(e) => setAcademicSessionId(e.target.value)}
+            >
+              <MenuItem value="">
+                <em>Select Session</em>
+              </MenuItem>
+              {academicSessions.map((session) => (
+                <MenuItem key={session._id} value={session._id}>
+                  {getSessionLabel(session)}
+                  {session.isActive ? " (Active)" : ""}
+                </MenuItem>
+              ))}
+            </TextField>
+          </Grid>
+          <Grid size={{ xs: 12, md: 4 }}>
+            <TextField select fullWidth size="small" label="Class *" value={classId} onChange={(e) => handleClassChange(e.target.value)}>
+              <MenuItem value="">
+                <em>Select Class</em>
+              </MenuItem>
               {classes.map((c) => (
-              <MenuItem key={c._id} value={c._id}>
-  {c.className} {c.section ? `- ${c.section}` : ""}
-</MenuItem>
+                <MenuItem key={c._id} value={c._id}>
+                  {c.className}
+                  {c.hasSections ? " (has sections)" : ""}
+                </MenuItem>
               ))}
             </TextField>
           </Grid>
           <Grid size={{ xs: 12, md: 4 }}>
             <TextField
+              select
               fullWidth
               size="small"
-              label="Academic Year"
-              placeholder="2026-27"
-              value={academicYear}
-              onChange={(e) => setAcademicYear(e.target.value)}
-            />
+              label="Section"
+              value={classHasSections ? sectionId : ""}
+              onChange={(e) => setSectionId(e.target.value)}
+              disabled={!classHasSections || sectionsLoading}
+              helperText={!classId ? "Select a class first" : !classHasSections ? "This class doesn't use sections" : ""}
+            >
+              <MenuItem value="">
+                <em>{classHasSections ? "All Sections" : "N/A"}</em>
+              </MenuItem>
+              {sections.map((section) => (
+                <MenuItem key={section._id} value={section._id}>{section.name}</MenuItem>
+              ))}
+            </TextField>
           </Grid>
           <Grid size={{ xs: 12, md: 3 }}>
             <FormControlLabel control={<Switch checked={status} onChange={(e) => setStatus(e.target.checked)} />} label="Active" />

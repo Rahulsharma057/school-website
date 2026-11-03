@@ -8,17 +8,21 @@ import {
   Button,
   Card,
   CardContent,
+  Checkbox,
+  Chip,
   Divider,
   Grid,
+  ListItemText,
   MenuItem,
   TextField,
   Typography,
 } from "@mui/material";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "react-toastify";
 
 import { getFeeStructures } from "@/services/feeStructureService";
+import { assignFeeToStudent as assignFeeToStudentRaw } from "@/services/studentFeeService";
 import {
   useAssignFee,
   useBulkAssignFee,
@@ -30,7 +34,10 @@ export default function AssignFeeForm({ defaultStructureId }) {
   );
 
   const [studentId, setStudentId] = useState("");
+  const [selectedStudentIds, setSelectedStudentIds] = useState([]);
   const [mode, setMode] = useState("bulk");
+  const [multiAssigning, setMultiAssigning] = useState(false);
+  const queryClient = useQueryClient();
 
   // Sync structureId when URL query parameter changes
   useEffect(() => {
@@ -75,13 +82,21 @@ export default function AssignFeeForm({ defaultStructureId }) {
   }, [structures, structureId]);
 
   // =========================
-  // CLASS ID
+  // CLASS / SECTION (from the selected structure's own scope — a
+  // section-specific structure must only ever list that section's
+  // students as assignable, in "single student" mode)
   // =========================
 
   const classId =
     selectedStructure?.class?._id ||
     (typeof selectedStructure?.class === "string"
       ? selectedStructure.class
+      : null);
+
+  const sectionId =
+    selectedStructure?.section?._id ||
+    (typeof selectedStructure?.section === "string"
+      ? selectedStructure.section
       : null);
 
   // =========================
@@ -91,11 +106,9 @@ export default function AssignFeeForm({ defaultStructureId }) {
   const {
     data: studentsData,
     isLoading: studentsLoading,
-  } = useStudentsByClass(classId);
+  } = useStudentsByClass(classId, { all: true, section: sectionId || undefined });
 
-  const studentsInClass = Array.isArray(studentsData)
-    ? studentsData
-    : [];
+  const studentsInClass = studentsData?.students || [];
 
   // =========================
   // MUTATIONS
@@ -126,8 +139,13 @@ export default function AssignFeeForm({ defaultStructureId }) {
 
     setMode(value);
 
-    // Reset selected student when switching mode
+    // Reset selected student(s) when switching mode
     if (value === "bulk") {
+      setStudentId("");
+      setSelectedStudentIds([]);
+    } else if (value === "single") {
+      setSelectedStudentIds([]);
+    } else if (value === "multiple") {
       setStudentId("");
     }
   };
@@ -135,6 +153,46 @@ export default function AssignFeeForm({ defaultStructureId }) {
   // =========================
   // SUBMIT
   // =========================
+
+  // Assigns to several hand-picked students without needing a new backend
+  // endpoint — each student goes through the exact same single-assign
+  // call bulk/single already use (enrollment-scope validated server-side
+  // the same way either way), just looped here. Toasts/invalidation are
+  // collected into one summary instead of one per student so picking 10
+  // students doesn't fire 10 separate toasts.
+  const handleMultipleAssign = async () => {
+    setMultiAssigning(true);
+    let succeeded = 0;
+    const failures = [];
+
+    for (const id of selectedStudentIds) {
+      try {
+        await assignFeeToStudentRaw({ studentId: id, feeStructureId: structureId });
+        succeeded += 1;
+      } catch (err) {
+        const student = studentsInClass.find((s) => s._id === id);
+        failures.push({
+          name: student?.user?.name || "Unknown student",
+          reason: err?.response?.data?.message || "Failed",
+        });
+      }
+    }
+
+    setMultiAssigning(false);
+
+    if (succeeded > 0) {
+      toast.success(`Fee assigned to ${succeeded} student${succeeded === 1 ? "" : "s"}`);
+      queryClient.invalidateQueries({ queryKey: ["class-fee-summary"] });
+      queryClient.invalidateQueries({ queryKey: ["due-list"] });
+      queryClient.invalidateQueries({ queryKey: ["fee-dashboard"] });
+    }
+
+    failures.forEach((f) => toast.error(`${f.name}: ${f.reason}`));
+
+    if (succeeded > 0 && failures.length === 0) {
+      setSelectedStudentIds([]);
+    }
+  };
 
   const handleSubmit = () => {
     if (!structureId) {
@@ -148,6 +206,17 @@ export default function AssignFeeForm({ defaultStructureId }) {
         feeStructureId: structureId,
       });
 
+      return;
+    }
+
+    // MULTIPLE HAND-PICKED STUDENTS
+    if (mode === "multiple") {
+      if (!selectedStudentIds.length) {
+        toast.error("Select at least one student");
+        return;
+      }
+
+      handleMultipleAssign();
       return;
     }
 
@@ -165,7 +234,8 @@ export default function AssignFeeForm({ defaultStructureId }) {
 
   const pending =
     assignFee.isPending ||
-    bulkAssign.isPending;
+    bulkAssign.isPending ||
+    multiAssigning;
 
   // =========================
   // RENDER
@@ -205,8 +275,8 @@ export default function AssignFeeForm({ defaultStructureId }) {
             mb: 3,
           }}
         >
-          Apply a fee structure to a whole class or assign it
-          to a single student.
+          Apply a fee structure to a whole class, a hand-picked group of
+          students, or a single student.
         </Typography>
 
         <Grid container spacing={2} mb={3}>
@@ -241,10 +311,8 @@ export default function AssignFeeForm({ defaultStructureId }) {
                     value={structure._id}
                   >
                     {structure.class?.className || "Class"}
-                    {structure.class?.section
-                      ? ` - ${structure.class.section}`
-                      : ""}{" "}
-                    — {structure.academicYear || ""}
+                    {structure.section?.name ? ` - ${structure.section.name}` : " (All Sections)"}{" "}
+                    — {structure.academicSession?.displayName || structure.academicSession?.code || structure.academicYear || ""}
                   </MenuItem>
                 ))
               )}
@@ -269,6 +337,10 @@ export default function AssignFeeForm({ defaultStructureId }) {
                 Entire Class (bulk)
               </MenuItem>
 
+              <MenuItem value="multiple">
+                Select Multiple Students
+              </MenuItem>
+
               <MenuItem value="single">
                 Single Student
               </MenuItem>
@@ -276,7 +348,7 @@ export default function AssignFeeForm({ defaultStructureId }) {
           </Grid>
 
           {/* =========================
-              STUDENT
+              STUDENT (single)
           ========================= */}
 
           {mode === "single" && (
@@ -314,6 +386,64 @@ export default function AssignFeeForm({ defaultStructureId }) {
               </TextField>
             </Grid>
           )}
+
+          {/* =========================
+              STUDENTS (multiple — checkbox multi-select)
+          ========================= */}
+
+          {mode === "multiple" && (
+            <Grid size={{ xs: 12 }}>
+              <TextField
+                select
+                fullWidth
+                size="small"
+                label="Students"
+                value={selectedStudentIds}
+                onChange={(event) => {
+                  const { value } = event.target;
+                  setSelectedStudentIds(
+                    typeof value === "string" ? value.split(",") : value,
+                  );
+                }}
+                disabled={!selectedStructure || studentsLoading || pending}
+                helperText={
+                  !selectedStructure
+                    ? "Select a fee structure first"
+                    : studentsLoading
+                      ? "Loading students..."
+                      : studentsInClass.length === 0
+                        ? "No students found in this class"
+                        : `${selectedStudentIds.length} selected`
+                }
+                SelectProps={{
+                  multiple: true,
+                  renderValue: (selected) => (
+                    <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5 }}>
+                      {selected.map((id) => {
+                        const student = studentsInClass.find((s) => s._id === id);
+                        return (
+                          <Chip
+                            key={id}
+                            size="small"
+                            label={student?.user?.name || "Unnamed Student"}
+                          />
+                        );
+                      })}
+                    </Box>
+                  ),
+                }}
+              >
+                {studentsInClass.map((student) => (
+                  <MenuItem key={student._id} value={student._id}>
+                    <Checkbox checked={selectedStudentIds.indexOf(student._id) > -1} size="small" />
+                    <ListItemText
+                      primary={`${student.user?.name || "Unnamed Student"} — Roll #${student.rollNumber ?? "-"}`}
+                    />
+                  </MenuItem>
+                ))}
+              </TextField>
+            </Grid>
+          )}
         </Grid>
 
         <Divider sx={{ mb: 3 }} />
@@ -326,7 +456,8 @@ export default function AssignFeeForm({ defaultStructureId }) {
           disabled={
             pending ||
             !structureId ||
-            (mode === "single" && !studentId)
+            (mode === "single" && !studentId) ||
+            (mode === "multiple" && selectedStudentIds.length === 0)
           }
           onClick={handleSubmit}
           disableElevation
@@ -348,7 +479,9 @@ export default function AssignFeeForm({ defaultStructureId }) {
             ? "Assigning..."
             : mode === "bulk"
               ? "Assign to Class"
-              : "Assign to Student"}
+              : mode === "multiple"
+                ? `Assign to ${selectedStudentIds.length || ""} Student${selectedStudentIds.length === 1 ? "" : "s"}`
+                : "Assign to Student"}
         </Button>
       </CardContent>
     </Card>

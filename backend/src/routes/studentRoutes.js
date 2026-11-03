@@ -197,7 +197,9 @@ router.post(
 router.get(
   "/by-class/:classId",
   authMiddleware,
-  allowRoles("TEACHER", ...ADMIN_ROLES),
+  // ACCOUNTANT needs this — every fee screen (Assign Fee, Due List,
+  // Collect Fee) fetches its student list through this exact route.
+  allowRoles("TEACHER", "ACCOUNTANT", ...ADMIN_ROLES),
   getStudentsByClass
 );
 

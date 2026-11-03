@@ -1,20 +1,9 @@
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
+const RevokedToken = require("../models/RevokedToken");
 
 const authMiddleware = async (req, res, next) => {
   try {
- /*    console.log("========== AUTH DEBUG ==========");
-    console.log("Origin:", req.headers.origin);
-    console.log("Cookie header:", req.headers.cookie);
-    console.log("Parsed cookies:", req.cookies);
-    console.log("Token:", req.cookies?.token ? "FOUND" : "NOT FOUND");
-    console.log(
-      "JWT_SECRET:",
-      process.env.JWT_SECRET ? "FOUND" : "NOT FOUND"
-    );
-    console.log("NODE_ENV:", process.env.NODE_ENV);
-    console.log("================================"); */
-
     const token = req.cookies?.token;
 
     if (!token) {
@@ -29,7 +18,20 @@ const authMiddleware = async (req, res, next) => {
       process.env.JWT_SECRET
     );
 
-    console.log("Decoded:", decoded);
+    // FIX: a JWT this app issues stays valid for 7 days regardless of
+    // logout (confirmed live: the exact same cookie worked after a
+    // successful logout call) since nothing server-side tracked whether
+    // a given token had been logged out. Reject any token whose jti was
+    // revoked — see RevokedToken.js and authController.js's logoutUser.
+    if (decoded.jti) {
+      const revoked = await RevokedToken.findOne({ jti: decoded.jti }).select("_id").lean();
+      if (revoked) {
+        return res.status(401).json({
+          success: false,
+          message: "Session has been logged out",
+        });
+      }
+    }
 
     const user = await User.findById(decoded.id)
       .select("-password");

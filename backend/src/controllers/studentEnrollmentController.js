@@ -306,7 +306,18 @@ exports.createEnrollment = asyncHandler(async (req, res) => {
 // GET ALL ENROLLMENTS
 // =====================================================
 
+// FIX: this used to fetch EVERY matching enrollment with no limit at
+// all — fine with a handful of students, but scales badly (and makes
+// the admin list page slower to render) as enrollment history grows,
+// since every promotion/repeat/transfer adds another document. Paginated
+// now, same page/limit/pagination-object shape studentController.js's
+// getAllStudents already uses, plus a text search across roll/admission/
+// enrollment number and the linked user's name/email (same two-step
+// "find matching Users first" pattern, since `student` refs User).
 exports.getEnrollments = asyncHandler(async (req, res) => {
+  const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);
+  const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 20, 1), 100);
+
   const filter = {};
 
   if (req.query.student) filter.student = req.query.student;
@@ -316,11 +327,53 @@ exports.getEnrollments = asyncHandler(async (req, res) => {
   if (req.query.program) filter.program = req.query.program;
   if (req.query.status) filter.status = req.query.status;
 
-  const enrollments = await StudentEnrollment.find(filter)
-    .populate(ENROLLMENT_POPULATE)
-    .sort({ createdAt: -1 });
+  const search = String(req.query.search || "").trim();
 
-  res.json(new ApiResponse(200, enrollments, "Enrollments fetched successfully"));
+  if (search) {
+    const term = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = new RegExp(term, "i");
+
+    const matchingUsers = await User.find({
+      role: "STUDENT",
+      $or: [{ name: regex }, { email: regex }],
+    }).select("_id").lean();
+
+    filter.$or = [
+      { rollNumber: regex },
+      { admissionNumber: regex },
+      { enrollmentNumber: regex },
+      { student: { $in: matchingUsers.map((u) => u._id) } },
+    ];
+  }
+
+  const skip = (page - 1) * limit;
+
+  const [enrollments, total] = await Promise.all([
+    StudentEnrollment.find(filter)
+      .populate(ENROLLMENT_POPULATE)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit),
+    StudentEnrollment.countDocuments(filter),
+  ]);
+
+  res.json(
+    new ApiResponse(
+      200,
+      {
+        enrollments,
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages: Math.ceil(total / limit),
+          hasNextPage: page < Math.ceil(total / limit),
+          hasPrevPage: page > 1,
+        },
+      },
+      "Enrollments fetched successfully",
+    ),
+  );
 });
 
 // =====================================================

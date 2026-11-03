@@ -4,9 +4,9 @@ import { useQuery } from "@tanstack/react-query";
 
 import { getMyClassFeeSummary } from "@/services/studentFeeService";
 
-export const useMyClassFeeSummary = (academicYear) =>
+export const useMyClassFeeSummary = (academicSession) =>
   useQuery({
-    queryKey: ["my-class-fee-summary", academicYear],
-    queryFn: async () => (await getMyClassFeeSummary({ academicYear })).data?.data,
-    enabled: Boolean(academicYear),
+    queryKey: ["my-class-fee-summary", academicSession],
+    queryFn: async () => (await getMyClassFeeSummary({ academicSession })).data?.data,
+    enabled: Boolean(academicSession),
   });

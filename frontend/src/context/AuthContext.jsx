@@ -16,7 +16,15 @@ const AuthContext = createContext();
 
 // role ke hisaab se decide karta hai user ko kahan bhejna hai
 const getRedirectPath = (role) => {
-  const staffRoles = ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "ACCOUNTANT"];
+  // FIX: ACCOUNTANT used to land on /admin/classes too, but that page
+  // (and its sidebar entry) is SUPER_ADMIN/ADMIN/PRINCIPAL only — an
+  // accountant logging in landed straight on a page whose own API call
+  // 403s. Send them to the Fee Dashboard, the first page their role
+  // actually has in the sidebar (see Sidebar.jsx's STAFF_WITH_ACCOUNTANT).
+  if (role === "ACCOUNTANT") {
+    return "/admin/fees/dashboard";
+  }
+  const staffRoles = ["SUPER_ADMIN", "ADMIN", "PRINCIPAL"];
   if (staffRoles.includes(role)) {
     return "/admin/classes";
   }

@@ -55,7 +55,7 @@ export default function ManageGroupsTab() {
           {form.type === "CLASS" && (
             <Select size="small" displayEmpty value={form.classId} onChange={(e) => setForm({ ...form, classId: e.target.value })}>
               <MenuItem value="" disabled>Select Class</MenuItem>
-              {classes.map((c) => <MenuItem key={c._id} value={c._id}>{c.className} - {c.section}</MenuItem>)}
+              {classes.map((c) => <MenuItem key={c._id} value={c._id}>{c.className}</MenuItem>)}
             </Select>
           )}
 
@@ -94,7 +94,7 @@ export default function ManageGroupsTab() {
               <TableRow key={g._id} hover>
                 <TableCell sx={{ fontWeight: 600 }}>
                   {g.name}
-                  {g.class && <Typography variant="caption" sx={{ display: "block", color: "#94a3b8" }}>{g.class.className}-{g.class.section}</Typography>}
+                  {g.class && <Typography variant="caption" sx={{ display: "block", color: "#94a3b8" }}>{g.class.className}</Typography>}
                 </TableCell>
                 <TableCell><Chip label={typeLabel[g.type]} size="small" /></TableCell>
                 <TableCell>

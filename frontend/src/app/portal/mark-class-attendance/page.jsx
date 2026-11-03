@@ -112,6 +112,7 @@ const getStatusLabel = (status) =>
 
 function TeacherAttendanceContent() {
   const [classId, setClassId] = useState("");
+  const [sectionId, setSectionId] = useState("");
   const [date, setDate] = useState(getToday());
 
   const [statusMap, setStatusMap] = useState({});
@@ -131,6 +132,12 @@ function TeacherAttendanceContent() {
 
   /* ======================================================
      ASSIGNED CLASSES ONLY
+     FIX: this used to dedupe purely by class._id, throwing away which
+     SECTION each assignment was actually for. A teacher assigned to,
+     say, Class 5 Section A would see one plain "Class 5" entry with no
+     way to pick a section — and the student list below silently
+     fetched EVERY section's students pooled together, not just their
+     own section's roster.
   ====================================================== */
 
   const assignedClasses = useMemo(() => {
@@ -145,15 +152,57 @@ function TeacherAttendanceContent() {
 
       if (!cls?._id) return;
 
-      if (!map.has(String(cls._id))) {
-        map.set(String(cls._id), {
-          ...cls,
-        });
+      const key = String(cls._id);
+
+      if (!map.has(key)) {
+        map.set(key, { ...cls, sections: [] });
+      }
+
+      const section = assignment?.section;
+      if (section?._id) {
+        const entry = map.get(key);
+        if (!entry.sections.some((s) => String(s._id) === String(section._id))) {
+          entry.sections.push(section);
+        }
       }
     });
 
     return Array.from(map.values());
   }, [assignments]);
+
+  const selectedAssignedClass = useMemo(
+    () => assignedClasses.find((item) => String(item._id) === String(classId)),
+    [assignedClasses, classId],
+  );
+
+  // Only sections this teacher is ACTUALLY assigned to for this class —
+  // never the class's full section list, which could include sections
+  // someone else teaches.
+  const assignedSections = selectedAssignedClass?.sections || [];
+  const classNeedsSection = Boolean(selectedAssignedClass?.hasSections);
+
+  /* ======================================================
+     AUTO SELECT / RESET SECTION
+     A single assigned section is picked automatically (the common
+     case: one teacher, one section) — multiple sections require an
+     explicit choice, and switching classes always clears a section
+     that no longer applies.
+  ====================================================== */
+
+  useEffect(() => {
+    if (!classNeedsSection) {
+      if (sectionId) setSectionId("");
+      return;
+    }
+
+    const stillValid = assignedSections.some((s) => String(s._id) === String(sectionId));
+    if (stillValid) return;
+
+    setSectionId(assignedSections.length === 1 ? String(assignedSections[0]._id) : "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [classId, classNeedsSection, assignedSections]);
+
+  const sectionReady = !classNeedsSection || Boolean(sectionId);
 
   /* ======================================================
      STUDENTS
@@ -163,7 +212,7 @@ function TeacherAttendanceContent() {
     data: studentsResponse,
     isLoading: studentsLoading,
     isFetching: studentsFetching,
-  } = useStudentsByClass(classId);
+  } = useStudentsByClass(classId, { section: sectionId || undefined }, { enabled: Boolean(classId) && sectionReady });
 
   const classStudents = useMemo(() => {
     if (Array.isArray(studentsResponse)) {
@@ -198,7 +247,7 @@ function TeacherAttendanceContent() {
     isLoading: attendanceLoading,
     isFetching: attendanceFetching,
     refetch,
-  } = useClassAttendance(classId, date);
+  } = useClassAttendance(classId, date, sectionId, Boolean(classId) && sectionReady);
 
   /* ======================================================
      MUTATIONS
@@ -210,16 +259,6 @@ function TeacherAttendanceContent() {
     useUpdateAttendance();
 
   const saving = marking || updating;
-
-  /* ======================================================
-     SELECTED CLASS
-  ====================================================== */
-
-  const selectedClass = useMemo(() => {
-    return assignedClasses.find(
-      (item) => String(item._id) === String(classId)
-    );
-  }, [assignedClasses, classId]);
 
   /* ======================================================
      AUTO SELECT CLASS
@@ -239,7 +278,7 @@ function TeacherAttendanceContent() {
     setSearch("");
     setStatusFilter(STATUS.ALL);
     setStatusMap({});
-  }, [classId, date]);
+  }, [classId, sectionId, date]);
 
   /* ======================================================
      INITIALIZE STATUS
@@ -378,7 +417,7 @@ function TeacherAttendanceContent() {
   ====================================================== */
 
   const handleSubmit = () => {
-    if (!classId || !classStudents.length || saving) {
+    if (!classId || !classStudents.length || saving || !sectionReady) {
       return;
     }
 
@@ -399,6 +438,7 @@ function TeacherAttendanceContent() {
 
     const payload = {
       classId,
+      section: sectionId || undefined,
       date,
       records,
     };
@@ -582,17 +622,42 @@ function TeacherAttendanceContent() {
                   size="small"
                   label="Class"
                   value={classId}
-                  onChange={(e) => setClassId(e.target.value)}
+                  onChange={(e) => {
+                    setClassId(e.target.value);
+                    setSectionId("");
+                  }}
                   sx={{ minWidth: { xs: "100%", sm: 190 } }}
                   disabled={assignmentsLoading}
                 >
                   {assignedClasses.map((item) => (
                     <MenuItem key={item._id} value={item._id}>
                       {item.className}
-                      {item.section ? ` - ${item.section}` : ""}
                     </MenuItem>
                   ))}
                 </TextField>
+
+                {/* SECTION — only shown when this class has sections.
+                    Only lists sections this teacher is actually
+                    assigned to, never the class's full section list. */}
+
+                {classNeedsSection && (
+                  <TextField
+                    select
+                    size="small"
+                    label="Section"
+                    value={sectionId}
+                    onChange={(e) => setSectionId(e.target.value)}
+                    sx={{ minWidth: { xs: "100%", sm: 140 } }}
+                    disabled={assignmentsLoading || !assignedSections.length}
+                    helperText={!assignedSections.length ? "No section assigned" : ""}
+                  >
+                    {assignedSections.map((s) => (
+                      <MenuItem key={s._id} value={s._id}>
+                        {s.name}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                )}
 
                 {/* DATE */}
 
@@ -890,7 +955,17 @@ function TeacherAttendanceContent() {
 
                 {/* EMPTY */}
 
-                {!filteredStudents.length ? (
+                {!sectionReady ? (
+                  <Box sx={{ py: 7, px: 2, textAlign: "center" }}>
+                    <Groups sx={{ fontSize: 36, color: T.border }} />
+                    <Typography fontWeight={700} sx={{ mt: 0.5, color: T.textPrimary }}>
+                      Select a section
+                    </Typography>
+                    <Typography variant="caption" sx={{ color: T.textSecondary }}>
+                      This class has sections — pick one above to load its students.
+                    </Typography>
+                  </Box>
+                ) : !filteredStudents.length ? (
                   <Box sx={{ py: 7, px: 2, textAlign: "center" }}>
                     <Search sx={{ fontSize: 36, color: T.border }} />
                     <Typography fontWeight={700} sx={{ mt: 0.5, color: T.textPrimary }}>
@@ -1137,7 +1212,7 @@ function TeacherAttendanceContent() {
                       <Button
                         variant="contained"
                         onClick={handleSubmit}
-                        disabled={saving}
+                        disabled={saving || !sectionReady}
                         startIcon={
                           saving ? (
                             <CircularProgress size={17} color="inherit" />

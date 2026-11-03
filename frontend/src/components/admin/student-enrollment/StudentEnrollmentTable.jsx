@@ -17,7 +17,7 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import { DeleteOutline, EditOutlined } from "@mui/icons-material";
+import { DeleteOutline, EditOutlined, SyncAlt } from "@mui/icons-material";
 
 const STATUS_OPTIONS = ["ACTIVE", "LEFT", "GRADUATED", "TRANSFERRED"];
 
@@ -35,6 +35,7 @@ export default function StudentEnrollmentTable({
   enrollments = [],
   onEdit,
   onDelete,
+  onTransfer,
   onStatusChange,
   isUpdatingStatus,
 }) {
@@ -97,6 +98,11 @@ export default function StudentEnrollmentTable({
                   <Tooltip title="Edit admission details">
                     <IconButton size="small" onClick={() => onEdit(enrollment)}>
                       <EditOutlined fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+                  <Tooltip title="Transfer class/section, or assign a section this student never had">
+                    <IconButton size="small" onClick={() => onTransfer(enrollment)} disabled={enrollment.status !== "ACTIVE"}>
+                      <SyncAlt fontSize="small" />
                     </IconButton>
                   </Tooltip>
                   <Tooltip

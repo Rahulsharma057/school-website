@@ -216,14 +216,35 @@ function ResultsEntryContent() {
   const { data: assignments = [], isLoading: assignmentsLoading } =
     useMyAssignments();
 
+  // FIX: this used to dedupe purely by class._id, throwing away which
+  // SECTION each assignment was actually for. A teacher assigned to
+  // only one section of a class would see one plain class entry with
+  // no way to pick a section, and the student list below silently
+  // fetched EVERY section's students — letting them enter marks for
+  // students outside their assigned section. Same pattern already
+  // fixed for portal/mark-class-attendance.
   const myClasses = useMemo(() => {
     const map = new Map();
 
     assignments.forEach((assignment) => {
-      const classId = assignment?.class?._id;
+      const cls = assignment?.class;
 
-      if (classId) {
-        map.set(String(classId), assignment.class);
+      if (!cls?._id) return;
+
+      const key = String(cls._id);
+
+      if (!map.has(key)) {
+        map.set(key, { ...cls, sections: [] });
+      }
+
+      const section = assignment?.section;
+
+      if (section?._id) {
+        const entry = map.get(key);
+
+        if (!entry.sections.some((s) => String(s._id) === String(section._id))) {
+          entry.sections.push(section);
+        }
       }
     });
 
@@ -231,12 +252,42 @@ function ResultsEntryContent() {
   }, [assignments]);
 
   /* =====================================================
-     CLASS / EXAM
+     CLASS / SECTION / EXAM
   ===================================================== */
 
   const [classId, setClassId] = useState("");
+  const [sectionId, setSectionId] = useState("");
   const [examId, setExamId] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
+
+  const selectedAssignedClass = useMemo(
+    () => myClasses.find((item) => String(item._id) === String(classId)),
+    [myClasses, classId],
+  );
+
+  // Only sections this teacher is ACTUALLY assigned to for this class —
+  // never the class's full section list, which could include sections
+  // someone else teaches.
+  const assignedSections = selectedAssignedClass?.sections || [];
+  const classNeedsSection = Boolean(selectedAssignedClass?.hasSections);
+
+  // A single assigned section is auto-picked (the common case); multiple
+  // sections require an explicit choice, and switching classes always
+  // clears a section that no longer applies.
+  useEffect(() => {
+    if (!classNeedsSection) {
+      if (sectionId) setSectionId("");
+      return;
+    }
+
+    const stillValid = assignedSections.some((s) => String(s._id) === String(sectionId));
+    if (stillValid) return;
+
+    setSectionId(assignedSections.length === 1 ? String(assignedSections[0]._id) : "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [classId, classNeedsSection, assignedSections]);
+
+  const sectionReady = !classNeedsSection || Boolean(sectionId);
 
   const { data: examsData, isLoading: examsLoading } = useExamsByClass(classId);
 
@@ -249,7 +300,11 @@ function ResultsEntryContent() {
   }, [examsData]);
 
 const { data: studentsData, isLoading: studentsLoading } =
-  useStudentsByClass(classId, { limit: 100 });
+  useStudentsByClass(
+    classId,
+    { section: sectionId || undefined, limit: 100 },
+    { enabled: Boolean(classId) && sectionReady },
+  );
 
   const students = Array.isArray(studentsData)
     ? studentsData
@@ -331,6 +386,7 @@ const { data: studentsData, isLoading: studentsLoading } =
     }
 
     setClassId(nextClassId);
+    setSectionId("");
     setExamId("");
     setSearchTerm("");
   };
@@ -349,6 +405,21 @@ const { data: studentsData, isLoading: studentsLoading } =
     setSearchTerm("");
   };
 
+  const guardedSetSectionId = (nextSectionId) => {
+    if (
+      hasUnsavedChanges &&
+      !window.confirm(
+        "You have unsaved marks for this exam. Switching section will discard them. Continue?",
+      )
+    ) {
+      return;
+    }
+
+    setSectionId(nextSectionId);
+    setExamId("");
+    setSearchTerm("");
+  };
+
   /* =====================================================
      RESET
   ===================================================== */
@@ -360,7 +431,7 @@ const { data: studentsData, isLoading: studentsLoading } =
     setSavingIds({});
     setLockedIds({});
     hydratedForRef.current = "";
-  }, [classId, examId]);
+  }, [classId, sectionId, examId]);
 
   /* =====================================================
      STUDENT HELPERS
@@ -1157,10 +1228,35 @@ const { data: studentsData, isLoading: studentsLoading } =
                   }
                   value={classItem?._id || ""}
                 >
-                  {classItem?.className} - {classItem?.section}
+                  {classItem?.className}
                 </MenuItem>
               ))}
             </Select>
+
+            {/* SECTION — only shown when this class has sections. Only
+                lists sections this teacher is actually assigned to,
+                never the class's full section list. */}
+            {classNeedsSection && (
+              <Select
+                displayEmpty
+                size="small"
+                fullWidth={isMobile}
+                value={sectionId}
+                onChange={(event) => guardedSetSectionId(event.target.value)}
+                disabled={!assignedSections.length}
+                sx={{ minWidth: { sm: 160 } }}
+              >
+                <MenuItem value="" disabled>
+                  {!assignedSections.length ? "No section assigned" : "Select Section"}
+                </MenuItem>
+
+                {assignedSections.map((section) => (
+                  <MenuItem key={section._id} value={section._id}>
+                    {section.name}
+                  </MenuItem>
+                ))}
+              </Select>
+            )}
 
             <Select
               displayEmpty
@@ -1224,21 +1320,28 @@ const { data: studentsData, isLoading: studentsLoading } =
         />
       )}
 
-      {classId && studentsLoading && (
+      {classId && !sectionReady && (
+        <EmptyState
+          title="Select a section"
+          subtitle="This class has sections — pick one above to load its students."
+        />
+      )}
+
+      {classId && sectionReady && studentsLoading && (
         <Stack spacing={1}>
           <Skeleton variant="rounded" height={48} />
           <Skeleton variant="rounded" height={220} />
         </Stack>
       )}
 
-      {classId && !studentsLoading && !students.length && (
+      {classId && sectionReady && !studentsLoading && !students.length && (
         <EmptyState
           title="No students found"
-          subtitle="This class doesn't have any students yet."
+          subtitle="This class/section doesn't have any students yet."
         />
       )}
 
-      {classId && students.length > 0 && !examId && (
+      {classId && sectionReady && students.length > 0 && !examId && (
         <EmptyState
           title="Select an exam"
           subtitle="Choose an exam above to enter or view marks."

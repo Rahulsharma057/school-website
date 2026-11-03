@@ -12,14 +12,17 @@ const {
 } = require("../controllers/salaryController");
 
 const staffOnly = allowRoles("SUPER_ADMIN", "ADMIN", "PRINCIPAL");
+// Accountant runs payroll (view structure, generate, record payments) but
+// does not decide a teacher's basic pay — that stays an admin/principal call.
+const staffWithAccountant = allowRoles("SUPER_ADMIN", "ADMIN", "PRINCIPAL", "ACCOUNTANT");
 
 router.post("/structure", authMiddleware, staffOnly, setSalaryStructure);
-router.get("/structure/:teacherId", authMiddleware, staffOnly, getCurrentSalaryStructure);
+router.get("/structure/:teacherId", authMiddleware, staffWithAccountant, getCurrentSalaryStructure);
 
-router.post("/generate", authMiddleware, staffOnly, generateMonthlySalary);
-router.patch("/:id/pay", authMiddleware, staffOnly, addPayment);
+router.post("/generate", authMiddleware, staffWithAccountant, generateMonthlySalary);
+router.patch("/:id/pay", authMiddleware, staffWithAccountant, addPayment);
 
-router.get("/history/:teacherId", authMiddleware, staffOnly, getTeacherSalaryHistory);
+router.get("/history/:teacherId", authMiddleware, staffWithAccountant, getTeacherSalaryHistory);
 router.get("/my-salary", authMiddleware, allowRoles("TEACHER"), getMySalary);
 
 module.exports = router;

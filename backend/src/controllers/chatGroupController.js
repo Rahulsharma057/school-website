@@ -56,7 +56,7 @@ exports.getMyGroups = asyncHandler(async (req, res) => {
   // staff ke liye query khali hi rahega -> sab groups milenge
 
   const groups = await ChatGroup.find(query)
-    .populate("class", "className section")
+    .populate("class", "className")
     .sort({ updatedAt: -1 })
     .lean();
 
@@ -79,7 +79,7 @@ exports.getMyGroups = asyncHandler(async (req, res) => {
 
 exports.getAllGroups = asyncHandler(async (req, res) => {
   const groups = await ChatGroup.find()
-    .populate("class", "className section")
+    .populate("class", "className")
     .populate("createdBy", "name")
     .sort({ createdAt: -1 })
     .lean();

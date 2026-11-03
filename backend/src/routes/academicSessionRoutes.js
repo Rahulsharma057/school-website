@@ -34,6 +34,8 @@ router.post(
 
 // =====================================================
 // GET ALL
+// ACCOUNTANT needs session read access — every fee screen's Academic
+// Session dropdown (Assign Fee, Due List, Fee Structures) depends on it.
 // =====================================================
 
 router.get(
@@ -43,7 +45,8 @@ router.get(
     "SUPER_ADMIN",
     "ADMIN",
     "PRINCIPAL",
-    "TEACHER"
+    "TEACHER",
+    "ACCOUNTANT"
   ),
   getAllAcademicSessions
 );
@@ -60,7 +63,8 @@ router.get(
     "SUPER_ADMIN",
     "ADMIN",
     "PRINCIPAL",
-    "TEACHER"
+    "TEACHER",
+    "ACCOUNTANT"
   ),
   getActiveAcademicSession
 );
@@ -76,7 +80,8 @@ router.get(
     "SUPER_ADMIN",
     "ADMIN",
     "PRINCIPAL",
-    "TEACHER"
+    "TEACHER",
+    "ACCOUNTANT"
   ),
   getAcademicSessionById
 );

@@ -9,7 +9,11 @@ import {
 } from "recharts";
 
 import { useClasses } from "@/hooks/useClasses";
+import { useAcademicSessions } from "@/hooks/useAcademicSessions";
 import { useFeeDashboard } from "@/hooks/fees/useStudentFee";
+
+const getSessionLabel = (session) =>
+  session?.displayName || session?.code || session?.name || "Untitled Session";
 
 import LoadingSkeleton from "@/components/common/LoadingSkeleton";
 import EmptyState from "@/components/common/EmptyState";
@@ -26,16 +30,17 @@ function StatCard({ label, value, color }) {
 }
 
 export default function FeeDashboard() {
-  const [academicYear, setAcademicYear] = useState("");
+  const [academicSessionId, setAcademicSessionId] = useState("");
   const [classId, setClassId] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
 
   const { data: classesData } = useClasses();
   const classes = classesData || [];
+  const { data: academicSessions = [] } = useAcademicSessions();
 
   const { data, isLoading, isError } = useFeeDashboard({
-    academicYear: academicYear || undefined,
+    academicSession: academicSessionId || undefined,
     classId: classId || undefined,
     from: from || undefined,
     to: to || undefined,
@@ -43,7 +48,7 @@ export default function FeeDashboard() {
 
   const classLabel = (id) => {
     const c = classes.find((cl) => cl._id === id);
-    return c ? `${c.className}${c.section ? ` ${c.section}` : ""}` : "—";
+    return c ? c.className : "—";
   };
 
   const classWiseChartData = (data?.classWise || []).map((c) => ({
@@ -61,18 +66,26 @@ export default function FeeDashboard() {
     <Box>
       <Stack direction="row" flexWrap="wrap" gap={2} mb={3}>
         <TextField
+          select
           size="small"
-          label="Academic Year (optional)"
-          placeholder="2026-27"
-          value={academicYear}
-          onChange={(e) => setAcademicYear(e.target.value)}
-          sx={{ width: 170 }}
-        />
+          label="Academic Session (optional)"
+          value={academicSessionId}
+          onChange={(e) => setAcademicSessionId(e.target.value)}
+          sx={{ width: 190 }}
+        >
+          <MenuItem value="">All sessions</MenuItem>
+          {academicSessions.map((session) => (
+            <MenuItem key={session._id} value={session._id}>
+              {getSessionLabel(session)}
+              {session.isActive ? " (Active)" : ""}
+            </MenuItem>
+          ))}
+        </TextField>
         <TextField select size="small" label="Class (optional)" value={classId} onChange={(e) => setClassId(e.target.value)} sx={{ width: 190 }}>
           <MenuItem value="">All classes</MenuItem>
           {classes.map((c) => (
             <MenuItem key={c._id} value={c._id}>
-              {c.className} {c.section ? `- ${c.section}` : ""}
+              {c.className}
             </MenuItem>
           ))}
         </TextField>
