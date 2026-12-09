@@ -551,6 +551,13 @@ const validateInputMarks = (exam, inputMarks = []) => {
       );
     }
     const status = rawStatus;
+    // FIX: write the normalized value back onto the input object. Without
+    // this, a lowercase/mixed-case status (e.g. "absent") passed this
+    // check but calculateResult() below re-read the original, un-normalized
+    // mark.status and rejected it with a confusing "Invalid status" error
+    // on its own case-sensitive check — i.e. validation said OK, then the
+    // very next step failed on the exact same value.
+    mark.status = status;
 
     // =================================================
     // SIMPLE SUBJECT
@@ -643,6 +650,11 @@ const validateInputMarks = (exam, inputMarks = []) => {
         ).toUpperCase() === "ABSENT"
           ? "ABSENT"
           : "PRESENT";
+
+      // FIX: same normalize-in-place fix as the subject-level status above —
+      // calculateResult() re-reads enteredComp.status later and needs the
+      // uppercase value, not whatever case the client originally sent.
+      enteredComponent.status = componentStatus;
 
       if (componentStatus === "ABSENT") {
         continue;
@@ -1257,7 +1269,7 @@ exports.getMyResults = asyncHandler(async (req, res) => {
   })
     .populate(
       "exam",
-      "examName academicYear examCategory term sequence weightage isFinal resultContribution",
+      "examName academicYear examCategory periodName weightage isFinal resultContribution",
     )
     .populate("class", "className")
     .populate("marks.subject", "name code")
@@ -1495,12 +1507,18 @@ exports.getStudentAcademicResult = asyncHandler(async (req, res) => {
       .json(new ApiResponse(403, null, "You are not authorized to view this result"));
   }
 
+  // FIX: "sequence" field Exam schema mein exist hi nahi karta — sort
+  // no-op tha, exams random/insertion order mein aate the (same bug
+  // already fixed in examController.js/finalResultController.js,
+  // missed here). "startDate" se replace kiya — schema mein actually
+  // exist karta hai aur exam list/getSchoolExams isi field se sort
+  // hote hain, so ordering ab sab jagah consistent hai.
   const exams = await Exam.find({
     academicYear,
     institutionType: "SCHOOL",
     class: studentProfile.class,
   }).sort({
-    sequence: 1,
+    startDate: 1,
     createdAt: 1,
   });
 
@@ -1515,7 +1533,7 @@ exports.getStudentAcademicResult = asyncHandler(async (req, res) => {
     },
   }).populate(
     "exam",
-    "examName examCategory term sequence weightage isFinal resultContribution",
+    "examName examCategory periodName weightage isFinal resultContribution",
   );
 
   const examResults = results.map((result) => ({

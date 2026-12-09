@@ -40,6 +40,7 @@ import {
   MenuBook,
   Search,
   School,
+  SwapHoriz,
   Visibility,
 } from "@mui/icons-material";
 
@@ -47,10 +48,12 @@ import {
   useCreateExam,
   useUpdateExam,
   useDeleteExam,
+  useCopyExam,
   useAllExams,
 } from "@/hooks/useExam";
 
 import { useClasses } from "@/hooks/useClasses";
+import { useSectionsByClass } from "@/hooks/useSections";
 import { useSubjects } from "@/hooks/useSubject";
 import { usePrograms } from "@/hooks/useProgram";
 import { useAcademicSessions } from "@/hooks/useAcademicSessions";
@@ -243,6 +246,19 @@ export default function ExamsPage() {
   const createMutation = useCreateExam();
   const updateMutation = useUpdateExam();
   const deleteMutation = useDeleteExam();
+  const copyMutation = useCopyExam();
+
+  // FIX: naya — "Copy to Another Class" dialog state. Alag se, "Duplicate"
+  // (jo poora Create form prefill karta hai) se independent — isme sirf
+  // target class choose karna hota hai, exam seedha backend ke naye
+  // POST /exams/:id/copy se server-side clone ho jaata hai (koi marks/
+  // results kabhi copy nahi hote, naya exam hamesha fresh DRAFT hota hai).
+  const [copyDialogOpen, setCopyDialogOpen] = useState(false);
+  const [copySourceExam, setCopySourceExam] = useState(null);
+  const [copyTargetClassId, setCopyTargetClassId] = useState("");
+  const [copyExamName, setCopyExamName] = useState("");
+  const [copyAcademicYear, setCopyAcademicYear] = useState("");
+  const [copyError, setCopyError] = useState("");
 
   const { data: classesData, isLoading: classesLoading } = useClasses();
   const { data: subjectsData, isLoading: subjectsLoading } = useSubjects();
@@ -260,6 +276,29 @@ export default function ExamsPage() {
   );
   const subjects = useMemo(() => subjectsData || [], [subjectsData]);
   const programs = useMemo(() => programsData || [], [programsData]);
+
+  // FIX: naya — Exam is intentionally CLASS-level (no sectionId on the
+  // Exam schema — see backend/src/models/Exam.js and resultController.js,
+  // where section-scoping happens entirely via StudentProfile.section /
+  // TeacherAssignment.section joins at marks-entry time, never on Exam
+  // itself). Adding a real, savable Section field here would be
+  // misleading (nothing would persist it) or would force one exam per
+  // section (breaking the "one exam per class" model the rest of the
+  // app — including FinalResult generation — depends on). This is a
+  // read-only, informational lookup only: it tells the admin which
+  // sections exist under the selected class, nothing more.
+  const examFormClassHasSections = useMemo(() => {
+    if (form.institutionType !== "SCHOOL" || !form.classId) return false;
+    const selected = classes.find((c) => c._id === form.classId);
+    return Boolean(selected?.hasSections);
+  }, [classes, form.institutionType, form.classId]);
+
+  const { data: examFormSections = [], isLoading: examFormSectionsLoading } =
+    useSectionsByClass(
+      form.institutionType === "SCHOOL" && examFormClassHasSections
+        ? form.classId
+        : undefined,
+    );
 
   // FIX: naya — "Copy Subjects From" dropdown ke liye options. Sirf
   // wahi exams dikhaye jaate hain jinke subjects hain aur jo current
@@ -404,6 +443,58 @@ export default function ExamsPage() {
     setForm(emptyForm());
     setFormError("");
     setCopySourceExamId("");
+  };
+
+  // FIX: naya — "Copy to Another Class" dialog. Sirf SCHOOL (class-based)
+  // exams ke liye available hai, server-side copyExam bhi isi scope tak
+  // limited hai.
+  const openCopyDialog = (exam) => {
+    setCopySourceExam(exam);
+    setCopyTargetClassId("");
+    setCopyExamName(exam.examName || "");
+    setCopyAcademicYear(exam.academicYear || "");
+    setCopyError("");
+    setCopyDialogOpen(true);
+  };
+
+  const closeCopyDialog = () => {
+    if (copyMutation.isPending) return;
+    setCopyDialogOpen(false);
+    setCopySourceExam(null);
+    setCopyTargetClassId("");
+    setCopyExamName("");
+    setCopyAcademicYear("");
+    setCopyError("");
+  };
+
+  const handleConfirmCopy = async () => {
+    setCopyError("");
+
+    if (!copyTargetClassId) {
+      setCopyError("Please select a target class");
+      return;
+    }
+    if (!copyExamName.trim()) {
+      setCopyError("Exam name is required");
+      return;
+    }
+
+    try {
+      await copyMutation.mutateAsync({
+        examId: copySourceExam._id,
+        payload: {
+          targetClassId: copyTargetClassId,
+          examName: copyExamName.trim(),
+          academicYear: copyAcademicYear.trim(),
+        },
+      });
+      closeCopyDialog();
+      refetch();
+    } catch (error) {
+      setCopyError(
+        error?.response?.data?.message || error?.message || "Failed to copy exam",
+      );
+    }
   };
 
   const updateForm = (field, value) => {
@@ -1120,6 +1211,23 @@ export default function ExamsPage() {
                       </IconButton>
                     </Tooltip>
 
+                    {/* FIX: naya — "Copy to Another Class". Duplicate se
+                        alag: ye poora Create form nahi khulta, sirf target
+                        class puchhta hai aur server-side (POST /exams/:id/
+                        copy) seedha naya exam bana deta hai. Sirf SCHOOL
+                        exams ke liye (college/semester exams scope mein
+                        nahi). */}
+                    {exam.institutionType === "SCHOOL" && (
+                      <Tooltip title="Copy this exam to another class">
+                        <IconButton
+                          onClick={() => openCopyDialog(exam)}
+                          sx={{ border: "1px solid #ddd", borderRadius: 2 }}
+                        >
+                          <SwapHoriz fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    )}
+
                     <IconButton
                       color="error"
                       disabled={
@@ -1249,29 +1357,77 @@ export default function ExamsPage() {
                   </Grid>
 
                   {form.institutionType === "SCHOOL" ? (
-                    <Grid size={{ xs: 12, md: 4 }}>
-                      <TextField
-                        fullWidth
-                        select
-                        label="Class"
-                        value={form.classId}
-                        disabled={isPublishedLocked}
-                        onChange={(e) => updateForm("classId", e.target.value)}
-                      >
-                        {classesLoading ? (
-                          <MenuItem disabled>Loading classes...</MenuItem>
-                        ) : classes.length === 0 ? (
-                          <MenuItem disabled>No classes found</MenuItem>
-                        ) : (
-                          classes.map((item) => (
-                            <MenuItem key={item._id} value={item._id}>
-                              {item.className}
-                              {item.section ? ` - ${item.section}` : ""}
-                            </MenuItem>
-                          ))
-                        )}
-                      </TextField>
-                    </Grid>
+                    <>
+                      <Grid size={{ xs: 12, md: 4 }}>
+                        <TextField
+                          fullWidth
+                          select
+                          label="Class"
+                          value={form.classId}
+                          disabled={isPublishedLocked}
+                          onChange={(e) => {
+                            // FIX: class badalte waqt purani class ke
+                            // sections ka stale info na reh jaaye — isme
+                            // koi form field reset nahi karna hai (sections
+                            // yahan save hi nahi hote), sirf display
+                            // (examFormSections) khud classId change hote
+                            // hi naya data fetch kar leta hai.
+                            updateForm("classId", e.target.value);
+                          }}
+                        >
+                          {classesLoading ? (
+                            <MenuItem disabled>Loading classes...</MenuItem>
+                          ) : classes.length === 0 ? (
+                            <MenuItem disabled>No classes found</MenuItem>
+                          ) : (
+                            classes.map((item) => (
+                              <MenuItem key={item._id} value={item._id}>
+                                {item.className}
+                              </MenuItem>
+                            ))
+                          )}
+                        </TextField>
+                      </Grid>
+
+                      {/* FIX: naya — read-only info, NOT a selector. Exam
+                          yahan hamesha pure class ke liye banta hai (sab
+                          sections ke students ke marks isi exam ke against
+                          enter honge) — section sirf marks-entry time pe
+                          matter karta hai, Exam document mein kabhi save
+                          nahi hota. Ye sirf admin ko batata hai ki selected
+                          class mein sections hain ya nahi. */}
+                      {form.classId && (
+                        <Grid size={{ xs: 12, md: 8 }}>
+                          <Box
+                            sx={{
+                              height: "100%",
+                              display: "flex",
+                              alignItems: "center",
+                              flexWrap: "wrap",
+                              gap: 1,
+                              px: 1.5,
+                              py: 1,
+                              borderRadius: 2,
+                              border: "1px dashed #ddd",
+                              bgcolor: "#fafafa",
+                            }}
+                          >
+                            <Typography variant="caption" color="text.secondary" sx={{ mr: 0.5 }}>
+                              {examFormSectionsLoading
+                                ? "Loading sections..."
+                                : examFormClassHasSections
+                                  ? "This exam applies to all sections of this class:"
+                                  : "This class has no sections — the exam applies to the whole class."}
+                            </Typography>
+                            {!examFormSectionsLoading &&
+                              examFormClassHasSections &&
+                              examFormSections.map((s) => (
+                                <Chip key={s._id} size="small" label={s.name} />
+                              ))}
+                          </Box>
+                        </Grid>
+                      )}
+                    </>
                   ) : (
                     <>
                       <Grid size={{ xs: 12, md: 4 }}>
@@ -2152,6 +2308,106 @@ export default function ExamsPage() {
 
         <DialogActions sx={{ p: 2 }}>
           <Button onClick={() => setViewOpen(false)}>Close</Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* COPY TO ANOTHER CLASS DIALOG */}
+      <Dialog
+        open={copyDialogOpen}
+        onClose={closeCopyDialog}
+        fullWidth
+        maxWidth="sm"
+        PaperProps={{ sx: { borderRadius: 3 } }}
+      >
+        <DialogTitle sx={{ fontWeight: 800 }}>Copy Exam to Another Class</DialogTitle>
+
+        <DialogContent>
+          {copySourceExam && (
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              {copyError && <Alert severity="error">{copyError}</Alert>}
+
+              <Paper elevation={0} sx={{ p: 2, borderRadius: 2, bgcolor: "#f8f5fb" }}>
+                <Typography variant="caption" color="text.secondary">Source Exam (read-only)</Typography>
+                <Typography fontWeight={800}>{copySourceExam.examName}</Typography>
+                <Stack direction="row" spacing={1} sx={{ mt: 1 }} flexWrap="wrap">
+                  <Chip size="small" label={`Class: ${copySourceExam.class?.className || "N/A"}`} />
+                  <Chip size="small" label={`${copySourceExam.subjects?.length || 0} Subjects`} />
+                  <Chip size="small" label={`${getExamTotal(copySourceExam)} Marks`} />
+                </Stack>
+              </Paper>
+
+              <Typography variant="body2" color="text.secondary">
+                Subjects, marks, passing criteria and weightage will be copied exactly.
+                No student marks or results are ever copied. The new exam always starts
+                as a fresh Draft.
+              </Typography>
+
+              <TextField
+                fullWidth
+                select
+                required
+                label="Target Class"
+                value={copyTargetClassId}
+                onChange={(e) => setCopyTargetClassId(e.target.value)}
+              >
+                {classesLoading ? (
+                  <MenuItem disabled>Loading classes...</MenuItem>
+                ) : (
+                  classes
+                    .filter((c) => String(c._id) !== String(copySourceExam.class?._id || copySourceExam.class))
+                    .map((item) => (
+                      <MenuItem key={item._id} value={item._id}>
+                        {item.className}
+                      </MenuItem>
+                    ))
+                )}
+              </TextField>
+
+              <TextField
+                fullWidth
+                required
+                label="New Exam Name"
+                value={copyExamName}
+                onChange={(e) => setCopyExamName(e.target.value)}
+              />
+
+              <TextField
+                select
+                fullWidth
+                label="Academic Year / Session"
+                value={copyAcademicYear}
+                onChange={(e) => setCopyAcademicYear(e.target.value)}
+              >
+                {academicSessions.length === 0 && (
+                  <MenuItem value={copyAcademicYear}>{copyAcademicYear}</MenuItem>
+                )}
+                {academicSessions.map((session) => (
+                  <MenuItem key={session._id} value={session.code}>
+                    {session.displayName || session.code}
+                    {session.isActive ? " (Active)" : ""}
+                  </MenuItem>
+                ))}
+              </TextField>
+            </Stack>
+          )}
+        </DialogContent>
+
+        <DialogActions sx={{ p: 2, borderTop: "1px solid #eee" }}>
+          <Button onClick={closeCopyDialog} disabled={copyMutation.isPending}>
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            onClick={handleConfirmCopy}
+            disabled={copyMutation.isPending}
+            sx={{ bgcolor: PURPLE, borderRadius: 2, px: 3 }}
+          >
+            {copyMutation.isPending ? (
+              <CircularProgress size={22} sx={{ color: "#fff" }} />
+            ) : (
+              "Confirm Copy"
+            )}
+          </Button>
         </DialogActions>
       </Dialog>
     </Box>

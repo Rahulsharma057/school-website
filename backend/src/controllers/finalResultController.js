@@ -20,16 +20,52 @@ const isValidObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
 // AUTHORIZATION
 // =====================================================
 
-const isTeacherAssignedToClass = async (teacherId, classId) => {
+// FIX: ab optional 3rd param (sectionId) leta hai — resultController.js ke
+// isTeacherAssignedToClass wale fix jaisa hi pattern. sectionId na diya
+// jaaye to purana behavior (class ka koi bhi ACTIVE assignment pass) hi
+// chalta hai — isliye authorizeClass (jo sirf "class se assigned hai ya
+// nahi" generic gate hai) bina change ke kaam karta rehta hai.
+const isTeacherAssignedToClass = async (teacherId, classId, sectionId = null) => {
   if (!teacherId || !classId) return false;
 
-  const assignment = await TeacherAssignment.findOne({
+  const query = {
     teacher: teacherId,
     class: classId,
     status: "ACTIVE",
-  });
+  };
+
+  if (sectionId) {
+    query.$or = [{ section: sectionId }, { section: null }];
+  }
+
+  const assignment = await TeacherAssignment.findOne(query).select("_id");
 
   return !!assignment;
+};
+
+// FIX: naya — batata hai teacher is class ke liye whole-class
+// authorized hai (koi assignment section: null) ya sirf kuch specific
+// sections ke liye. generate/list/view handlers ye use karte hain taaki
+// ek section-scoped teacher (e.g. sirf Section A) poori class (Section B
+// included) ke final results generate/publish/dekh na sake — pehle ye
+// scoping bilkul missing thi, authorizeClass sirf "class se koi assignment
+// hai ya nahi" check karta tha, section ka factor hi nahi tha.
+const getTeacherClassSectionScope = async (teacherId, classId) => {
+  const assignments = await TeacherAssignment.find({
+    teacher: teacherId,
+    class: classId,
+    status: "ACTIVE",
+  }).select("section");
+
+  const wholeClass = assignments.some((assignment) => !assignment.section);
+
+  const sectionIds = new Set(
+    assignments
+      .filter((assignment) => assignment.section)
+      .map((assignment) => String(assignment.section)),
+  );
+
+  return { wholeClass, sectionIds };
 };
 
 const authorizeClass = async (req, classId) => {
@@ -343,12 +379,16 @@ const attachStudentDetails = async (results) => {
     return results;
   }
 
+  // FIX: "section" add kiya (select + populate) taaki har final result
+  // row ke saath student ka section bhi aaye — admin/teacher UI isse
+  // "Section A" jaisa column/filter dikha sakte hain, bina alag query ke.
   const profiles = await StudentProfile.find({
     user: {
       $in: uniqueStudentIds,
     },
   })
-    .select("user fatherName motherName rollNumber class")
+    .select("user fatherName motherName rollNumber class section")
+    .populate("section", "name")
     .lean();
 
   const profileMap = new Map(
@@ -445,6 +485,11 @@ const generateClassWiseFinalResult = async ({
   halfYearlyExam,
   annualExam,
   generatedBy,
+  // FIX: naya — ek section-scoped TEACHER (whole-class assignment nahi
+  // hai) ke liye caller ye pass karta hai taaki is function ke andar bhi
+  // sirf unke assigned sections ke students process hon. null = no
+  // restriction (ADMIN/PRINCIPAL/SUPER_ADMIN, ya whole-class teacher).
+  allowedSectionIds = null,
 }) => {
   // -------------------------------------------------
   // FIX: Exam.weightage (Half Yearly 30% / Annual 70% jaisa split)
@@ -466,12 +511,18 @@ const generateClassWiseFinalResult = async ({
   // safety-filter already use karta hai, yahan missing tha).
   // -------------------------------------------------
 
+  // FIX: "section" added to the select so the section-scope check below
+  // can reuse this same query instead of a second round-trip.
   const activeStudents = await StudentProfile.find({
     class: classId,
     status: "ACTIVE",
-  }).select("user");
+  }).select("user section");
 
   const activeStudentIds = new Set(activeStudents.map((s) => String(s.user)));
+
+  const studentSectionMap = new Map(
+    activeStudents.map((s) => [String(s.user), s.section ? String(s.section) : null]),
+  );
 
   // -------------------------------------------------
   // GET BOTH EXAM RESULTS
@@ -557,6 +608,27 @@ const generateClassWiseFinalResult = async ({
       });
 
       continue;
+    }
+
+    // ------------------------------------------------
+    // SECTION SCOPE (section-restricted teacher only)
+    // ------------------------------------------------
+    // FIX: naya — ek teacher jo sirf ek section (e.g. Section A) ke
+    // liye assigned hai, doosre section (Section B) ke students ke
+    // liye final result generate nahi kar sakta, chahe dono same class
+    // mein hon. Same pattern jo resultController.bulkEnterResults mein
+    // already hai.
+    if (allowedSectionIds) {
+      const studentSection = studentSectionMap.get(studentId);
+
+      if (!studentSection || !allowedSectionIds.has(studentSection)) {
+        skippedStudents.push({
+          studentId,
+          reason: "Student is not in your assigned section",
+        });
+
+        continue;
+      }
     }
 
     const halfYearly = studentResults.halfYearly;
@@ -896,7 +968,7 @@ const generateClassWiseFinalResult = async ({
 // =====================================================
 
 exports.getClassFinalResults = asyncHandler(async (req, res) => {
-  const { classId, academicYear } = req.query;
+  const { classId, academicYear, sectionId } = req.query;
 
   // =====================================================
   // VALIDATION
@@ -919,6 +991,18 @@ exports.getClassFinalResults = asyncHandler(async (req, res) => {
         null,
         "academicYear is required",
       ),
+    );
+  }
+
+  // FIX: naya — optional explicit section filter. Any role can pass it
+  // to narrow the view to one section (e.g. admin reviewing Section A
+  // only, or printing one section's report cards at a time). It only
+  // ever NARROWS the result set — it never lets a section-restricted
+  // teacher see outside their own assigned sections (that check still
+  // runs independently below).
+  if (sectionId && !isValidObjectId(sectionId)) {
+    return res.status(400).json(
+      new ApiResponse(400, null, "Invalid section ID"),
     );
   }
 
@@ -961,6 +1045,60 @@ exports.getClassFinalResults = asyncHandler(async (req, res) => {
       createdAt: 1,
     })
     .lean();
+
+  // =====================================================
+  // SECTION SCOPE (teacher auto-restriction + optional sectionId filter)
+  // =====================================================
+  // FIX: naya — ek teacher jo sirf ek section ke liye assigned hai,
+  // poori class ke final results nahi dekh sakta — sirf apne section
+  // ke students ke results. Same pattern jo resultController.
+  // getClassResults mein already hai. Combined ab yahin ek pass mein
+  // optional `sectionId` query filter (upar) ke saath — dono sirf
+  // NARROW karte hain, kabhi access widen nahi karte.
+
+  if (results.length && (req.user.role === "TEACHER" || sectionId)) {
+    const candidateIds = results
+      .map((result) => String(result.student?._id || result.student))
+      .filter(Boolean);
+
+    const profiles = await StudentProfile.find({
+      user: { $in: candidateIds },
+    })
+      .select("user section")
+      .lean();
+
+    const sectionMap = new Map(
+      profiles.map((profile) => [
+        String(profile.user),
+        profile.section ? String(profile.section) : null,
+      ]),
+    );
+
+    let allowedSectionIds = null;
+
+    if (req.user.role === "TEACHER") {
+      const scope = await getTeacherClassSectionScope(req.user._id, classId);
+
+      if (!scope.wholeClass) {
+        allowedSectionIds = scope.sectionIds;
+      }
+    }
+
+    results = results.filter((result) => {
+      const studentId = String(result.student?._id || result.student);
+      const section = sectionMap.get(studentId);
+
+      if (allowedSectionIds && (!section || !allowedSectionIds.has(section))) {
+        return false;
+      }
+
+      if (sectionId && section !== String(sectionId)) {
+        return false;
+      }
+
+      return true;
+    });
+  }
 
   // =====================================================
   // NO RESULTS
@@ -1348,10 +1486,24 @@ exports.getFinalResultById = asyncHandler(async (req, res) => {
       .json(new ApiResponse(404, null, "Final result not found"));
   }
 
+  // FIX: ab class-level check ke saath student ka section bhi factor
+  // hota hai — pehle authorizeClass sirf "teacher is class se kisi bhi
+  // tarah assigned hai ya nahi" check karta tha, isliye ek Section-A-only
+  // teacher Section B ke student ka bhi final result dekh sakta tha.
   if (req.user.role === "TEACHER" && result.class) {
-    const authorized = await authorizeClass(req, result.class._id);
+    const studentId = result.student?._id || result.student;
 
-    if (!authorized) {
+    const studentProfile = await StudentProfile.findOne({
+      user: studentId,
+    }).select("section");
+
+    const assigned = await isTeacherAssignedToClass(
+      req.user._id,
+      result.class._id,
+      studentProfile?.section || null,
+    );
+
+    if (!assigned) {
       return res
         .status(403)
         .json(new ApiResponse(403, null, "You are not assigned to this class"));
@@ -1422,6 +1574,19 @@ exports.generateFinalResults = asyncHandler(async (req, res) => {
       .json(new ApiResponse(error.statusCode || 400, null, error.message));
   }
 
+  // FIX: naya — section-scoped teacher ke liye allowed sections resolve
+  // karte hain (null = no restriction: ADMIN/PRINCIPAL/SUPER_ADMIN ya
+  // whole-class assignment wala teacher).
+  let allowedSectionIds = null;
+
+  if (req.user.role === "TEACHER") {
+    const scope = await getTeacherClassSectionScope(req.user._id, classId);
+
+    if (!scope.wholeClass) {
+      allowedSectionIds = scope.sectionIds;
+    }
+  }
+
   let generated;
 
   try {
@@ -1434,6 +1599,8 @@ exports.generateFinalResults = asyncHandler(async (req, res) => {
       annualExam: exams.annual,
 
       generatedBy: req.user._id,
+
+      allowedSectionIds,
     });
   } catch (error) {
     return res
@@ -1535,6 +1702,23 @@ exports.generateSchoolFinalResult = asyncHandler(async (req, res) => {
   }
 
   // =====================================================
+  // SECTION SCOPE (section-restricted teacher only)
+  // =====================================================
+  // FIX: same as generateFinalResults — resolve the teacher's section
+  // scope so a teacher assigned to only one section can't generate
+  // results for the whole class.
+
+  let allowedSectionIds = null;
+
+  if (req.user.role === "TEACHER") {
+    const scope = await getTeacherClassSectionScope(req.user._id, classId);
+
+    if (!scope.wholeClass) {
+      allowedSectionIds = scope.sectionIds;
+    }
+  }
+
+  // =====================================================
   // GENERATE FINAL RESULT
   // =====================================================
 
@@ -1549,6 +1733,8 @@ exports.generateSchoolFinalResult = asyncHandler(async (req, res) => {
       annualExam: exams.annual,
 
       generatedBy: req.user._id,
+
+      allowedSectionIds,
     });
   } catch (error) {
     console.error(

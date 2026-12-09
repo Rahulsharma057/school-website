@@ -12,17 +12,19 @@ export const generateFinalResults = (data) => {
 
 // =====================================================
 // GET CLASS FINAL RESULTS
-// GET /final-results/class?classId=&academicYear=
+// GET /final-results/class?classId=&academicYear=&sectionId=
 // =====================================================
 
 export const getClassFinalResults = ({
   classId,
   academicYear,
+  sectionId,
 } = {}) => {
   return api.get("/final-results/class", {
     params: {
       classId,
       academicYear,
+      sectionId: sectionId || undefined,
     },
   });
 };

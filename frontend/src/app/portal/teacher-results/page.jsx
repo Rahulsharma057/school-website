@@ -36,6 +36,7 @@ import {
   Assessment,
   CheckCircle,
   DoneAll,
+  PictureAsPdf,
   Save,
   School,
   EditRounded,
@@ -49,6 +50,7 @@ import { useMyAssignments } from "@/hooks/useTeacherAssignments";
 import { useExamsByClass } from "@/hooks/useExam";
 import { useStudentsByClass } from "@/hooks/useStudent";
 import { useEnterResult, useClassResults } from "@/hooks/useResult";
+import { downloadExamResultPdf } from "@/utils/examResultPdf";
 
 const COLORS = {
   primary: "#5B21B6",
@@ -1136,6 +1138,34 @@ const { data: studentsData, isLoading: studentsLoading } =
   }, [students, lockedIds]);
 
   /* =====================================================
+     DOWNLOAD RESULT (PDF) — one file, whole assigned
+     class/section, one row per student. Reuses data already
+     loaded on this page, no extra API call.
+  ===================================================== */
+
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+
+  const handleDownloadPdf = async () => {
+    if (!selectedExam || !students.length) return;
+
+    setIsDownloadingPdf(true);
+
+    try {
+      await downloadExamResultPdf({
+        examName: selectedExam.examName,
+        className: selectedAssignedClass?.className,
+        sectionName: assignedSections.find((s) => String(s._id) === String(sectionId))?.name,
+        academicYear: selectedExam.academicYear,
+        subjects: examSubjects,
+        students,
+        results,
+      });
+    } finally {
+      setIsDownloadingPdf(false);
+    }
+  };
+
+  /* =====================================================
      RENDER
   ===================================================== */
 
@@ -1435,6 +1465,18 @@ const { data: studentsData, isLoading: studentsLoading } =
                   </Button>
                 </span>
               </Tooltip>
+
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={<PictureAsPdf sx={{ fontSize: 16 }} />}
+                onClick={handleDownloadPdf}
+                disabled={isDownloadingPdf}
+                fullWidth={isMobile}
+                sx={{ textTransform: "none", fontWeight: 700, borderColor: COLORS.primary, color: COLORS.primary }}
+              >
+                {isDownloadingPdf ? "Preparing PDF..." : "Download Result (PDF)"}
+              </Button>
             </Stack>
           </Box>
 

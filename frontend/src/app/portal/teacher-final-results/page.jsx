@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import PortalGuard from "@/components/PortalGuard";
 
@@ -336,31 +336,82 @@ function Weight({ label, value }) {
 
 export default function TeacherClassFinalResultPdfPage() {
   const [classId, setClassId] = useState("");
+  const [sectionId, setSectionId] = useState("");
   const [academicYear, setAcademicYear] = useState(getAcademicYear());
 
   const { data: allClasses = [], isLoading: classesLoading } = useClasses();
   const { data: myAssignments = [], isLoading: assignmentsLoading } = useMyAssignments();
 
-  const myClassOptions = useMemo(() => {
-    const assignedClassIds = new Set(
-      myAssignments
-        .map((a) => String(a?.class?._id || a?.class || ""))
-        .filter(Boolean)
-    );
+  // FIX: naya — pehle sirf class dedupe hota tha, section ka pata hi
+  // nahi chalta tha. Ab same pattern jo portal/teacher-results mein hai
+  // — har class ke saath sirf un sections ki list jinke liye TEACHER
+  // actually assigned hai (TeacherAssignment.section), kisi doosre
+  // teacher ka section kabhi nahi.
+  const myClasses = useMemo(() => {
+    const map = new Map();
 
-    return allClasses.filter((cls) => assignedClassIds.has(String(cls._id)));
-  }, [allClasses, myAssignments]);
+    myAssignments.forEach((assignment) => {
+      const cls = assignment?.class;
+      if (!cls?._id) return;
 
-  const selectedClass = useMemo(
-    () => myClassOptions.find((cls) => String(cls._id) === String(classId)) || null,
-    [myClassOptions, classId]
+      const key = String(cls._id);
+      if (!map.has(key)) {
+        map.set(key, { ...cls, sections: [] });
+      }
+
+      const section = assignment?.section;
+      if (section?._id) {
+        const entry = map.get(key);
+        if (!entry.sections.some((s) => String(s._id) === String(section._id))) {
+          entry.sections.push(section);
+        }
+      }
+    });
+
+    return [...map.values()];
+  }, [myAssignments]);
+
+  const myClassOptions = myClasses;
+
+  const selectedAssignedClass = useMemo(
+    () => myClasses.find((item) => String(item._id) === String(classId)) || null,
+    [myClasses, classId]
   );
+
+  const assignedSections = selectedAssignedClass?.sections || [];
+  const classNeedsSection = Boolean(selectedAssignedClass?.hasSections);
+
+  // Single assigned section auto-picked; multiple requires an explicit
+  // choice; switching classes clears a section that no longer applies.
+  useEffect(() => {
+    if (!classNeedsSection) {
+      if (sectionId) setSectionId("");
+      return;
+    }
+
+    const stillValid = assignedSections.some((s) => String(s._id) === String(sectionId));
+    if (stillValid) return;
+
+    setSectionId(assignedSections.length === 1 ? String(assignedSections[0]._id) : "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [classId, classNeedsSection, assignedSections]);
+
+  const sectionReady = !classNeedsSection || Boolean(sectionId);
+
+  const selectedClass = selectedAssignedClass;
 
   const {
     data: finalResults = [],
     isLoading: finalLoading,
     isError: finalError,
-  } = useClassFinalResults({ classId, academicYear });
+  } = useClassFinalResults(
+    {
+      classId,
+      academicYear,
+      sectionId: sectionId || undefined,
+    },
+    { enabled: sectionReady },
+  );
 
   const halfYearlyExamId = finalResults[0]?.sourceExams?.find((e) => e.examCategory === "HALF_YEARLY")?._id;
   const annualExamId = finalResults[0]?.sourceExams?.find((e) => e.examCategory === "ANNUAL")?._id;
@@ -371,7 +422,12 @@ export default function TeacherClassFinalResultPdfPage() {
   const loading =
     classesLoading ||
     assignmentsLoading ||
-    (Boolean(classId) && Boolean(academicYear) && (finalLoading || halfLoading || annualLoading));
+    (Boolean(classId) &&
+      sectionReady &&
+      Boolean(academicYear) &&
+      (finalLoading || halfLoading || annualLoading));
+
+  const canDownload = Boolean(classId) && sectionReady && Boolean(academicYear) && finalResults.length > 0;
 
   return (
     <PortalGuard allowedRoles={["TEACHER", "ADMIN"]}>
@@ -385,7 +441,10 @@ export default function TeacherClassFinalResultPdfPage() {
             select
             label="Class"
             value={classId}
-            onChange={(e) => setClassId(e.target.value)}
+            onChange={(e) => {
+              setClassId(e.target.value);
+              setSectionId("");
+            }}
             size="small"
             sx={{ minWidth: 220 }}
           >
@@ -401,6 +460,34 @@ export default function TeacherClassFinalResultPdfPage() {
             ))}
           </TextField>
 
+          {/* FIX: naya — sirf wo sections dikhte hain jinke liye ye
+              teacher actually assigned hai, kabhi poori class ki list
+              nahi. Ek teacher jo ek hi class ke multiple sections padhata
+              hai, ab unmein se ek section chun ke uski alag report-card
+              batch print kar sakta hai. */}
+          {classNeedsSection && (
+            <TextField
+              select
+              label="Section"
+              value={sectionId}
+              onChange={(e) => setSectionId(e.target.value)}
+              size="small"
+              disabled={!assignedSections.length}
+              sx={{ minWidth: 160 }}
+            >
+              {!assignedSections.length && (
+                <MenuItem value="" disabled>
+                  No section assigned
+                </MenuItem>
+              )}
+              {assignedSections.map((section) => (
+                <MenuItem key={section._id} value={section._id}>
+                  {section.name}
+                </MenuItem>
+              ))}
+            </TextField>
+          )}
+
           <TextField
             label="Academic Year"
             value={academicYear}
@@ -415,7 +502,7 @@ export default function TeacherClassFinalResultPdfPage() {
           <Button
             variant="contained"
             startIcon={<Download />}
-            disabled={!classId || !academicYear || finalResults.length === 0}
+            disabled={!canDownload}
             onClick={() => window.print()}
             sx={{ backgroundColor: COLORS.primary, "&:hover": { backgroundColor: COLORS.primaryDark } }}
           >
@@ -425,7 +512,7 @@ export default function TeacherClassFinalResultPdfPage() {
           <Button
             variant="outlined"
             startIcon={<Print />}
-            disabled={!classId || !academicYear || finalResults.length === 0}
+            disabled={!canDownload}
             onClick={() => window.print()}
           >
             Print
@@ -441,13 +528,23 @@ export default function TeacherClassFinalResultPdfPage() {
           </Box>
         )}
 
-        {classId && loading && (
+        {classId && !sectionReady && (
+          <Box sx={{ p: 5, textAlign: "center" }}>
+            <Typography fontWeight={800} color={COLORS.muted}>
+              {assignedSections.length
+                ? "Select a section to view its final results"
+                : "You have no assigned section in this class"}
+            </Typography>
+          </Box>
+        )}
+
+        {classId && sectionReady && loading && (
           <Box sx={{ display: "flex", justifyContent: "center", py: 6 }}>
             <CircularProgress />
           </Box>
         )}
 
-        {classId && !loading && finalError && (
+        {classId && sectionReady && !loading && finalError && (
           <Box sx={{ p: 5, textAlign: "center" }}>
             <Typography fontWeight={800} color={COLORS.danger}>
               Unable to load final results for this class
@@ -455,7 +552,7 @@ export default function TeacherClassFinalResultPdfPage() {
           </Box>
         )}
 
-        {classId && !loading && !finalError && finalResults.length === 0 && (
+        {classId && sectionReady && !loading && !finalError && finalResults.length === 0 && (
           <Box sx={{ p: 5, textAlign: "center" }}>
             <Typography fontWeight={800}>
               No final results generated yet for this class / academic year
@@ -464,7 +561,7 @@ export default function TeacherClassFinalResultPdfPage() {
         )}
 
         {/* REPORT CARDS — one A4 page per student */}
-        {classId && !loading && !finalError && finalResults.length > 0 && (
+        {classId && sectionReady && !loading && !finalError && finalResults.length > 0 && (
           <Box className="pdf-page">
             {finalResults.map((finalResult) => {
               const studentId = finalResult?.student?._id || finalResult?.student;

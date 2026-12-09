@@ -52,21 +52,27 @@ export function useGenerateFinalResults() {
 // GET CLASS FINAL RESULTS
 // =====================================================
 
-export function useClassFinalResults({
-  classId,
-  academicYear,
-} = {}) {
+export function useClassFinalResults(
+  {
+    classId,
+    academicYear,
+    sectionId,
+  } = {},
+  options = {},
+) {
   return useQuery({
     queryKey: [
       "class-final-results",
       classId,
       academicYear || "",
+      sectionId || "",
     ],
 
     queryFn: async () => {
       const res = await getClassFinalResults({
         classId,
         academicYear,
+        sectionId,
       });
 
       return res.data.data;
@@ -74,7 +80,8 @@ export function useClassFinalResults({
 
     enabled:
       !!classId &&
-      !!academicYear,
+      !!academicYear &&
+      options.enabled !== false,
 
     staleTime: 1000 * 60 * 2,
   });

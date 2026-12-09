@@ -118,6 +118,23 @@ export const updateExam = async ({ examId, payload }) => {
 };
 
 // =====================================================
+// COPY EXAM TO ANOTHER CLASS
+// =====================================================
+
+export const copyExam = async ({ examId, payload }) => {
+  if (!examId) {
+    throw new Error("Exam ID is required");
+  }
+
+  const { data } = await api.post(
+    `/exams/${examId}/copy`,
+    payload
+  );
+
+  return data;
+};
+
+// =====================================================
 // DELETE EXAM
 // =====================================================
 

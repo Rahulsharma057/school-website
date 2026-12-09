@@ -27,6 +27,7 @@ import {
 import { Assessment, DoneAll, PublishedWithChanges } from "@mui/icons-material";
 
 import { useClasses } from "@/hooks/useClasses";
+import { useSectionsByClass } from "@/hooks/useSections";
 import { useSchoolExams } from "@/hooks/useExam";
 import { useGenerateFinalResults, useClassFinalResults, usePublishFinalResults } from "@/hooks/useFinalResult";
 
@@ -34,12 +35,23 @@ const PURPLE = "#7c3aed";
 
 export default function FinalResultsPage() {
   const [classId, setClassId] = useState("");
+  const [sectionId, setSectionId] = useState("");
   const [academicYear, setAcademicYear] = useState(
     `${new Date().getFullYear()}-${new Date().getFullYear() + 1}`
   );
   const [selectedExamIds, setSelectedExamIds] = useState([]);
 
   const { data: classes = [], isLoading: classesLoading } = useClasses();
+
+  // FIX: naya — Section filter. FinalResult generation/authorization
+  // khud class-wide hi rehta hai (ADMIN/PRINCIPAL/SUPER_ADMIN policy
+  // unchanged), ye sirf VIEW ko ek section tak narrow karta hai — jaise
+  // admin/results page mein already hota hai.
+  const selectedClassForSections = classes.find((c) => c._id === classId);
+  const classHasSections = Boolean(selectedClassForSections?.hasSections);
+  const { data: sections = [], isLoading: sectionsLoading } = useSectionsByClass(
+    classHasSections ? classId : undefined,
+  );
 
   const { data: examsData, isLoading: examsLoading } = useSchoolExams(classId, { academicYear });
   const exams = useMemo(() => examsData?.data || examsData?.exams || [], [examsData]);
@@ -53,7 +65,7 @@ export default function FinalResultsPage() {
   const {
     data: finalResults = [],
     isLoading: finalResultsLoading,
-  } = useClassFinalResults({ classId, academicYear });
+  } = useClassFinalResults({ classId, academicYear, sectionId: sectionId || undefined });
 
   const toggleExam = (examId) => {
     setSelectedExamIds((prev) => (prev.includes(examId) ? prev.filter((id) => id !== examId) : [...prev, examId]));
@@ -121,6 +133,7 @@ export default function FinalResultsPage() {
               value={classId}
               onChange={(e) => {
                 setClassId(e.target.value);
+                setSectionId("");
                 setSelectedExamIds([]);
               }}
               disabled={classesLoading}
@@ -135,6 +148,31 @@ export default function FinalResultsPage() {
                 </MenuItem>
               ))}
             </TextField>
+
+            {/* FIX: naya — Section filter (view-only; generation stays
+                class-wide for admin/principal/super-admin, unchanged). */}
+            {classHasSections ? (
+              <TextField
+                select
+                size="small"
+                label="Section (optional)"
+                value={sectionId}
+                onChange={(e) => setSectionId(e.target.value)}
+                disabled={sectionsLoading}
+                sx={{ minWidth: { sm: 160 } }}
+              >
+                <MenuItem value="">All Sections</MenuItem>
+                {sections.map((s) => (
+                  <MenuItem key={s._id} value={s._id}>
+                    {s.name}
+                  </MenuItem>
+                ))}
+              </TextField>
+            ) : (
+              classId && (
+                <Chip size="small" label="No sections for this class" variant="outlined" />
+              )
+            )}
 
             <TextField
               size="small"
@@ -308,6 +346,7 @@ export default function FinalResultsPage() {
                 <TableHead>
                   <TableRow sx={{ bgcolor: "#faf5ff" }}>
                     <TableCell sx={{ fontWeight: 800, fontSize: 12.5 }}>Student</TableCell>
+                    <TableCell sx={{ fontWeight: 800, fontSize: 12.5 }}>Section</TableCell>
                     <TableCell sx={{ fontWeight: 800, fontSize: 12.5 }}>Total</TableCell>
                     <TableCell sx={{ fontWeight: 800, fontSize: 12.5 }}>Percentage</TableCell>
                     <TableCell sx={{ fontWeight: 800, fontSize: 12.5 }}>Grade</TableCell>
@@ -319,6 +358,7 @@ export default function FinalResultsPage() {
                   {finalResults.map((result) => (
                     <TableRow key={result._id} hover>
                       <TableCell sx={{ fontWeight: 600 }}>{result.student?.name || "Unknown"}</TableCell>
+                      <TableCell>{result.studentProfile?.section?.name || "—"}</TableCell>
                       <TableCell>
                         {result.totalObtained}/{result.totalMax}
                       </TableCell>

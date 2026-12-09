@@ -14,6 +14,7 @@ const {
   getExamById,
   updateExam,
   deleteExam,
+  copyExam,
   getCollegeSemesterStructure,
 } = require("../controllers/examController");
 
@@ -138,6 +139,27 @@ router.put(
     "PRINCIPAL"
   ),
   updateExam
+);
+
+/* =========================================================
+   COPY EXAM TO ANOTHER CLASS
+   POST /api/v1/exams/:id/copy
+
+   IMPORTANT:
+   Keep this AFTER "/:id" GET (different method, no conflict) and
+   BEFORE nothing in particular — Express matches by method + full
+   path shape, so "/:id/copy" never collides with "/:id".
+========================================================= */
+
+router.post(
+  "/:id/copy",
+  authMiddleware,
+  allowRoles(
+    "SUPER_ADMIN",
+    "ADMIN",
+    "PRINCIPAL"
+  ),
+  copyExam
 );
 
 /* =========================================================

@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 
 const Exam = require("../models/Exam");
+const Class = require("../models/Class");
 const asyncHandler = require("../helpers/asyncHandler");
 const ApiResponse = require("../helpers/ApiResponse");
 const { resolveAcademicSessionId } = require("../utils/resolveAcademicSession");
@@ -893,6 +894,186 @@ exports.updateExam = asyncHandler(async (req, res) => {
   const updatedExam = await exam.save();
 
   return res.json(new ApiResponse(200, updatedExam, "Exam updated successfully"));
+});
+
+// =====================================================
+// COPY EXAM TO ANOTHER CLASS
+// =====================================================
+// FIX: naya feature — pehle ek hi exam structure (subjects/marks/
+// passing/weightage) doosri class ke liye chahiye to admin ko sab
+// kuch manually dobara type karna padta tha. Ab ek existing SCHOOL
+// exam ka structure ek target class ke liye clone ho sakta hai.
+//
+// Jo copy hota hai: examCategory, periodName, syllabus, subjects
+// (components/maxMarks/passingMarks/weightage sab), calculationMethod,
+// passingType/passingPercentage, weightage, resultContribution, isFinal.
+//
+// Jo KABHI copy nahi hota: koi bhi student marks, Result/FinalResult
+// record, enteredBy/updatedBy history, source exam ki _id/status.
+// Naya exam hamesha fresh _id, status DRAFT, aur apne naye
+// startDate/endDate (null) ke saath banta hai — source exam bilkul
+// touch nahi hota.
+//
+// Sirf school (class-based) exams ke liye — college/semester exams
+// ka copy scope mein nahi (semester-structure/program-wise validation
+// alag hai, future enhancement ke liye chhoda hai).
+exports.copyExam = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  if (!isValidObjectId(id)) return res.status(400).json(new ApiResponse(400, null, "Invalid exam ID"));
+
+  const sourceExam = await Exam.findById(id);
+  if (!sourceExam) return res.status(404).json(new ApiResponse(404, null, "Exam not found"));
+
+  if (sourceExam.institutionType !== "SCHOOL" || !sourceExam.class) {
+    return res.status(400).json(new ApiResponse(400, null, "Only school class exams can be copied"));
+  }
+
+  const { targetClassId, examName, academicYear, academicSessionId } = req.body;
+
+  if (!targetClassId || !isValidObjectId(targetClassId)) {
+    return res.status(400).json(new ApiResponse(400, null, "Valid targetClassId is required"));
+  }
+
+  const [sourceClass, targetClass] = await Promise.all([
+    Class.findById(sourceExam.class).select("school"),
+    Class.findById(targetClassId).select("school status"),
+  ]);
+
+  if (!targetClass) return res.status(404).json(new ApiResponse(404, null, "Target class not found"));
+
+  if (targetClass.status !== "ACTIVE") {
+    return res.status(400).json(new ApiResponse(400, null, "Target class is not active"));
+  }
+
+  // FIX: ensure target class belongs to the same school as the source
+  // exam's class — prevents an exam structure from one School document
+  // being copied into a class belonging to a different School document.
+  if (
+    sourceClass?.school &&
+    targetClass.school &&
+    String(sourceClass.school) !== String(targetClass.school)
+  ) {
+    return res.status(400).json(new ApiResponse(400, null, "Target class belongs to a different school"));
+  }
+
+  const resolvedExamName = examName && String(examName).trim()
+    ? String(examName).trim()
+    : sourceExam.examName;
+  const resolvedAcademicYear = academicYear && String(academicYear).trim()
+    ? String(academicYear).trim()
+    : sourceExam.academicYear;
+
+  // Same validation pipeline createExam uses — a copy can never produce
+  // an exam that create() itself wouldn't have allowed.
+  const examError = validateExam({
+    examName: resolvedExamName,
+    academicYear: resolvedAcademicYear,
+    institutionType: "SCHOOL",
+    examCategory: sourceExam.examCategory,
+    classId: targetClassId,
+    passingPercentage: sourceExam.passingPercentage,
+    startDate: null,
+    endDate: null,
+    syllabusType: sourceExam.syllabusType,
+    calculationMethod: sourceExam.calculationMethod,
+    passingType: sourceExam.passingType,
+    status: "DRAFT",
+  });
+  if (examError) return res.status(400).json(new ApiResponse(400, null, examError));
+
+  const combinationError = validateResultCombinationFields({
+    weightage: sourceExam.weightage,
+    resultContribution: sourceExam.resultContribution,
+    isFinal: sourceExam.isFinal,
+  });
+  if (combinationError) return res.status(400).json(new ApiResponse(400, null, combinationError));
+
+  const siblingError = await validateSiblingCombination({
+    institutionType: "SCHOOL",
+    classId: targetClassId,
+    programId: null,
+    semester: null,
+    academicYear: resolvedAcademicYear,
+    weightage: sourceExam.weightage,
+    resultContribution: sourceExam.resultContribution,
+    isFinal: sourceExam.isFinal,
+  });
+  if (siblingError) return res.status(400).json(new ApiResponse(400, null, siblingError));
+
+  const examCodeError = await validateExamCodeUniqueness({
+    examCode: sourceExam.examCode,
+    institutionType: "SCHOOL",
+    classId: targetClassId,
+    programId: null,
+    semester: null,
+    academicYear: resolvedAcademicYear,
+  });
+  if (examCodeError) return res.status(400).json(new ApiResponse(400, null, examCodeError));
+
+  const duplicateCategoryError = await validateDuplicateCategory({
+    institutionType: "SCHOOL",
+    classId: targetClassId,
+    programId: null,
+    semester: null,
+    academicYear: resolvedAcademicYear,
+    examCategory: sourceExam.examCategory,
+    periodName: sourceExam.periodName,
+  });
+  if (duplicateCategoryError) return res.status(400).json(new ApiResponse(400, null, duplicateCategoryError));
+
+  // Deep-clone subjects (and their components) off the source exam —
+  // re-validated/re-normalized through the exact same functions
+  // createExam uses, never read from req.body, so student marks/results
+  // (which live on separate Result/FinalResult documents keyed by this
+  // exam's _id) are structurally impossible to drag along.
+  const clonedSubjects = sourceExam.subjects.map((subject) => {
+    const plain = subject.toObject ? subject.toObject() : subject;
+    return {
+      ...plain,
+      components: Array.isArray(plain.components)
+        ? plain.components.map((component) => ({ ...component }))
+        : [],
+    };
+  });
+
+  const subjectError = validateSubjects(clonedSubjects);
+  if (subjectError) return res.status(400).json(new ApiResponse(400, null, subjectError));
+
+  const normalizedSubjects = clonedSubjects.map(normalizeSubject);
+
+  const resolvedAcademicSessionObjectId = await resolveAcademicSessionId({
+    academicSessionId,
+    academicYear: resolvedAcademicYear,
+  });
+
+  const newExam = await Exam.create({
+    examName: resolvedExamName,
+    examCode: sourceExam.examCode || "",
+    academicYear: resolvedAcademicYear,
+    academicSession: resolvedAcademicSessionObjectId,
+    institutionType: "SCHOOL",
+    class: targetClassId,
+    program: null,
+    semester: null,
+    totalSemesters: null,
+    examCategory: sourceExam.examCategory,
+    periodName: sourceExam.periodName,
+    syllabusType: sourceExam.syllabusType,
+    syllabusDescription: sourceExam.syllabusDescription,
+    subjects: normalizedSubjects,
+    calculationMethod: sourceExam.calculationMethod,
+    passingType: sourceExam.passingType,
+    passingPercentage: sourceExam.passingPercentage,
+    weightage: sourceExam.weightage,
+    resultContribution: sourceExam.resultContribution,
+    isFinal: sourceExam.isFinal,
+    status: "DRAFT",
+    startDate: null,
+    endDate: null,
+    createdBy: req.user?._id || null,
+  });
+
+  return res.status(201).json(new ApiResponse(201, newExam, "Exam copied successfully"));
 });
 
 // =====================================================

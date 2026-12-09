@@ -26,13 +26,14 @@ import {
   useTheme,
 } from "@mui/material";
 
-import { Assessment, CheckCircle, DoneAll, Save, School } from "@mui/icons-material";
+import { Assessment, CheckCircle, DoneAll, PictureAsPdf, Save, School } from "@mui/icons-material";
 
 import { useClasses } from "@/hooks/useClasses";
 import { useSectionsByClass } from "@/hooks/useSections";
 import { useExamsByClass } from "@/hooks/useExam";
 import { useStudentsByClass } from "@/hooks/useStudent";
 import { useEnterResult, useClassResults } from "@/hooks/useResult";
+import { downloadExamResultPdf } from "@/utils/examResultPdf";
 
 const COLORS = {
   primary: "#5B21B6",
@@ -246,6 +247,31 @@ const getExistingComponentValue = (
 
   const savedCount = useMemo(() => Object.values(savedIds).filter(Boolean).length, [savedIds]);
 
+  // FIX: naya — ek click mein pure selected class/section ke saare
+  // students ka is exam ka result ek single PDF file mein download ho
+  // jaata hai (jo students ka marks abhi nahi bhara, unke liye "Not
+  // Entered" dikhta hai — koi silently skip nahi hota). Already-loaded
+  // `students`/`results` data reuse karta hai, koi extra API call nahi.
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+
+  const handleDownloadPdf = async () => {
+    if (!selectedExam || !students.length) return;
+    setIsDownloadingPdf(true);
+    try {
+      await downloadExamResultPdf({
+        examName: selectedExam.examName,
+        className: selectedClassForSections?.className,
+        sectionName: sections.find((s) => s._id === sectionId)?.name,
+        academicYear: selectedExam.academicYear,
+        subjects: selectedExam.subjects || [],
+        students,
+        results,
+      });
+    } finally {
+      setIsDownloadingPdf(false);
+    }
+  };
+
   return (
     <PageContainer>
       {/* HEADER */}
@@ -297,7 +323,7 @@ const getExistingComponentValue = (
               ))}
             </Select>
 
-            {classHasSections && (
+            {classHasSections ? (
               <Select
                 displayEmpty
                 size="small"
@@ -312,6 +338,18 @@ const getExistingComponentValue = (
                   <MenuItem key={s._id} value={s._id}>{s.name}</MenuItem>
                 ))}
               </Select>
+            ) : (
+              // FIX: naya — jab class ke sections hi nahi hote, pehle
+              // yahan kuch bhi nahi dikhta tha (dropdown gayab, no
+              // acknowledgment) — look-and-feel se "kuch missing hai"
+              // jaisa lagta tha. Ab explicit state dikhata hai.
+              classId && (
+                <Chip
+                  size="small"
+                  label="No sections for this class"
+                  sx={{ alignSelf: { xs: "flex-start", sm: "center" }, color: COLORS.textMuted }}
+                />
+              )
             )}
 
             <Select
@@ -378,6 +416,18 @@ const getExistingComponentValue = (
                 sx={btnSaveAll}
               >
                 {savingAll ? "Saving All..." : "Save All"}
+              </Button>
+
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={<PictureAsPdf sx={{ fontSize: 16 }} />}
+                onClick={handleDownloadPdf}
+                disabled={isDownloadingPdf}
+                fullWidth={isMobile}
+                sx={{ textTransform: "none", fontWeight: 700, borderColor: COLORS.primary, color: COLORS.primary }}
+              >
+                {isDownloadingPdf ? "Preparing PDF..." : "Download Result (PDF)"}
               </Button>
             </Stack>
           </Box>

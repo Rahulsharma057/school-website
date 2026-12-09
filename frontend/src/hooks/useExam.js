@@ -16,6 +16,7 @@ import {
   getExamById,
   updateExam,
   deleteExam,
+  copyExam,
 } from "@/services/examService";
 
 import { toast } from "react-toastify";
@@ -323,6 +324,39 @@ export const useUpdateExam = () => {
         getErrorMessage(
           error,
           "Failed to update exam"
+        )
+      );
+    },
+  });
+};
+
+// =====================================================
+// COPY TO ANOTHER CLASS
+// =====================================================
+
+export const useCopyExam = () => {
+  const queryClient =
+    useQueryClient();
+
+  return useMutation({
+    mutationFn: copyExam,
+
+    onSuccess: (response) => {
+      queryClient.invalidateQueries({
+        queryKey: examKeys.all,
+      });
+
+      toast.success(
+        response?.message ||
+          "Exam copied successfully"
+      );
+    },
+
+    onError: (error) => {
+      toast.error(
+        getErrorMessage(
+          error,
+          "Failed to copy exam"
         )
       );
     },
