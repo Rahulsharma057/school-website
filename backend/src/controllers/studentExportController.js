@@ -1,4 +1,5 @@
 const XLSX = require("xlsx");
+const mongoose = require("mongoose");
 
 const StudentProfile = require("../models/StudentProfile");
 
@@ -39,17 +40,81 @@ const formatDate = (date) => {
 
 exports.exportStudents = asyncHandler(async (req, res) => {
   // ====================================================
+  // FILTERS
+  //
+  // FIX: naya — pehle ye query params (classId/sectionId/status/
+  // institutionType/search) silently ignore ho jaate the aur export
+  // hamesha HAR student de deta tha, chahe frontend/caller ne koi bhi
+  // filter bheja ho. Ab getAllStudents jaisa hi filtering lagti hai,
+  // taaki admin ek specific class/section ka export le sake.
+  // ====================================================
+
+  const { classId = "", sectionId = "", status = "", institutionType = "", search = "" } = req.query;
+
+  const filter = {};
+
+  if (classId) {
+    if (!mongoose.Types.ObjectId.isValid(classId)) {
+      return res.status(400).json(new ApiResponse(400, null, "Invalid class ID"));
+    }
+    filter.class = classId;
+  }
+
+  if (sectionId) {
+    if (!mongoose.Types.ObjectId.isValid(sectionId)) {
+      return res.status(400).json(new ApiResponse(400, null, "Invalid section ID"));
+    }
+    filter.section = sectionId;
+  }
+
+  if (status) {
+    filter.status = status;
+  }
+
+  if (institutionType) {
+    if (!["SCHOOL", "COLLEGE"].includes(institutionType)) {
+      return res
+        .status(400)
+        .json(new ApiResponse(400, null, "institutionType must be SCHOOL or COLLEGE"));
+    }
+    filter.institutionType = institutionType;
+  }
+
+  if (search.trim()) {
+    const User = require("../models/User");
+    const term = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = new RegExp(term, "i");
+
+    const matchingUsers = await User.find({
+      role: "STUDENT",
+      $or: [{ name: regex }, { email: regex }],
+    })
+      .select("_id")
+      .lean();
+
+    filter.$or = [
+      { rollNumber: regex },
+      { admissionNumber: regex },
+      { user: { $in: matchingUsers.map((user) => user._id) } },
+    ];
+  }
+
+  // ====================================================
   // GET STUDENTS
   // ====================================================
 
-  const students = await StudentProfile.find({})
+  const students = await StudentProfile.find(filter)
     .populate(
       "user",
       "name email role isActive createdAt updatedAt"
     )
     .populate(
       "class",
-      "className section classTeacher"
+      "className classTeacher"
+    )
+    .populate(
+      "section",
+      "name"
     )
     .populate(
       "program",
@@ -155,8 +220,12 @@ exports.exportStudents = asyncHandler(async (req, res) => {
         student.class?.className
       ),
 
+      // FIX: Class has no `section` field — sections are separate
+      // Section documents (StudentProfile.section). The old
+      // `student.class?.section` always read undefined, so every
+      // exported row showed a blank Section no matter what.
       "Section": value(
-        student.class?.section
+        student.section?.name
       ),
 
       // =================================================
@@ -376,50 +445,79 @@ exports.exportStudents = asyncHandler(async (req, res) => {
   });
 
   // ====================================================
-  // CREATE WORKBOOK
+  // AUTO COLUMN WIDTH (per-sheet — each sheet gets its own widths
+  // sized off its own rows)
   // ====================================================
 
-  const worksheet = XLSX.utils.json_to_sheet(rows);
+  const applyColumnWidths = (worksheet, sheetRows) => {
+    const headers = Object.keys(sheetRows[0]);
 
-  // ====================================================
-  // AUTO COLUMN WIDTH
-  // ====================================================
+    worksheet["!cols"] = headers.map((header) => {
+      let maxLength = header.length;
 
-  const headers = Object.keys(rows[0]);
+      for (const row of sheetRows) {
+        const cellValue = String(row[header] ?? "");
+        maxLength = Math.max(maxLength, cellValue.length);
+      }
 
-  worksheet["!cols"] = headers.map((header) => {
-    let maxLength = header.length;
+      return {
+        wch: Math.min(Math.max(maxLength + 2, 12), 40),
+      };
+    });
+  };
 
-    for (const row of rows) {
-      const cellValue = String(
-        row[header] ?? ""
-      );
-
-      maxLength = Math.max(
-        maxLength,
-        cellValue.length
-      );
-    }
-
-    return {
-      wch: Math.min(
-        Math.max(maxLength + 2, 12),
-        40
-      ),
-    };
-  });
-
-  // ====================================================
-  // CREATE WORKBOOK
-  // ====================================================
+  // Excel sheet names: max 31 chars, no : \ / ? * [ ]
+  const sanitizeSheetName = (name) =>
+    (String(name || "Sheet").replace(/[:\\/?*[\]]/g, "-").trim() || "Sheet").slice(0, 31);
 
   const workbook = XLSX.utils.book_new();
 
-  XLSX.utils.book_append_sheet(
-    workbook,
-    worksheet,
-    "Students"
-  );
+  // ====================================================
+  // FIX: naya — jab koi specific classId filter nahi diya gaya (i.e.
+  // "All classes"), ek hi sheet mein saari classes ke students mix
+  // ho jaate the. Ab is case mein workbook mein HAR CLASS ki apni
+  // alag sheet banti hai (ek hi .xlsx file ke andar) — admin ko ek
+  // click mein saari classes ka data milta hai, class-wise separated.
+  // classId filter diya ho to pehle jaisa hi single sheet rehta hai.
+  // ====================================================
+
+  if (classId) {
+    const worksheet = XLSX.utils.json_to_sheet(rows);
+    applyColumnWidths(worksheet, rows);
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Students");
+  } else {
+    const groupKeyFor = (student) => {
+      if (student.class?.className) return student.class.className;
+      if (student.program?.name) return `College - ${student.program.name}`;
+      return "Unassigned";
+    };
+
+    const groups = new Map();
+
+    students.forEach((student, index) => {
+      const key = groupKeyFor(student);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(rows[index]);
+    });
+
+    const usedNames = new Set();
+
+    for (const [key, groupRows] of groups.entries()) {
+      let sheetName = sanitizeSheetName(key);
+      let suffix = 1;
+
+      while (usedNames.has(sheetName.toLowerCase())) {
+        suffix += 1;
+        sheetName = sanitizeSheetName(`${key}-${suffix}`);
+      }
+
+      usedNames.add(sheetName.toLowerCase());
+
+      const worksheet = XLSX.utils.json_to_sheet(groupRows);
+      applyColumnWidths(worksheet, groupRows);
+      XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
+    }
+  }
 
   // ====================================================
   // WRITE BUFFER

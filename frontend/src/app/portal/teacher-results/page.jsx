@@ -28,6 +28,7 @@ import {
   Typography,
   Checkbox,
   FormControlLabel,
+  IconButton,
   useMediaQuery,
   useTheme,
 } from "@mui/material";
@@ -44,13 +45,14 @@ import {
   SearchRounded,
   WarningAmberRounded,
   PersonOffRounded,
+  Description,
 } from "@mui/icons-material";
 
 import { useMyAssignments } from "@/hooks/useTeacherAssignments";
 import { useExamsByClass } from "@/hooks/useExam";
 import { useStudentsByClass } from "@/hooks/useStudent";
 import { useEnterResult, useClassResults } from "@/hooks/useResult";
-import { downloadExamResultPdf } from "@/utils/examResultPdf";
+import { downloadExamResultPdf, downloadStudentExamReportCard } from "@/utils/examResultPdf";
 
 const COLORS = {
   primary: "#5B21B6",
@@ -1166,6 +1168,35 @@ const { data: studentsData, isLoading: studentsLoading } =
   };
 
   /* =====================================================
+     DOWNLOAD REPORT CARD (PDF) — one student, this one exam.
+     Same idea as the final-result report card, for a regular exam.
+  ===================================================== */
+
+  const [downloadingReportCardId, setDownloadingReportCardId] = useState("");
+
+  const handleDownloadReportCard = async (student) => {
+    if (!selectedExam) return;
+
+    const studentId = getStudentId(student);
+
+    setDownloadingReportCardId(studentId);
+
+    try {
+      await downloadStudentExamReportCard({
+        examName: selectedExam.examName,
+        className: selectedAssignedClass?.className,
+        sectionName: assignedSections.find((s) => String(s._id) === String(sectionId))?.name,
+        academicYear: selectedExam.academicYear,
+        subjects: examSubjects,
+        student,
+        result: getExistingStudentResult(studentId),
+      });
+    } finally {
+      setDownloadingReportCardId("");
+    }
+  };
+
+  /* =====================================================
      RENDER
   ===================================================== */
 
@@ -1736,6 +1767,12 @@ const { data: studentsData, isLoading: studentsLoading } =
                                         size="small"
                                         type="number"
                                         label={componentName}
+                                        // FIX: naya — label kabhi shrink nahi hota jab tak
+                                        // field focused na ho, isliye typed value label ke
+                                        // peeche/upar overlap kar jaata tha (especially itne
+                                        // narrow box mein). shrink: true label ko hamesha top
+                                        // par rakhta hai.
+                                        InputLabelProps={{ shrink: true }}
                                         value={isAbsent ? "" : value}
                                         disabled={isDisabled || isAbsent}
                                         error={overMax}
@@ -1759,8 +1796,9 @@ const { data: studentsData, isLoading: studentsLoading } =
                                           min: 0,
                                           max: component?.maxMarks,
                                           "aria-label": `${name} - ${componentName}`,
-                                          style: { textAlign: "center", width: 44 },
+                                          style: { textAlign: "center", width: 48 },
                                         }}
+                                        sx={{ width: 64 }}
                                       />
                                     );
                                   })}
@@ -1782,6 +1820,7 @@ const { data: studentsData, isLoading: studentsLoading } =
                                 size="small"
                                 type="number"
                                 label="Marks"
+                                InputLabelProps={{ shrink: true }}
                                 value={isAbsent ? "" : simpleValue}
                                 disabled={isDisabled || isAbsent}
                                 error={overMax}
@@ -1807,6 +1846,7 @@ const { data: studentsData, isLoading: studentsLoading } =
                                   "aria-label": `${name} - ${getSubjectName(subject)}`,
                                   style: { textAlign: "center", width: 60 },
                                 }}
+                                sx={{ width: 80 }}
                               />
                             </TableCell>
                           );
@@ -1836,33 +1876,44 @@ const { data: studentsData, isLoading: studentsLoading } =
                         </TableCell>
 
                         <TableCell align="right">
-                          {isLocked ? (
-                            <Button
-                              size="small"
-                              variant="outlined"
-                              startIcon={<EditRounded sx={{ fontSize: 16 }} />}
-                              onClick={() => handleEdit(studentId)}
-                              disabled={savingAll}
-                              sx={btnEdit}
-                            >
-                              Edit
-                            </Button>
-                          ) : (
-                            <Tooltip title={invalidReason || ""}>
-                              <span>
-                                <Button
-                                  size="small"
-                                  variant="contained"
-                                  startIcon={<Save sx={{ fontSize: 16 }} />}
-                                  onClick={() => handleSave(studentId)}
-                                  disabled={isRowSaving || savingAll || Boolean(invalidReason)}
-                                  sx={btnSave}
-                                >
-                                  {isRowSaving ? "..." : "Save"}
-                                </Button>
-                              </span>
+                          <Stack direction="row" spacing={0.5} justifyContent="flex-end" alignItems="center">
+                            <Tooltip title="Download this student's report card for this exam">
+                              <IconButton
+                                size="small"
+                                onClick={() => handleDownloadReportCard(student)}
+                                disabled={downloadingReportCardId === studentId}
+                              >
+                                <Description sx={{ fontSize: 18, color: COLORS.primary }} />
+                              </IconButton>
                             </Tooltip>
-                          )}
+                            {isLocked ? (
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                startIcon={<EditRounded sx={{ fontSize: 16 }} />}
+                                onClick={() => handleEdit(studentId)}
+                                disabled={savingAll}
+                                sx={btnEdit}
+                              >
+                                Edit
+                              </Button>
+                            ) : (
+                              <Tooltip title={invalidReason || ""}>
+                                <span>
+                                  <Button
+                                    size="small"
+                                    variant="contained"
+                                    startIcon={<Save sx={{ fontSize: 16 }} />}
+                                    onClick={() => handleSave(studentId)}
+                                    disabled={isRowSaving || savingAll || Boolean(invalidReason)}
+                                    sx={btnSave}
+                                  >
+                                    {isRowSaving ? "..." : "Save"}
+                                  </Button>
+                                </span>
+                              </Tooltip>
+                            )}
+                          </Stack>
                         </TableCell>
                       </TableRow>
                     );
@@ -2037,6 +2088,7 @@ const { data: studentsData, isLoading: studentsLoading } =
                                     size="small"
                                     type="number"
                                     label={`${componentName} (${component?.maxMarks ?? 0})`}
+                                    InputLabelProps={{ shrink: true }}
                                     disabled={isDisabled || isAbsent}
                                     error={overMax}
                                     value={isAbsent ? "" : value}
@@ -2074,6 +2126,7 @@ const { data: studentsData, isLoading: studentsLoading } =
                                     size="small"
                                     type="number"
                                     label={`Marks (${subject?.maxMarks ?? 0})`}
+                                    InputLabelProps={{ shrink: true }}
                                     disabled={isDisabled || isAbsent}
                                     error={overMax}
                                     value={isAbsent ? "" : value}
@@ -2113,31 +2166,42 @@ const { data: studentsData, isLoading: studentsLoading } =
                       </Typography>
                     )}
 
-                    {isLocked ? (
-                      <Button
-                        fullWidth
-                        size="small"
-                        variant="outlined"
-                        startIcon={<EditRounded sx={{ fontSize: 16 }} />}
-                        onClick={() => handleEdit(studentId)}
-                        disabled={savingAll}
-                        sx={btnEdit}
-                      >
-                        Edit
-                      </Button>
-                    ) : (
-                      <Button
-                        fullWidth
-                        size="small"
-                        variant="contained"
-                        startIcon={<Save sx={{ fontSize: 16 }} />}
-                        onClick={() => handleSave(studentId)}
-                        disabled={isRowSaving || savingAll || Boolean(invalidReason)}
-                        sx={btnSave}
-                      >
-                        {isRowSaving ? "Saving..." : "Save"}
-                      </Button>
-                    )}
+                    <Stack direction="row" spacing={1}>
+                      {isLocked ? (
+                        <Button
+                          fullWidth
+                          size="small"
+                          variant="outlined"
+                          startIcon={<EditRounded sx={{ fontSize: 16 }} />}
+                          onClick={() => handleEdit(studentId)}
+                          disabled={savingAll}
+                          sx={btnEdit}
+                        >
+                          Edit
+                        </Button>
+                      ) : (
+                        <Button
+                          fullWidth
+                          size="small"
+                          variant="contained"
+                          startIcon={<Save sx={{ fontSize: 16 }} />}
+                          onClick={() => handleSave(studentId)}
+                          disabled={isRowSaving || savingAll || Boolean(invalidReason)}
+                          sx={btnSave}
+                        >
+                          {isRowSaving ? "Saving..." : "Save"}
+                        </Button>
+                      )}
+                      <Tooltip title="Download report card">
+                        <IconButton
+                          size="small"
+                          onClick={() => handleDownloadReportCard(student)}
+                          disabled={downloadingReportCardId === studentId}
+                        >
+                          <Description sx={{ fontSize: 18, color: COLORS.primary }} />
+                        </IconButton>
+                      </Tooltip>
+                    </Stack>
                   </Box>
                 );
               })}

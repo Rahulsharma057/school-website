@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 
 const documentUpload = require("../middlewares/documentUpload");
+const studentExcelUpload = require("../middlewares/studentExcelUpload");
 const authMiddleware = require("../middlewares/authMiddleware");
 const allowRoles = require("../middlewares/roleMiddleware");
 
@@ -19,6 +20,9 @@ const {
   deleteMyTeacherDocument,
   uploadMyTeacherProfilePhoto,
 } = require("../controllers/teacherController");
+
+const { importTeachers } = require("../controllers/teacherImportController");
+const { exportTeachers } = require("../controllers/teacherExportController");
 
 const ADMIN_ROLES = ["SUPER_ADMIN", "ADMIN", "PRINCIPAL"];
 
@@ -117,6 +121,23 @@ router.delete(
 // ======================================================
 
 router.get("/", authMiddleware, allowRoles(...ADMIN_ROLES, "ACCOUNTANT"), getAllTeachers);
+
+// ======================================================
+// IMPORT / EXPORT TEACHERS (EXCEL)
+// SUPER_ADMIN / ADMIN / PRINCIPAL
+// Placed before the "/:teacherId" routes below — "export" would
+// otherwise be swallowed as a :teacherId param.
+// ======================================================
+
+router.post(
+  "/import",
+  authMiddleware,
+  allowRoles(...ADMIN_ROLES),
+  studentExcelUpload.single("file"),
+  importTeachers,
+);
+
+router.get("/export", authMiddleware, allowRoles(...ADMIN_ROLES), exportTeachers);
 
 // ======================================================
 // GET TEACHER BY ID

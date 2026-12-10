@@ -68,13 +68,13 @@ export default function AdminLayout({
           pt: {
             xs: "84px",
             sm: "88px",
-            md: "94px",
+            md: "64px",
           },
 
           px: {
             xs: 1.5,
-            sm: 2,
-            md: 3,
+            sm: 1,
+            md: 1,
           },
 
           overflowX: "hidden",

@@ -593,8 +593,28 @@ export default function ExamsPage() {
   };
 
   // Subject master se select hone par subjectName/subjectCode auto-fill
+  //
+  // FIX: naya — same subject do alag rows mein select ho jaata tha,
+  // koi feedback nahi milta tha jab tak submit pe backend's
+  // validateSubjects() 400 na de deta. Ab yahin turant reject hota hai
+  // (row ka purana value wapas rakh dete hain) aur dropdown mein wo
+  // subject jo kisi doosri row mein already liya hua hai disabled bhi
+  // dikhta hai (neeche MenuItem rendering mein).
   const handleSubjectSelect = (index, subjectId) => {
+    const alreadyUsed = form.subjects.some(
+      (s, i) => i !== index && s.subject === subjectId,
+    );
+
+    if (alreadyUsed) {
+      const selected = subjects.find((s) => s._id === subjectId);
+      setFormError(
+        `"${selected?.name || "This subject"}" is already added to this exam — each subject can only be added once`,
+      );
+      return;
+    }
+
     const selected = subjects.find((s) => s._id === subjectId);
+    setFormError("");
     setForm((prev) => {
       const updatedSubjects = [...prev.subjects];
       updatedSubjects[index] = {
@@ -751,6 +771,25 @@ export default function ExamsPage() {
         "Please select a subject (from the dropdown) for every subject row",
       );
       return;
+    }
+
+    // FIX: naya — defense-in-depth. handleSubjectSelect/MenuItem disable
+    // already prevent picking a duplicate from the UI, but this still
+    // catches it at submit time (e.g. a stale/edited row) instead of
+    // relying only on the backend's 400 response.
+    {
+      const seen = new Set();
+      const dup = form.subjects.find((s) => {
+        if (seen.has(s.subject)) return true;
+        seen.add(s.subject);
+        return false;
+      });
+      if (dup) {
+        setFormError(
+          `"${dup.subjectName || "This subject"}" is added more than once — each subject can only be added once`,
+        );
+        return;
+      }
     }
 
     // FIX: direct-marks subjects ke liye maxMarks required; component
@@ -1685,11 +1724,22 @@ export default function ExamsPage() {
                                   No subjects found — create one first
                                 </MenuItem>
                               ) : (
-                                subjects.map((s) => (
-                                  <MenuItem key={s._id} value={s._id}>
-                                    {s.name} {s.code ? `(${s.code})` : ""}
-                                  </MenuItem>
-                                ))
+                                subjects.map((s) => {
+                                  const usedElsewhere = form.subjects.some(
+                                    (sub, i) =>
+                                      i !== subjectIndex && sub.subject === s._id,
+                                  );
+                                  return (
+                                    <MenuItem
+                                      key={s._id}
+                                      value={s._id}
+                                      disabled={usedElsewhere}
+                                    >
+                                      {s.name} {s.code ? `(${s.code})` : ""}
+                                      {usedElsewhere ? " — already added" : ""}
+                                    </MenuItem>
+                                  );
+                                })
                               )}
                             </TextField>
                           </Grid>

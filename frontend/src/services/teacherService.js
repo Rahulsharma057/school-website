@@ -55,6 +55,31 @@ export const getAllTeachers = () => {
 };
 
 // ======================================================
+// ADMIN - IMPORT TEACHERS FROM EXCEL
+// ======================================================
+
+export const importTeachers = (formData) => {
+  return api.post("/teachers/import", formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+};
+
+// ======================================================
+// ADMIN - EXPORT TEACHERS TO EXCEL
+// ======================================================
+
+export const exportTeachers = (params = {}) => {
+  return api.get("/teachers/export", {
+    params: {
+      ...(params.search?.trim() ? { search: params.search.trim() } : {}),
+      ...(params.schoolId ? { schoolId: params.schoolId } : {}),
+      ...(params.status ? { status: params.status } : {}),
+    },
+    responseType: "blob",
+  });
+};
+
+// ======================================================
 // GET TEACHER BY ID
 // ======================================================
 

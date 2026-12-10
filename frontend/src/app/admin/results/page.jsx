@@ -22,18 +22,21 @@ import {
   Typography,
   Checkbox,
   FormControlLabel,
+  IconButton,
+  Tooltip,
   useMediaQuery,
   useTheme,
 } from "@mui/material";
 
-import { Assessment, CheckCircle, DoneAll, PictureAsPdf, Save, School } from "@mui/icons-material";
+import { Assessment, CheckCircle, DoneAll, PictureAsPdf, Save, School, Description } from "@mui/icons-material";
 
 import { useClasses } from "@/hooks/useClasses";
 import { useSectionsByClass } from "@/hooks/useSections";
 import { useExamsByClass } from "@/hooks/useExam";
 import { useStudentsByClass } from "@/hooks/useStudent";
 import { useEnterResult, useClassResults } from "@/hooks/useResult";
-import { downloadExamResultPdf } from "@/utils/examResultPdf";
+import { downloadExamResultPdf, downloadStudentExamReportCard } from "@/utils/examResultPdf";
+import ExcelResultImportExport from "@/components/ExcelResultImportExport";
 
 const COLORS = {
   primary: "#5B21B6",
@@ -128,27 +131,43 @@ export default function ResultsPage() {
     setSavedIds((prev) => ({ ...prev, [studentId]: false }));
   };
 
+  // FIX: naya — exam ka subject ya to "components" (Theory+Practical
+  // etc., har ek apna maxMarks) use karta hai, ya "direct marks" mode
+  // (sirf ek maxMarks, components: []) — Exam model dono support karta
+  // hai (see admin/exams' Components vs Direct Marks toggle). Ye page
+  // pehle SIRF component mode handle karta tha: `(s.components ||
+  // []).map(...)` kisi bhi direct-marks subject ke liye hamesha khali
+  // array deta, matlab us subject ka marks-entry input hi kabhi render
+  // nahi hota tha. Ab dono mode handle hote hain — exact same pattern
+  // jo portal/teacher-results already use karta hai.
   const buildMarksPayload = (studentId) => {
     if (!selectedExam) return [];
     const isAbsent = Boolean(absentMap[studentId]);
 
-    return selectedExam.subjects.map((s) => ({
-      subject: s.subject,
-      status: isAbsent ? "ABSENT" : "PRESENT",
-      components: (s.components || []).map((c) => ({
-        component: c.name,
-        marksObtained: isAbsent ? 0 : Number(marksForm[studentId]?.[s.subject]?.[c.name] || 0),
-      })),
-    }));
+    return selectedExam.subjects.map((s) => {
+      const components = Array.isArray(s.components) ? s.components : [];
+
+      if (components.length > 0) {
+        return {
+          subject: s.subject,
+          status: isAbsent ? "ABSENT" : "PRESENT",
+          components: components.map((c) => ({
+            component: c.name,
+            marksObtained: isAbsent ? 0 : Number(marksForm[studentId]?.[s.subject]?.[c.name] || 0),
+          })),
+        };
+      }
+
+      return {
+        subject: s.subject,
+        status: isAbsent ? "ABSENT" : "PRESENT",
+        marksObtained: isAbsent ? 0 : Number(marksForm[studentId]?.[s.subject]?.Marks || 0),
+      };
+    });
   };
 
-const getExistingComponentValue = (
-  studentId,
-  subjectId,
-  componentName
-) => {
-  try {
-    if (!studentId) return "";
+  const findExistingSubjectMark = (studentId, subjectId) => {
+    if (!studentId) return null;
 
     const safeResults = Array.isArray(results) ? results : [];
 
@@ -167,22 +186,29 @@ const getExistingComponentValue = (
       );
     });
 
-    if (!existingResult) return "";
+    if (!existingResult) return null;
 
     const marks = Array.isArray(existingResult?.marks)
       ? existingResult.marks
       : [];
 
-    // FIX: was matching `m.subject` (a real Subject ObjectId on the
-    // saved Result) against `subjectName` (a free-text string) — never
-    // matched, so a previously-saved mark never pre-filled into the
-    // form on reload. Matches against the subject id now.
-    const subjectMark = marks.find(
-      (m) =>
-        m &&
-        m.subject &&
-        String(m.subject?._id || m.subject) === String(subjectId)
+    return (
+      marks.find(
+        (m) =>
+          m &&
+          m.subject &&
+          String(m.subject?._id || m.subject) === String(subjectId)
+      ) || null
     );
+  };
+
+const getExistingComponentValue = (
+  studentId,
+  subjectId,
+  componentName
+) => {
+  try {
+    const subjectMark = findExistingSubjectMark(studentId, subjectId);
 
     if (!subjectMark) return "";
 
@@ -202,7 +228,6 @@ const getExistingComponentValue = (
     console.error("RESULT VALUE ERROR:", {
       error,
       studentId,
-      subjectName,
       componentName,
       results,
     });
@@ -210,6 +235,18 @@ const getExistingComponentValue = (
     return "";
   }
 };
+
+  // FIX: naya — direct-marks (no components) subjects ke liye existing
+  // saved value, same tareeke se jaise component-mode ke liye upar.
+  const getExistingSimpleSubjectValue = (studentId, subjectId) => {
+    try {
+      const subjectMark = findExistingSubjectMark(studentId, subjectId);
+      return subjectMark?.marksObtained ?? "";
+    } catch (error) {
+      console.error("RESULT VALUE ERROR:", { error, studentId, results });
+      return "";
+    }
+  };
   const handleSave = (studentId) => {
     if (!selectedExam) return;
     setSavingIds((prev) => ({ ...prev, [studentId]: true }));
@@ -269,6 +306,36 @@ const getExistingComponentValue = (
       });
     } finally {
       setIsDownloadingPdf(false);
+    }
+  };
+
+  // FIX: naya — ek single student ka, is single exam ka report card
+  // (final-result report card jaisa, lekin kisi bhi regular exam ke
+  // liye) — ek click se us student ki row se hi download ho jaata hai.
+  // Already-loaded `results` se us student ka Result dhoondh leta hai.
+  const [downloadingReportCardId, setDownloadingReportCardId] = useState("");
+
+  const handleDownloadReportCard = async (stu) => {
+    if (!selectedExam) return;
+    const studentId = getStudentId(stu);
+    const studentResult = (Array.isArray(results) ? results : []).find((r) => {
+      const resultStudentId = r?.student?._id ?? r?.studentId?._id ?? r?.studentId ?? null;
+      return resultStudentId && String(resultStudentId) === String(studentId);
+    });
+
+    setDownloadingReportCardId(studentId);
+    try {
+      await downloadStudentExamReportCard({
+        examName: selectedExam.examName,
+        className: selectedClassForSections?.className,
+        sectionName: sections.find((s) => s._id === sectionId)?.name,
+        academicYear: selectedExam.academicYear,
+        subjects: selectedExam.subjects || [],
+        student: stu,
+        result: studentResult,
+      });
+    } finally {
+      setDownloadingReportCardId("");
     }
   };
 
@@ -391,6 +458,18 @@ const getExistingComponentValue = (
       {classId && sectionReady && !studentsLoading && !students.length && <EmptyState title="No students found" subtitle="This class/section doesn't have any students yet." />}
       {classId && sectionReady && students.length > 0 && !examId && <EmptyState title="Select an exam" subtitle="Choose an exam above to enter or view marks." />}
 
+      {/* EXCEL IMPORT / EXPORT — same component portal/teacher-results
+          already uses; backend's /results/template and /results/bulk
+          routes already allow SUPER_ADMIN/ADMIN/PRINCIPAL, this page
+          just never surfaced the UI for it. */}
+      {selectedExam && students.length > 0 && (
+        <ExcelResultImportExport
+          examId={examId}
+          examName={selectedExam.examName}
+          subjects={selectedExam.subjects || []}
+        />
+      )}
+
       {/* RESULTS */}
       {selectedExam && students.length > 0 && (
         <Paper elevation={0} sx={cardSx}>
@@ -476,36 +555,72 @@ const getExistingComponentValue = (
                           <Checkbox size="small" checked={isAbsent} onChange={() => toggleAbsent(studentId)} />
                         </TableCell>
 
-                        {selectedExam.subjects.map((s) => (
-                          <TableCell key={s.subjectName}>
-                            <Stack direction="row" spacing={0.75}>
-                              {(s.components || []).map((c) => (
-                                <TextField
-                                  key={c.name}
-                                  size="small"
-                                  type="number"
-                                  label={c.name}
-                                  disabled={isAbsent}
-                                  defaultValue={getExistingComponentValue(studentId, s.subject, c.name)}
-                                  onChange={(e) => handleMarkChange(studentId, s.subject, c.name, e.target.value)}
-                                  inputProps={{ min: 0, max: c.maxMarks, style: { textAlign: "center", width: 44 } }}
-                                />
-                              ))}
-                            </Stack>
-                          </TableCell>
-                        ))}
+                        {selectedExam.subjects.map((s) => {
+                          const hasComponents = Array.isArray(s.components) && s.components.length > 0;
+                          return (
+                            <TableCell key={s.subjectName}>
+                              <Stack direction="row" spacing={0.75}>
+                                {hasComponents ? (
+                                  s.components.map((c) => (
+                                    <TextField
+                                      key={c.name}
+                                      size="small"
+                                      type="number"
+                                      label={c.name}
+                                      // FIX: naya — label kabhi shrink nahi hota tha jab
+                                      // tak field focused na ho, isliye typed value label
+                                      // ke peeche/upar overlap kar jaata tha (especially
+                                      // itne narrow box mein). shrink: true label ko hamesha
+                                      // top par rakhta hai — same fix jo app mein date/time
+                                      // fields ke liye already use hoti hai.
+                                      InputLabelProps={{ shrink: true }}
+                                      disabled={isAbsent}
+                                      defaultValue={getExistingComponentValue(studentId, s.subject, c.name)}
+                                      onChange={(e) => handleMarkChange(studentId, s.subject, c.name, e.target.value)}
+                                      inputProps={{ min: 0, max: c.maxMarks, style: { textAlign: "center", width: 48 } }}
+                                      sx={{ width: 64 }}
+                                    />
+                                  ))
+                                ) : (
+                                  <TextField
+                                    size="small"
+                                    type="number"
+                                    label="Marks"
+                                    InputLabelProps={{ shrink: true }}
+                                    disabled={isAbsent}
+                                    defaultValue={getExistingSimpleSubjectValue(studentId, s.subject)}
+                                    onChange={(e) => handleMarkChange(studentId, s.subject, "Marks", e.target.value)}
+                                    inputProps={{ min: 0, max: s.maxMarks, style: { textAlign: "center", width: 60 } }}
+                                    sx={{ width: 80 }}
+                                  />
+                                )}
+                              </Stack>
+                            </TableCell>
+                          );
+                        })}
 
                         <TableCell align="right">
-                          <Button
-                            size="small"
-                            variant={isSaved ? "outlined" : "contained"}
-                            startIcon={isSaved ? <CheckCircle sx={{ fontSize: 16 }} /> : <Save sx={{ fontSize: 16 }} />}
-                            onClick={() => handleSave(studentId)}
-                            disabled={isRowSaving || savingAll}
-                            sx={isSaved ? btnSaved : btnSave}
-                          >
-                            {isRowSaving ? "..." : isSaved ? "Saved" : "Save"}
-                          </Button>
+                          <Stack direction="row" spacing={0.5} justifyContent="flex-end">
+                            <Tooltip title="Download this student's report card for this exam">
+                              <IconButton
+                                size="small"
+                                onClick={() => handleDownloadReportCard(stu)}
+                                disabled={downloadingReportCardId === studentId}
+                              >
+                                <Description sx={{ fontSize: 18, color: COLORS.primary }} />
+                              </IconButton>
+                            </Tooltip>
+                            <Button
+                              size="small"
+                              variant={isSaved ? "outlined" : "contained"}
+                              startIcon={isSaved ? <CheckCircle sx={{ fontSize: 16 }} /> : <Save sx={{ fontSize: 16 }} />}
+                              onClick={() => handleSave(studentId)}
+                              disabled={isRowSaving || savingAll}
+                              sx={isSaved ? btnSaved : btnSave}
+                            >
+                              {isRowSaving ? "..." : isSaved ? "Saved" : "Save"}
+                            </Button>
+                          </Stack>
                         </TableCell>
                       </TableRow>
                     );
@@ -538,40 +653,69 @@ const getExistingComponentValue = (
                       sx={{ mb: 1 }}
                     />
 
-                    {selectedExam.subjects.map((s) => (
-                      <Box key={s.subjectName} sx={{ mb: 1.25 }}>
-                        <Typography variant="caption" fontWeight={700} sx={{ display: "block", mb: 0.5 }}>
-                          {s.subjectName} (max {s.maxMarks})
-                        </Typography>
-                        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                          {(s.components || []).map((c) => (
-                            <TextField
-                              key={c.name}
-                              size="small"
-                              type="number"
-                              label={`${c.name} (${c.maxMarks})`}
-                              disabled={isAbsent}
-                              defaultValue={getExistingComponentValue(studentId, s.subject, c.name)}
-                              onChange={(e) => handleMarkChange(studentId, s.subject, c.name, e.target.value)}
-                              inputProps={{ min: 0, max: c.maxMarks }}
-                              sx={{ width: "calc(50% - 4px)" }}
-                            />
-                          ))}
-                        </Stack>
-                      </Box>
-                    ))}
+                    {selectedExam.subjects.map((s) => {
+                      const hasComponents = Array.isArray(s.components) && s.components.length > 0;
+                      return (
+                        <Box key={s.subjectName} sx={{ mb: 1.25 }}>
+                          <Typography variant="caption" fontWeight={700} sx={{ display: "block", mb: 0.5 }}>
+                            {s.subjectName} (max {s.maxMarks})
+                          </Typography>
+                          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                            {hasComponents ? (
+                              s.components.map((c) => (
+                                <TextField
+                                  key={c.name}
+                                  size="small"
+                                  type="number"
+                                  label={`${c.name} (${c.maxMarks})`}
+                                  InputLabelProps={{ shrink: true }}
+                                  disabled={isAbsent}
+                                  defaultValue={getExistingComponentValue(studentId, s.subject, c.name)}
+                                  onChange={(e) => handleMarkChange(studentId, s.subject, c.name, e.target.value)}
+                                  inputProps={{ min: 0, max: c.maxMarks }}
+                                  sx={{ width: "calc(50% - 4px)" }}
+                                />
+                              ))
+                            ) : (
+                              <TextField
+                                size="small"
+                                type="number"
+                                label={`Marks (${s.maxMarks})`}
+                                InputLabelProps={{ shrink: true }}
+                                disabled={isAbsent}
+                                defaultValue={getExistingSimpleSubjectValue(studentId, s.subject)}
+                                onChange={(e) => handleMarkChange(studentId, s.subject, "Marks", e.target.value)}
+                                inputProps={{ min: 0, max: s.maxMarks }}
+                                sx={{ width: "calc(50% - 4px)" }}
+                              />
+                            )}
+                          </Stack>
+                        </Box>
+                      );
+                    })}
 
-                    <Button
-                      fullWidth
-                      size="small"
-                      variant={isSaved ? "outlined" : "contained"}
-                      startIcon={isSaved ? <CheckCircle sx={{ fontSize: 16 }} /> : <Save sx={{ fontSize: 16 }} />}
-                      onClick={() => handleSave(studentId)}
-                      disabled={isRowSaving || savingAll}
-                      sx={isSaved ? btnSaved : btnSave}
-                    >
-                      {isRowSaving ? "Saving..." : isSaved ? "Saved" : "Save"}
-                    </Button>
+                    <Stack direction="row" spacing={1}>
+                      <Button
+                        fullWidth
+                        size="small"
+                        variant={isSaved ? "outlined" : "contained"}
+                        startIcon={isSaved ? <CheckCircle sx={{ fontSize: 16 }} /> : <Save sx={{ fontSize: 16 }} />}
+                        onClick={() => handleSave(studentId)}
+                        disabled={isRowSaving || savingAll}
+                        sx={isSaved ? btnSaved : btnSave}
+                      >
+                        {isRowSaving ? "Saving..." : isSaved ? "Saved" : "Save"}
+                      </Button>
+                      <Tooltip title="Download report card">
+                        <IconButton
+                          size="small"
+                          onClick={() => handleDownloadReportCard(stu)}
+                          disabled={downloadingReportCardId === studentId}
+                        >
+                          <Description sx={{ fontSize: 18, color: COLORS.primary }} />
+                        </IconButton>
+                      </Tooltip>
+                    </Stack>
                   </Box>
                 );
               })}

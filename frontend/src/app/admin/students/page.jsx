@@ -3409,6 +3409,29 @@ export default function StudentsPage() {
   const exportStudentsMutation = useExportStudents();
   const excelInputRef = useRef(null);
 
+  // FIX: naya — Import/Export dono ab ek class (aur, class mein
+  // sections hon to, section) choose karne de sakte hain. Export mein
+  // ye sirf us class/section tak result filter kar deta hai. Import
+  // mein ye sirf fallback hai — Excel ki apni "Class Name"/"Section"
+  // column ab bhi row-level override kar sakti hai (multi-class sheet
+  // ke liye), lekin agar ek class choose kar li gayi hai to Excel mein
+  // wo columns bharne ki zaroorat nahi padti.
+  const [excelClassId, setExcelClassId] = useState("");
+  const [excelSectionId, setExcelSectionId] = useState("");
+
+  // FIX: naya — import ke baad sirf ek generic toast dikhta tha, kiska
+  // naam successfully add hua aur kiska kyun fail hua wo kahin nahi
+  // dikhta tha. Ab poora row-by-row breakdown (names included) is
+  // dialog mein saaf dikhta hai.
+  const [importResult, setImportResult] = useState(null);
+
+  const excelSelectedClass = classes.find((c) => c._id === excelClassId) || null;
+  const excelClassHasSections = Boolean(excelSelectedClass?.hasSections);
+
+  const { data: excelSections = [], isLoading: excelSectionsLoading } = useSectionsByClass(
+    excelClassHasSections ? excelClassId : undefined,
+  );
+
   const handleExcelImport = (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -3421,12 +3444,21 @@ export default function StudentsPage() {
 
     const formData = new FormData();
     formData.append("file", file);
-    importStudentsMutation.mutate(formData);
+    if (excelClassId) formData.append("classId", excelClassId);
+    if (excelClassHasSections && excelSectionId) {
+      formData.append("sectionId", excelSectionId);
+    }
+    importStudentsMutation.mutate(formData, {
+      onSuccess: (res) => setImportResult(res?.data?.data || null),
+    });
     event.target.value = "";
   };
 
   const handleExcelExport = () => {
-    exportStudentsMutation.mutate({});
+    exportStudentsMutation.mutate({
+      classId: excelClassId || undefined,
+      sectionId: excelClassHasSections ? excelSectionId || undefined : undefined,
+    });
   };
 
   const handleReactivate = (student) => reactivate(student._id);
@@ -3476,26 +3508,61 @@ export default function StudentsPage() {
 
             <input ref={excelInputRef} type="file" accept=".xlsx,.xls" hidden onChange={handleExcelImport} />
 
-            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-              <Button
-                variant="outlined"
-                startIcon={<UploadFileOutlinedIcon />}
-                onClick={() => excelInputRef.current?.click()}
-                disabled={importStudentsMutation.isPending}
-                sx={{ textTransform: "none", fontWeight: 600, borderRadius: 2 }}
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center">
+              <TextField
+                select
+                size="small"
+                label="Class (for Import/Export)"
+                value={excelClassId}
+                onChange={(e) => { setExcelClassId(e.target.value); setExcelSectionId(""); }}
+                sx={{ minWidth: 180 }}
               >
-                {importStudentsMutation.isPending ? "Importing..." : "Import Excel"}
-              </Button>
+                <MenuItem value="">All classes</MenuItem>
+                {classes.map((c) => (
+                  <MenuItem key={c._id} value={c._id}>{c.className}</MenuItem>
+                ))}
+              </TextField>
 
-              <Button
-                variant="outlined"
-                startIcon={<DownloadOutlinedIcon />}
-                onClick={handleExcelExport}
-                disabled={exportStudentsMutation.isPending}
-                sx={{ textTransform: "none", fontWeight: 600, borderRadius: 2 }}
-              >
-                {exportStudentsMutation.isPending ? "Exporting..." : "Export Excel"}
-              </Button>
+              {excelClassHasSections && (
+                <TextField
+                  select
+                  size="small"
+                  label="Section"
+                  value={excelSectionId}
+                  onChange={(e) => setExcelSectionId(e.target.value)}
+                  disabled={excelSectionsLoading}
+                  sx={{ minWidth: 140 }}
+                >
+                  <MenuItem value="">All sections</MenuItem>
+                  {excelSections.map((s) => (
+                    <MenuItem key={s._id} value={s._id}>{s.name}</MenuItem>
+                  ))}
+                </TextField>
+              )}
+
+              <Tooltip title={excelClassId ? "Only this class/section's students will be imported/exported" : "Import/export covers every class — Excel must then include its own Class Name/Section columns"}>
+                <Button
+                  variant="outlined"
+                  startIcon={<UploadFileOutlinedIcon />}
+                  onClick={() => excelInputRef.current?.click()}
+                  disabled={importStudentsMutation.isPending}
+                  sx={{ textTransform: "none", fontWeight: 600, borderRadius: 2 }}
+                >
+                  {importStudentsMutation.isPending ? "Importing..." : "Import Excel"}
+                </Button>
+              </Tooltip>
+
+              <Tooltip title={excelClassId ? "Exports just this class/section" : "Exports every class, each in its own sheet inside one Excel file"}>
+                <Button
+                  variant="outlined"
+                  startIcon={<DownloadOutlinedIcon />}
+                  onClick={handleExcelExport}
+                  disabled={exportStudentsMutation.isPending}
+                  sx={{ textTransform: "none", fontWeight: 600, borderRadius: 2 }}
+                >
+                  {exportStudentsMutation.isPending ? "Exporting..." : excelClassId ? "Export Excel" : "Export All (per class)"}
+                </Button>
+              </Tooltip>
 
               <Button
                 variant="contained"
@@ -3575,6 +3642,81 @@ export default function StudentsPage() {
       <DeleteStudentDialog student={deleteCandidate} open={!!deleteCandidate} onClose={() => setDeleteCandidate(null)} />
 
       <MarkLeftDialog student={markLeftCandidate} open={!!markLeftCandidate} onClose={() => setMarkLeftCandidate(null)} />
+
+      <ImportResultDialog result={importResult} onClose={() => setImportResult(null)} />
     </Box>
+  );
+}
+
+// FIX: naya — row-by-row import breakdown, student names included, so
+// it's clear which rows were actually added vs. why a row failed
+// (e.g. "Email already registered" — never a modification of that
+// existing account, just a skipped row).
+function ImportResultDialog({ result, onClose }) {
+  if (!result) return null;
+
+  const { successCount = 0, failedCount = 0, success = [], failed = [] } = result;
+
+  return (
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth PaperProps={{ sx: { borderRadius: 3 } }}>
+      <DialogTitle sx={{ fontWeight: 800 }}>Import Result</DialogTitle>
+      <DialogContent dividers sx={{ maxHeight: 480 }}>
+        <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
+          <Chip color="success" label={`${successCount} added`} size="small" />
+          <Chip color={failedCount ? "error" : "default"} label={`${failedCount} failed`} size="small" />
+        </Stack>
+
+        {success.length > 0 && (
+          <>
+            <Typography variant="subtitle2" fontWeight={800} sx={{ mb: 1 }}>Added</Typography>
+            <Table size="small" sx={{ mb: 2 }}>
+              <TableHead>
+                <TableRow>
+                  <TableCell>Name</TableCell>
+                  <TableCell>Class</TableCell>
+                  <TableCell>Roll No</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {success.map((row, i) => (
+                  <TableRow key={`${row.studentId || i}`}>
+                    <TableCell>{row.name}</TableCell>
+                    <TableCell>{row.className}{row.section ? ` - ${row.section}` : ""}</TableCell>
+                    <TableCell>{row.rollNumber}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </>
+        )}
+
+        {failed.length > 0 && (
+          <>
+            <Typography variant="subtitle2" fontWeight={800} color="error" sx={{ mb: 1 }}>Failed</Typography>
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Row</TableCell>
+                  <TableCell>Name</TableCell>
+                  <TableCell>Reason</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {failed.map((row, i) => (
+                  <TableRow key={`${row.row}-${i}`}>
+                    <TableCell>{row.row}</TableCell>
+                    <TableCell>{row.name || "—"}</TableCell>
+                    <TableCell>{row.error}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} variant="contained">Close</Button>
+      </DialogActions>
+    </Dialog>
   );
 }

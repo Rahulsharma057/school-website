@@ -203,3 +203,169 @@ export async function downloadExamResultPdf({
 
   pdf.save(`${fileName}.pdf`);
 }
+
+// ======================================================
+// SINGLE STUDENT, SINGLE EXAM — "report card" style, one page.
+// Same idea as the final-result report card students already get, but
+// for any regular exam instead of the combined Half-Yearly+Annual one.
+// Reuses already-loaded data (no extra API call) — just the one
+// student's row + their Result doc for this exam.
+// ======================================================
+
+/**
+ * @param {object} opts
+ * @param {string} opts.examName
+ * @param {string} opts.className
+ * @param {string} [opts.sectionName]
+ * @param {string} [opts.academicYear]
+ * @param {Array}  opts.subjects - exam.subjects (subject, subjectName, maxMarks)
+ * @param {object} opts.student  - StudentProfile-shaped (user.name, rollNumber, fatherName)
+ * @param {object} [opts.result] - this student's Result doc for this exam (may be undefined — "Not Entered")
+ */
+export async function downloadStudentExamReportCard({
+  examName,
+  className,
+  sectionName,
+  academicYear,
+  subjects = [],
+  student,
+  result,
+}) {
+  const { default: autoTable } = await import("jspdf-autotable");
+
+  const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const pageWidth = pdf.internal.pageSize.getWidth();
+
+  let y = 16;
+  pdf.setTextColor(0, 0, 0);
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(17);
+  pdf.text(SCHOOL_NAME, pageWidth / 2, y, { align: "center" });
+
+  y += 7;
+  pdf.setFontSize(12.5);
+  pdf.text("EXAMINATION REPORT CARD", pageWidth / 2, y, { align: "center" });
+
+  y += 6;
+  pdf.setFont("helvetica", "normal");
+  pdf.setFontSize(10);
+  const subtitle = [examName || "Exam", academicYear || null].filter(Boolean).join("   |   ");
+  pdf.text(subtitle, pageWidth / 2, y, { align: "center" });
+
+  y += 3;
+  pdf.setLineWidth(0.4);
+  pdf.line(14, y, pageWidth - 14, y);
+
+  const name = student?.user?.name || student?.name || "Unknown";
+  const roll = student?.rollNumber || "—";
+  const father = student?.fatherName || "—";
+  const classLine = `${className || "-"}${sectionName ? ` - ${sectionName}` : ""}`;
+
+  y += 8;
+  pdf.setFontSize(10.5);
+  const col2X = pageWidth / 2 + 4;
+
+  const infoRow = (label, value, x) => {
+    pdf.setFont("helvetica", "bold");
+    pdf.text(`${label}:`, x, y);
+    pdf.setFont("helvetica", "normal");
+    pdf.text(String(value), x + 28, y);
+  };
+
+  infoRow("Student Name", name, 14);
+  infoRow("Class", classLine, col2X);
+  y += 7;
+  infoRow("Father Name", father, 14);
+  infoRow("Roll No", roll, col2X);
+
+  y += 8;
+
+  const subjectRows = subjects.map((subjectDef) => {
+    const mark = result?.marks?.find(
+      (m) => String(m.subject?._id || m.subject) === String(subjectDef.subject),
+    );
+
+    const maxMarks = Number(subjectDef.maxMarks || 0);
+
+    if (!mark) {
+      return [subjectDef.subjectName, maxMarks, "—", "—", "Not Entered"];
+    }
+
+    if (mark.status === "ABSENT") {
+      return [subjectDef.subjectName, maxMarks, "AB", "—", "ABSENT"];
+    }
+
+    const obtained = Number(mark.marksObtained ?? 0);
+    const pct = maxMarks ? (obtained / maxMarks) * 100 : 0;
+
+    return [
+      subjectDef.subjectName,
+      maxMarks,
+      obtained,
+      getGrade(pct),
+      obtained >= Number(subjectDef.passingMarks ?? 0) ? "PASS" : "FAIL",
+    ];
+  });
+
+  autoTable(pdf, {
+    head: [["Subject", "Max Marks", "Marks Obtained", "Grade", "Status"]],
+    body: subjectRows,
+    startY: y,
+    theme: "grid",
+    styles: {
+      font: "helvetica",
+      fontSize: 10,
+      cellPadding: 2.4,
+      halign: "center",
+      valign: "middle",
+      lineColor: [0, 0, 0],
+      lineWidth: 0.1,
+      textColor: [0, 0, 0],
+    },
+    headStyles: { fillColor: [243, 244, 246], textColor: [0, 0, 0], fontStyle: "bold" },
+    columnStyles: { 0: { halign: "left", cellWidth: 55 } },
+    margin: { left: 14, right: 14 },
+  });
+
+  let afterTableY = pdf.lastAutoTable.finalY + 10;
+
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(11);
+
+  const totalMax = result?.totalMax ?? subjects.reduce((sum, s) => sum + Number(s.maxMarks || 0), 0);
+  const totalObtained = result?.totalObtained ?? "—";
+  const percentage = result ? `${Number(result.percentage || 0).toFixed(1)}%` : "—";
+  const overallGrade = result && result.status !== "ABSENT" ? getGrade(result.percentage) : "—";
+  const overallStatus = result?.status || "Not Entered";
+
+  pdf.text(`Total: ${totalObtained} / ${totalMax}`, 14, afterTableY);
+  pdf.text(`Percentage: ${percentage}`, pageWidth / 2, afterTableY, { align: "center" });
+  pdf.text(`Grade: ${overallGrade}`, pageWidth - 14, afterTableY, { align: "right" });
+
+  afterTableY += 9;
+  pdf.setFontSize(13);
+  const statusColor =
+    overallStatus === "PASS" ? [21, 128, 61] : overallStatus === "FAIL" ? [185, 28, 28] : [0, 0, 0];
+  pdf.setTextColor(...statusColor);
+  pdf.text(`Overall Result: ${overallStatus}`, pageWidth / 2, afterTableY, { align: "center" });
+  pdf.setTextColor(0, 0, 0);
+
+  const pageHeight = pdf.internal.pageSize.getHeight();
+  const signatureY = pageHeight - 24;
+  pdf.setFont("helvetica", "normal");
+  pdf.setFontSize(10);
+  pdf.text("_______________________", 14, signatureY);
+  pdf.text("Class Teacher Signature", 14, signatureY + 5);
+  pdf.text("_______________________", pageWidth - 14, signatureY, { align: "right" });
+  pdf.text("Principal Signature", pageWidth - 14, signatureY + 5, { align: "right" });
+
+  const fileName = [
+    sanitizeFileNamePart(name),
+    sanitizeFileNamePart(examName) || "exam",
+    "report_card",
+  ]
+    .filter(Boolean)
+    .join("_");
+
+  pdf.save(`${fileName}.pdf`);
+}

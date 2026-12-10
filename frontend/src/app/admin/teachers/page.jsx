@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import {
   Box,
@@ -52,6 +52,7 @@ import {
   DeleteOutline,
   DescriptionOutlined,
   PersonAddOutlined,
+  DownloadOutlined,
 } from "@mui/icons-material";
 
 import GroupsIcon from "@mui/icons-material/Groups";
@@ -62,6 +63,8 @@ import {
   useUpdateTeacherByAdmin,
   useUploadTeacherDocument,
   useDeleteTeacherDocument,
+  useImportTeachers,
+  useExportTeachers,
 } from "@/hooks/useTeacher";
 
 import { useSchool } from "@/hooks/useSchool";
@@ -907,6 +910,37 @@ export default function TeachersPage() {
   const { mutate: updateTeacher, isPending: updating } = useUpdateTeacherByAdmin();
   const { mutate: uploadDocument, isPending: uploading } = useUploadTeacherDocument();
   const { mutate: deleteDocument, isPending: deletingDocument } = useDeleteTeacherDocument();
+  const importTeachersMutation = useImportTeachers();
+  const exportTeachersMutation = useExportTeachers();
+  const teacherExcelInputRef = useRef(null);
+
+  // FIX: naya — Teachers ke liye bhi Student module jaisa hi Excel
+  // Import/Export add kiya. Import sirf naye teachers CREATE karta hai
+  // (same as student import) — existing teacher kabhi overwrite nahi
+  // hota, duplicate email sirf us row ko fail karta hai.
+  const handleTeacherExcelImport = (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    const fileName = file.name.toLowerCase();
+    if (!fileName.endsWith(".xlsx") && !fileName.endsWith(".xls")) {
+      event.target.value = "";
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("file", file);
+    importTeachersMutation.mutate(formData, {
+      onSuccess: (res) => setTeacherImportResult(res?.data?.data || null),
+    });
+    event.target.value = "";
+  };
+
+  const handleTeacherExcelExport = () => {
+    exportTeachersMutation.mutate({});
+  };
+
+  const [teacherImportResult, setTeacherImportResult] = useState(null);
 const { data: school, isLoading: schoolsLoading } = useSchool();
 const schools = useMemo(() => {
   return school ? [school] : [];
@@ -1059,14 +1093,44 @@ const schools = useMemo(() => {
           </Typography>
         </Box>
 
-        <Button
-          variant="contained"
-          startIcon={<PersonAddOutlined />}
-          onClick={handleOpenCreate}
-          sx={{ textTransform: "none", fontWeight: 700, width: { xs: "100%", sm: "auto" } }}
-        >
-          Create Teacher
-        </Button>
+        <input
+          ref={teacherExcelInputRef}
+          type="file"
+          accept=".xlsx,.xls"
+          hidden
+          onChange={handleTeacherExcelImport}
+        />
+
+        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+          <Button
+            variant="outlined"
+            startIcon={<UploadFileOutlined />}
+            onClick={() => teacherExcelInputRef.current?.click()}
+            disabled={importTeachersMutation.isPending}
+            sx={{ textTransform: "none", fontWeight: 600 }}
+          >
+            {importTeachersMutation.isPending ? "Importing..." : "Import Excel"}
+          </Button>
+
+          <Button
+            variant="outlined"
+            startIcon={<DownloadOutlined />}
+            onClick={handleTeacherExcelExport}
+            disabled={exportTeachersMutation.isPending}
+            sx={{ textTransform: "none", fontWeight: 600 }}
+          >
+            {exportTeachersMutation.isPending ? "Exporting..." : "Export Excel"}
+          </Button>
+
+          <Button
+            variant="contained"
+            startIcon={<PersonAddOutlined />}
+            onClick={handleOpenCreate}
+            sx={{ textTransform: "none", fontWeight: 700, width: { xs: "100%", sm: "auto" } }}
+          >
+            Create Teacher
+          </Button>
+        </Stack>
       </Stack>
 
       {/* TABLE */}
@@ -1273,7 +1337,83 @@ const schools = useMemo(() => {
           </Button>
         </DialogActions>
       </Dialog>
+
+      <TeacherImportResultDialog result={teacherImportResult} onClose={() => setTeacherImportResult(null)} />
     </Box>
+  );
+}
+
+// ======================================================
+// IMPORT RESULT DIALOG — row-by-row breakdown (names included),
+// same pattern as the student importer's result dialog.
+// ======================================================
+
+function TeacherImportResultDialog({ result, onClose }) {
+  if (!result) return null;
+
+  const { successCount = 0, failedCount = 0, success = [], failed = [] } = result;
+
+  return (
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle sx={{ fontWeight: 800 }}>Import Result</DialogTitle>
+      <DialogContent dividers sx={{ maxHeight: 480 }}>
+        <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
+          <Chip color="success" label={`${successCount} added`} size="small" />
+          <Chip color={failedCount ? "error" : "default"} label={`${failedCount} failed`} size="small" />
+        </Stack>
+
+        {success.length > 0 && (
+          <>
+            <Typography variant="subtitle2" fontWeight={800} sx={{ mb: 1 }}>Added</Typography>
+            <Table size="small" sx={{ mb: 2 }}>
+              <TableHead>
+                <TableRow>
+                  <TableCell>Name</TableCell>
+                  <TableCell>Email</TableCell>
+                  <TableCell>School</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {success.map((row, i) => (
+                  <TableRow key={`${row.teacherId || i}`}>
+                    <TableCell>{row.name}</TableCell>
+                    <TableCell>{row.email}</TableCell>
+                    <TableCell>{row.school || "—"}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </>
+        )}
+
+        {failed.length > 0 && (
+          <>
+            <Typography variant="subtitle2" fontWeight={800} color="error" sx={{ mb: 1 }}>Failed</Typography>
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Row</TableCell>
+                  <TableCell>Name</TableCell>
+                  <TableCell>Reason</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {failed.map((row, i) => (
+                  <TableRow key={`${row.row}-${i}`}>
+                    <TableCell>{row.row}</TableCell>
+                    <TableCell>{row.name || "—"}</TableCell>
+                    <TableCell>{row.error}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} variant="contained">Close</Button>
+      </DialogActions>
+    </Dialog>
   );
 }
 

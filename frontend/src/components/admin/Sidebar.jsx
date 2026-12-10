@@ -50,11 +50,11 @@ import ViewListIcon from "@mui/icons-material/ViewList";
 
 import { useAuth } from "@/context/AuthContext";
 
-const DRAWER_WIDTH = 260;
+const DRAWER_WIDTH = 240;
 
 const MOBILE_HEADER_HEIGHT = 60;
 const TABLET_HEADER_HEIGHT = 64;
-const DESKTOP_HEADER_HEIGHT = 70;
+const DESKTOP_HEADER_HEIGHT = 60;
 
 const STAFF_ALL = ["SUPER_ADMIN", "ADMIN", "PRINCIPAL"];
 
@@ -302,7 +302,7 @@ const schoolMenu = [
   },
 
   {
-    title: "Teacher Assignments",
+    title: "Assign Teachers to Classes ",
     path: "/admin/teacher-assignments",
     icon: <AssignmentIndIcon />,
     roles: STAFF_ALL,
@@ -573,8 +573,8 @@ export default function Sidebar({
         ================================================= */}
 
         {visibleSchoolMenu.length > 0 && (
-          <Box sx={{ p: 2 }}>
-            <Typography
+          <Box sx={{ p: 1 }}>
+            {/* <Typography
               variant="caption"
               sx={{
                 pl: 1,
@@ -585,7 +585,7 @@ export default function Sidebar({
             >
               SCHOOL MANAGEMENT
             </Typography>
-
+ */}
             <MenuSection
               items={visibleSchoolMenu}
               pathname={pathname}
@@ -756,7 +756,7 @@ export default function Sidebar({
           >
             {visibleSchoolMenu.length > 0 && (
               <Box sx={{ p: 2 }}>
-                <Typography
+             {/*    <Typography
                   variant="caption"
                   sx={{
                     pl: 1,
@@ -766,7 +766,7 @@ export default function Sidebar({
                   }}
                 >
                   SCHOOL MANAGEMENT
-                </Typography>
+                </Typography> */}
 
                 <MenuSection
                   items={visibleSchoolMenu}

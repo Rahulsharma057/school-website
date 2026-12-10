@@ -352,6 +352,8 @@ export const exportStudents = (params = {}) => {
 
       ...(params.classId ? { classId: params.classId } : {}),
 
+      ...(params.sectionId ? { sectionId: params.sectionId } : {}),
+
       ...(params.status ? { status: params.status } : {}),
 
       ...(params.institutionType

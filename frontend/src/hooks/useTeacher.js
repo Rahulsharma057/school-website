@@ -19,6 +19,8 @@ import {
   uploadMyTeacherDocument,
   deleteMyTeacherDocument,
   uploadMyTeacherProfilePhoto,
+  importTeachers,
+  exportTeachers,
 } from "@/services/teacherService";
 
 import { toast } from "react-toastify";
@@ -337,6 +339,75 @@ export function useUploadMyTeacherProfilePhoto() {
       toast.error(
         error.response?.data?.message || "Failed to upload profile photo",
       );
+    },
+  });
+}
+
+// ======================================================
+// ADMIN - IMPORT TEACHERS FROM EXCEL
+// ======================================================
+
+export function useImportTeachers() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (formData) => importTeachers(formData),
+
+    onSuccess: (res) => {
+      toast.success(res?.data?.message || "Teachers imported successfully");
+
+      queryClient.invalidateQueries({ queryKey: ["teachers"] });
+    },
+
+    onError: (error) => {
+      toast.error(error.response?.data?.message || "Failed to import teachers");
+    },
+  });
+}
+
+// ======================================================
+// ADMIN - EXPORT TEACHERS TO EXCEL
+// ======================================================
+
+export function useExportTeachers() {
+  return useMutation({
+    mutationFn: async (params = {}) => {
+      const res = await exportTeachers(params);
+      const blob = res.data;
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+
+      link.href = url;
+      link.download = "teachers.xlsx";
+
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+
+      return res;
+    },
+
+    onSuccess: () => {
+      toast.success("Teachers Excel downloaded successfully");
+    },
+
+    onError: async (error) => {
+      const data = error?.response?.data;
+
+      if (typeof Blob !== "undefined" && data instanceof Blob) {
+        try {
+          const text = await data.text();
+          const parsed = JSON.parse(text);
+          toast.error(parsed?.message || "Failed to export teachers");
+          return;
+        } catch {
+          // not a JSON blob — fall through to the generic message
+        }
+      }
+
+      toast.error(error.response?.data?.message || "Failed to export teachers");
     },
   });
 }
