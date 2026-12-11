@@ -50,18 +50,18 @@ export default function Header({
           "1px solid #e2e8f0",
 
         height: {
-          xs: 60,
-          sm: 64,
-          md: 70,
+          xs: 48,
+          sm: 51,
+          md: 56,
         },
       }}
     >
       <Toolbar
         sx={{
           minHeight: {
-            xs: "60px !important",
-            sm: "64px !important",
-            md: "70px !important",
+            xs: "48px !important",
+            sm: "51px !important",
+            md: "56px !important",
           },
 
           px: {
@@ -113,8 +113,8 @@ export default function Header({
 
               color: "#475569",
 
-              width: 42,
-              height: 42,
+              width: 34,
+              height: 34,
 
               "&:hover": {
                 bgcolor: "#f1f5f9",
@@ -183,13 +183,13 @@ export default function Header({
                 color: "#64748b",
 
                 width: {
-                  xs: 38,
-                  sm: 40,
+                  xs: 30,
+                  sm: 32,
                 },
 
                 height: {
-                  xs: 38,
-                  sm: 40,
+                  xs: 30,
+                  sm: 32,
                 },
 
                 "&:hover": {
@@ -220,90 +220,92 @@ export default function Header({
 
           {/* USER */}
 
-          <Box
-            sx={{
-              display: "flex",
-              alignItems: "center",
+          
+<Box
+  sx={{
+    display: "flex",
+    alignItems: "center",
+    gap: 1,
+    pl: 1,
+    pr: 0.5,
+    py: 0.4,
+    borderRadius: "8px",
+    transition: "all .2s ease",
+    "&:hover": {
+      bgcolor: "#f1f5f9",
+    },
+  }}
+>
+    
+  {/* USER DETAILS */}
 
-              gap: {
-                xs: 0,
-                sm: 1,
-                md: 1.5,
-              },
-            }}
-          >
-            {/* USER NAME */}
+  <Box
+    sx={{
+      textAlign: "right",
+      display: {
+        xs: "none",
+        md: "flex",
+      },
+      flexDirection: "column",
+      justifyContent: "center",
+      minWidth: 0,
+    }}
+  >
 
-            <Box
-              sx={{
-                textAlign: "right",
+<Typography
+  noWrap
+  sx={{
+    fontSize: 13,
+    fontWeight: 700,
+    color: "#1e293b",
+    lineHeight: 1.4,
+    maxWidth: 150,
+  }}
+>
+  {userName}
+</Typography>
 
-                display: {
-                  xs: "none",
-                  md: "block",
-                },
-              }}
-            >
-              <Typography
-                sx={{
-                  fontSize: "0.875rem",
-                  fontWeight: 600,
+<Typography
+  noWrap
+  sx={{
+    fontSize: 9,
+    fontWeight: 500,
+    color: "#94a3b8",
+    lineHeight: 1,
+    textTransform: "capitalize",
+    mt: "2px",
+  }}
+>
+  {user?.role || "Admin"}
+</Typography>
 
-                  color: "#1e293b",
+  </Box>
 
-                  lineHeight: 1.3,
-                }}
-              >
-                {userName}
-              </Typography>
+  {/* AVATAR */}
 
-              <Typography
-                sx={{
-                  fontSize: "0.75rem",
+<Tooltip title={userName} arrow>
+    <Avatar
+      sx={{
+        width: 35,
+        height: 35,
+        bgcolor: "#eff6ff",
+        color: "#2563eb",
+        fontSize: 13,
+        fontWeight: 700,
+        border: "1px solid #dbeafe",
+        flexShrink: 0,
+        transition: "all .2s ease",
+        "&:hover": {
+          bgcolor: "#dbeafe",
+          transform: "scale(1.04)",
+        },
+      }}
+    >
+      {userInitial}
+    </Avatar>
+  </Tooltip>
+</Box>
 
-                  color: "#64748b",
-
-                  lineHeight: 1.3,
-                }}
-              >
-                {user?.role || "Admin"}
-              </Typography>
-            </Box>
-
-            {/* AVATAR */}
-
-            <Tooltip title={userName}>
-              <Avatar
-                sx={{
-                  width: {
-                    xs: 34,
-                    sm: 36,
-                    md: 38,
-                  },
-
-                  height: {
-                    xs: 34,
-                    sm: 36,
-                    md: 38,
-                  },
-
-                  bgcolor: "#3b82f6",
-
-                  fontSize: {
-                    xs: "0.8rem",
-                    md: "0.9rem",
-                  },
-
-                  fontWeight: 600,
-
-                  border:
-                    "2px solid #eff6ff",
-                }}
-              >
-                {userInitial}
-              </Avatar>
-            </Tooltip>
-          </Box>
 
           {/* DIVIDER */}
 
@@ -350,21 +352,21 @@ export default function Header({
               textTransform: "none",
 
               minWidth: {
-                xs: 38,
-                sm: 42,
-                md: 100,
+                xs: 30,
+                sm: 34,
+                md: 80,
               },
 
               width: {
-                xs: 38,
-                sm: 42,
+                xs: 30,
+                sm: 34,
                 md: "auto",
               },
 
               height: {
-                xs: 38,
-                sm: 38,
-                md: 40,
+                xs: 30,
+                sm: 30,
+                md: 32,
               },
 
               px: {

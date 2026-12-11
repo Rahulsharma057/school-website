@@ -12,6 +12,13 @@
 
 html {
   height: 100%;
+
+  /* Every rem-based size in the app (MUI typography, and the many literal
+     "Xrem" sx overrides used across admin/portal) resolves against this —
+     dropping it to 75% makes 100% browser zoom render exactly as compact
+     as 75% zoom used to look. Unlike CSS zoom, this has no conflict with
+     100vh/100dvh-based layout heights (the Sidebar relies on those). */
+  font-size: 80%;
 }
 
 html,

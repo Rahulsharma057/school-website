@@ -469,6 +469,7 @@ export default function UsersPage() {
             onChange={(e) => handleRoleChange(params.row._id, e.target.value)}
             sx={{ minWidth: 125, "& .MuiSelect-select": { py: 0.7 } }}
           >
+            <MenuItem value="SUPER_ADMIN">Super Admin</MenuItem>
             <MenuItem value="ADMIN">Admin</MenuItem>
             <MenuItem value="PRINCIPAL">Principal</MenuItem>
             <MenuItem value="TEACHER">Teacher</MenuItem>

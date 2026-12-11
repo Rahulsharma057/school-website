@@ -278,7 +278,7 @@ export default function FormsTable({ onEdit }) {
               setPageSize(model.pageSize);
             }}
             disableRowSelectionOnClick
-            getRowHeight={() => 64}
+            getRowHeight={() => 44}
             sx={{
               border: "none",
               "& .MuiDataGrid-columnHeaders": {

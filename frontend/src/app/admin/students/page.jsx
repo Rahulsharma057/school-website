@@ -3541,27 +3541,31 @@ export default function StudentsPage() {
               )}
 
               <Tooltip title={excelClassId ? "Only this class/section's students will be imported/exported" : "Import/export covers every class — Excel must then include its own Class Name/Section columns"}>
-                <Button
-                  variant="outlined"
-                  startIcon={<UploadFileOutlinedIcon />}
-                  onClick={() => excelInputRef.current?.click()}
-                  disabled={importStudentsMutation.isPending}
-                  sx={{ textTransform: "none", fontWeight: 600, borderRadius: 2 }}
-                >
-                  {importStudentsMutation.isPending ? "Importing..." : "Import Excel"}
-                </Button>
+                <span>
+                  <Button
+                    variant="outlined"
+                    startIcon={<UploadFileOutlinedIcon />}
+                    onClick={() => excelInputRef.current?.click()}
+                    disabled={importStudentsMutation.isPending}
+                    sx={{ textTransform: "none", fontWeight: 600, borderRadius: 2 }}
+                  >
+                    {importStudentsMutation.isPending ? "Importing..." : "Import Excel"}
+                  </Button>
+                </span>
               </Tooltip>
 
               <Tooltip title={excelClassId ? "Exports just this class/section" : "Exports every class, each in its own sheet inside one Excel file"}>
-                <Button
-                  variant="outlined"
-                  startIcon={<DownloadOutlinedIcon />}
-                  onClick={handleExcelExport}
-                  disabled={exportStudentsMutation.isPending}
-                  sx={{ textTransform: "none", fontWeight: 600, borderRadius: 2 }}
-                >
-                  {exportStudentsMutation.isPending ? "Exporting..." : excelClassId ? "Export Excel" : "Export All (per class)"}
-                </Button>
+                <span>
+                  <Button
+                    variant="outlined"
+                    startIcon={<DownloadOutlinedIcon />}
+                    onClick={handleExcelExport}
+                    disabled={exportStudentsMutation.isPending}
+                    sx={{ textTransform: "none", fontWeight: 600, borderRadius: 2 }}
+                  >
+                    {exportStudentsMutation.isPending ? "Exporting..." : excelClassId ? "Export Excel" : "Export All (per class)"}
+                  </Button>
+                </span>
               </Tooltip>
 
               <Button

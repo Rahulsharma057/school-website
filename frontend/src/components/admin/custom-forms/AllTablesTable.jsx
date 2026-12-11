@@ -181,7 +181,7 @@ export default function AllTablesTable({ onManageFields }) {
               setPageSize(model.pageSize);
             }}
             disableRowSelectionOnClick
-            getRowHeight={() => 68}
+            getRowHeight={() => 44}
             sx={{
               border: "none",
               "& .MuiDataGrid-columnHeaders": { bgcolor: "#fafafa", borderBottom: "1px solid #e4e4e7" },

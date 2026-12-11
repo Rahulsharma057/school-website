@@ -77,7 +77,7 @@ export default function PaymentsTable() {
             rows={rows}
             columns={columns}
             disableRowSelectionOnClick
-            getRowHeight={() => 56}
+            getRowHeight={() => 40}
             sx={{
               border: "none",
               "& .MuiDataGrid-columnHeaders": { bgcolor: "#fafafa", borderBottom: "1px solid #e4e4e7" },

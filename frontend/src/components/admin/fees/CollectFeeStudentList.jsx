@@ -243,7 +243,7 @@ export default function CollectFeeStudentList() {
               }
               router.push(`/admin/fees/students/${params.row.feeId}`);
             }}
-            getRowHeight={() => 62}
+            getRowHeight={() => 48}
             sx={{
               border: "none",
               cursor: "pointer",

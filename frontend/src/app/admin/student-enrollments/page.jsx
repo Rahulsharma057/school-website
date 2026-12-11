@@ -230,7 +230,7 @@ export default function StudentEnrollmentsPage() {
       {/* =====================================================
           CREATE / EDIT DIALOG
       ===================================================== */}
-      <Dialog open={dialogOpen} onClose={closeDialog} maxWidth="sm" fullWidth>
+      <Dialog open={dialogOpen} onClose={closeDialog} maxWidth="md" fullWidth>
         <DialogTitle>{editing ? "Edit Enrollment" : "Add Enrollment"}</DialogTitle>
         <DialogContent>
           <Box sx={{ mt: 1 }}>

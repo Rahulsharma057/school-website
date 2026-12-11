@@ -469,7 +469,7 @@ export default function DueListTable() {
             onRowClick={(params) => {
               router.push(`/admin/fees/students/${params.id}`);
             }}
-            getRowHeight={() => 60}
+            getRowHeight={() => 48}
             sx={{
               border: "none",
               cursor: "pointer",

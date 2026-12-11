@@ -14,6 +14,8 @@ import {
   Switch,
   FormControlLabel,
   MenuItem,
+  Grid,
+  Stack,
 } from "@mui/material";
 
 import { useState, useEffect } from "react";
@@ -253,69 +255,77 @@ export default function MenuDialog({
           onChange={handleChange}
         />
 
-        <TextField
-          fullWidth
-          margin="normal"
-          label="URL"
-          name="url"
-          value={form.url}
-          onChange={handleChange}
-        />
-
-        <TextField
-          fullWidth
-          margin="normal"
-          label="Icon"
-          name="icon"
-          value={form.icon}
-          onChange={handleChange}
-        />
-
-        <TextField
-          select
-          fullWidth
-          margin="normal"
-          label="Target"
-          name="target"
-          value={form.target}
-          onChange={handleChange}
-        >
-          <MenuItem value="_self">Same Tab</MenuItem>
-
-          <MenuItem value="_blank">New Tab</MenuItem>
-        </TextField>
-
-        <TextField
-          fullWidth
-          type="number"
-          margin="normal"
-          label="Order"
-          name="order"
-          value={form.order}
-          onChange={handleChange}
-        />
-
-        <FormControlLabel
-          control={
-            <Switch
-              checked={form.visible}
-              name="visible"
+        <Grid container spacing={2} sx={{ mt: 1 }}>
+          <Grid item xs={12} sm={6}>
+            <TextField
+              fullWidth
+              label="URL"
+              name="url"
+              value={form.url}
               onChange={handleChange}
             />
-          }
-          label="Visible"
-        />
+          </Grid>
 
-        <FormControlLabel
-          control={
-            <Switch
-              checked={form.isMegaMenu}
-              name="isMegaMenu"
+          <Grid item xs={12} sm={6}>
+            <TextField
+              fullWidth
+              label="Icon"
+              name="icon"
+              value={form.icon}
               onChange={handleChange}
             />
-          }
-          label="Mega Menu"
-        />
+          </Grid>
+
+          <Grid item xs={12} sm={6}>
+            <TextField
+              select
+              fullWidth
+              label="Target"
+              name="target"
+              value={form.target}
+              onChange={handleChange}
+            >
+              <MenuItem value="_self">Same Tab</MenuItem>
+
+              <MenuItem value="_blank">New Tab</MenuItem>
+            </TextField>
+          </Grid>
+
+          <Grid item xs={12} sm={6}>
+            <TextField
+              fullWidth
+              type="number"
+              label="Order"
+              name="order"
+              value={form.order}
+              onChange={handleChange}
+            />
+          </Grid>
+        </Grid>
+
+        <Stack direction="row" spacing={1} sx={{ mt: 1 }} flexWrap="wrap">
+          <FormControlLabel
+            control={
+              <Switch
+                checked={form.visible}
+                name="visible"
+                onChange={handleChange}
+              />
+            }
+            label="Visible"
+          />
+
+          <FormControlLabel
+            control={
+              <Switch
+                checked={form.isMegaMenu}
+                name="isMegaMenu"
+                onChange={handleChange}
+              />
+            }
+            label="Mega Menu"
+          />
+        </Stack>
 
         <TextField
           select
@@ -382,77 +392,84 @@ export default function MenuDialog({
               }
             />
 
-            <TextField
-              fullWidth
-              margin="normal"
-              label="Child URL"
-              value={child.url}
-              onChange={(e) =>
-                updateChild(
-                  index,
+            <Grid container spacing={2} sx={{ mt: 1 }}>
+              <Grid item xs={12} sm={6}>
+                <TextField
+                  fullWidth
+                  label="Child URL"
+                  value={child.url}
+                  onChange={(e) =>
+                    updateChild(
+                      index,
 
-                  "url",
+                      "url",
 
-                  e.target.value,
-                )
-              }
-            />
+                      e.target.value,
+                    )
+                  }
+                />
+              </Grid>
 
-            <TextField
-              fullWidth
-              margin="normal"
-              label="Child Icon"
-              value={child.icon}
-              onChange={(e) =>
-                updateChild(
-                  index,
+              <Grid item xs={12} sm={6}>
+                <TextField
+                  fullWidth
+                  label="Child Icon"
+                  value={child.icon}
+                  onChange={(e) =>
+                    updateChild(
+                      index,
 
-                  "icon",
+                      "icon",
 
-                  e.target.value,
-                )
-              }
-            />
+                      e.target.value,
+                    )
+                  }
+                />
+              </Grid>
 
-            <TextField
-              select
-              fullWidth
-              margin="normal"
-              label="Child Target"
-              value={child.target}
-              onChange={(e) =>
-                updateChild(
-                  index,
+              <Grid item xs={12} sm={6}>
+                <TextField
+                  select
+                  fullWidth
+                  label="Child Target"
+                  value={child.target}
+                  onChange={(e) =>
+                    updateChild(
+                      index,
 
-                  "target",
+                      "target",
 
-                  e.target.value,
-                )
-              }
-            >
-              <MenuItem value="_self">Same Tab</MenuItem>
+                      e.target.value,
+                    )
+                  }
+                >
+                  <MenuItem value="_self">Same Tab</MenuItem>
 
-              <MenuItem value="_blank">New Tab</MenuItem>
-            </TextField>
+                  <MenuItem value="_blank">New Tab</MenuItem>
+                </TextField>
+              </Grid>
 
-            <TextField
-              fullWidth
-              type="number"
-              margin="normal"
-              label="Child Order"
-              value={child.order}
-              onChange={(e) =>
-                updateChild(
-                  index,
+              <Grid item xs={12} sm={6}>
+                <TextField
+                  fullWidth
+                  type="number"
+                  label="Child Order"
+                  value={child.order}
+                  onChange={(e) =>
+                    updateChild(
+                      index,
 
-                  "order",
+                      "order",
 
-                  Number(e.target.value),
-                )
-              }
-            />
+                      Number(e.target.value),
+                    )
+                  }
+                />
+              </Grid>
+            </Grid>
 
             <FormControlLabel
+              sx={{ mt: 1 }}
               control={
                 <Switch
                   checked={child.visible}

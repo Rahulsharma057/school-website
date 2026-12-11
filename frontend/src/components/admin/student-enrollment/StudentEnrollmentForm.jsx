@@ -10,6 +10,7 @@ import {
   CircularProgress,
   FormControl,
   FormHelperText,
+  Grid,
   InputLabel,
   MenuItem,
   Select,
@@ -237,108 +238,132 @@ export default function StudentEnrollmentForm({ initialData, onSubmit, onCancel,
             )}
           />
 
-          <FormControl fullWidth size="small" error={Boolean(errors.academicSessionId)}>
-            <InputLabel>Academic Session</InputLabel>
-            <Select
-              value={form.academicSessionId}
-              label="Academic Session"
-              onChange={handleChange("academicSessionId")}
-            >
-              <MenuItem value="">
-                <em>Select Academic Session</em>
-              </MenuItem>
-              {academicSessions.map((session) => (
-                <MenuItem key={session._id} value={session._id}>
-                  {getSessionLabel(session)}
-                  {session.isActive ? " (Active)" : ""}
-                </MenuItem>
-              ))}
-            </Select>
-            {errors.academicSessionId && <FormHelperText>{errors.academicSessionId}</FormHelperText>}
-          </FormControl>
-
-          <FormControl fullWidth size="small" error={Boolean(errors.classId)}>
-            <InputLabel>Class</InputLabel>
-            <Select value={form.classId} label="Class" onChange={handleChange("classId")}>
-              <MenuItem value="">
-                <em>Select Class</em>
-              </MenuItem>
-              {classes.map((c) => (
-                <MenuItem key={c._id} value={c._id}>
-                  {getClassName(c)}
-                  {c.hasSections ? " (has sections)" : ""}
-                </MenuItem>
-              ))}
-            </Select>
-            {errors.classId && <FormHelperText>{errors.classId}</FormHelperText>}
-          </FormControl>
-
-          {form.classId && classHasSections && (
-            <FormControl fullWidth size="small" error={Boolean(errors.sectionId)} disabled={sectionsLoading}>
-              <InputLabel>Section</InputLabel>
-              <Select value={form.sectionId} label="Section" onChange={handleChange("sectionId")}>
-                <MenuItem value="">
-                  <em>{sectionsLoading ? "Loading sections..." : "Select Section"}</em>
-                </MenuItem>
-                {sections.map((section) => (
-                  <MenuItem key={section._id} value={section._id}>
-                    {section.name}
+          {/* Short selects/fields side by side on tablet+ instead of each
+              forcing its own full-width row — the "sm" dialog used to be
+              one field per line even though a dialog this size has room
+              for two. */}
+          <Grid container spacing={2}>
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <FormControl fullWidth size="small" error={Boolean(errors.academicSessionId)}>
+                <InputLabel>Academic Session</InputLabel>
+                <Select
+                  value={form.academicSessionId}
+                  label="Academic Session"
+                  onChange={handleChange("academicSessionId")}
+                >
+                  <MenuItem value="">
+                    <em>Select Academic Session</em>
                   </MenuItem>
-                ))}
-              </Select>
-              {errors.sectionId && <FormHelperText>{errors.sectionId}</FormHelperText>}
-            </FormControl>
-          )}
+                  {academicSessions.map((session) => (
+                    <MenuItem key={session._id} value={session._id}>
+                      {getSessionLabel(session)}
+                      {session.isActive ? " (Active)" : ""}
+                    </MenuItem>
+                  ))}
+                </Select>
+                {errors.academicSessionId && <FormHelperText>{errors.academicSessionId}</FormHelperText>}
+              </FormControl>
+            </Grid>
 
-          {form.classId && !classHasSections && (
-            <Typography variant="caption" color="text.secondary">
-              This class doesn&apos;t use sections.
-            </Typography>
-          )}
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <FormControl fullWidth size="small" error={Boolean(errors.classId)}>
+                <InputLabel>Class</InputLabel>
+                <Select value={form.classId} label="Class" onChange={handleChange("classId")}>
+                  <MenuItem value="">
+                    <em>Select Class</em>
+                  </MenuItem>
+                  {classes.map((c) => (
+                    <MenuItem key={c._id} value={c._id}>
+                      {getClassName(c)}
+                      {c.hasSections ? " (has sections)" : ""}
+                    </MenuItem>
+                  ))}
+                </Select>
+                {errors.classId && <FormHelperText>{errors.classId}</FormHelperText>}
+              </FormControl>
+            </Grid>
 
-          <TextField
-            fullWidth
-            size="small"
-            label="Roll Number (optional)"
-            value={form.rollNumber}
-            onChange={handleChange("rollNumber")}
-            helperText="Leave blank to auto-generate the next roll number"
-          />
+            {form.classId && classHasSections && (
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <FormControl fullWidth size="small" error={Boolean(errors.sectionId)} disabled={sectionsLoading}>
+                  <InputLabel>Section</InputLabel>
+                  <Select value={form.sectionId} label="Section" onChange={handleChange("sectionId")}>
+                    <MenuItem value="">
+                      <em>{sectionsLoading ? "Loading sections..." : "Select Section"}</em>
+                    </MenuItem>
+                    {sections.map((section) => (
+                      <MenuItem key={section._id} value={section._id}>
+                        {section.name}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                  {errors.sectionId && <FormHelperText>{errors.sectionId}</FormHelperText>}
+                </FormControl>
+              </Grid>
+            )}
 
-          <FormControl fullWidth size="small">
-            <InputLabel>Enrollment Type</InputLabel>
-            <Select
-              value={form.enrollmentType}
-              label="Enrollment Type"
-              onChange={handleChange("enrollmentType")}
-            >
-              {ENROLLMENT_TYPES.map((opt) => (
-                <MenuItem key={opt.value} value={opt.value}>
-                  {opt.label}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
+            {form.classId && !classHasSections && (
+              <Grid size={{ xs: 12, sm: 6 }} sx={{ display: "flex", alignItems: "center" }}>
+                <Typography variant="caption" color="text.secondary">
+                  This class doesn&apos;t use sections.
+                </Typography>
+              </Grid>
+            )}
+
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <TextField
+                fullWidth
+                size="small"
+                label="Roll Number (optional)"
+                value={form.rollNumber}
+                onChange={handleChange("rollNumber")}
+                helperText="Leave blank to auto-generate the next roll number"
+              />
+            </Grid>
+
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <FormControl fullWidth size="small">
+                <InputLabel>Enrollment Type</InputLabel>
+                <Select
+                  value={form.enrollmentType}
+                  label="Enrollment Type"
+                  onChange={handleChange("enrollmentType")}
+                >
+                  {ENROLLMENT_TYPES.map((opt) => (
+                    <MenuItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            </Grid>
+          </Grid>
         </>
       )}
 
-      <TextField
-        fullWidth
-        size="small"
-        label="Admission Number (optional)"
-        value={form.admissionNumber}
-        onChange={handleChange("admissionNumber")}
-      />
+      <Grid container spacing={2}>
+        <Grid size={{ xs: 12, sm: 6 }}>
+          <TextField
+            fullWidth
+            size="small"
+            label="Admission Number (optional)"
+            value={form.admissionNumber}
+            onChange={handleChange("admissionNumber")}
+          />
+        </Grid>
 
-      <TextField
-        fullWidth
-        size="small"
-        type="date"
-        label="Admission Date (optional)"
-        InputLabelProps={{ shrink: true }}
-        value={form.admissionDate}
-        onChange={handleChange("admissionDate")}
-      />
+        <Grid size={{ xs: 12, sm: 6 }}>
+          <TextField
+            fullWidth
+            size="small"
+            type="date"
+            label="Admission Date (optional)"
+            InputLabelProps={{ shrink: true }}
+            value={form.admissionDate}
+            onChange={handleChange("admissionDate")}
+          />
+        </Grid>
+      </Grid>
 
       <Stack direction="row" spacing={1} justifyContent="flex-end">
         {isEditing && (

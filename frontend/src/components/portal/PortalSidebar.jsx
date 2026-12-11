@@ -30,7 +30,7 @@ import ChatOutlinedIcon from "@mui/icons-material/ChatOutlined";
 import { useAuth } from "@/context/AuthContext";
 import filterMenuByRole from "@/utils/filterMenuByRole";
 
-const DRAWER_WIDTH = 240;
+const DRAWER_WIDTH = 192;
 
 const portalMenu = [
   // =========================
@@ -191,7 +191,7 @@ export default function PortalSidebar({ mobileOpen, handleDrawerToggle }) {
           display: "flex",
           alignItems: "center",
           px: 3,
-          minHeight: "64px !important",
+          minHeight: "51px !important",
         }}
       >
         <Typography
@@ -260,7 +260,7 @@ export default function PortalSidebar({ mobileOpen, handleDrawerToggle }) {
                 >
                   <ListItemIcon
                     sx={{
-                      minWidth: 40,
+                      minWidth: 32,
                       color: "inherit",
                     }}
                   >

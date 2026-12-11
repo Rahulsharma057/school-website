@@ -7,7 +7,7 @@ import PortalGuard from "@/components/PortalGuard";
 import PortalSidebar from "@/components/portal/PortalSidebar";
 import PortalNavbar from "@/components/portal/PortalNavbar";
 
-const DRAWER_WIDTH = 240;
+const DRAWER_WIDTH = 192;
 
 export default function PortalLayout({ children }) {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -50,8 +50,8 @@ export default function PortalLayout({ children }) {
             backgroundColor: "#f8fafc",
           }}
         >
-          {/* Navbar spacing */}
-          <Toolbar />
+          {/* Navbar spacing — matches PortalNavbar's forced 64px height at every breakpoint */}
+          <Toolbar sx={{ minHeight: "51px !important" }} />
 
           {children}
         </Box>

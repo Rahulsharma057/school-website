@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   Avatar,
   Box,
@@ -93,10 +93,16 @@ export default function ResultsPage() {
   const [savingIds, setSavingIds] = useState({});
   const [savingAll, setSavingAll] = useState(false);
 
+  // Guards the hydration effect below so it only pre-fills marksForm
+  // ONCE per exam — otherwise a background refetch of `results` would
+  // stomp on marks the admin is actively typing.
+  const hydratedForRef = useRef("");
+
   useEffect(() => {
     setMarksForm({});
     setAbsentMap({});
     setSavedIds({});
+    hydratedForRef.current = "";
   }, [examId]);
 
   const getStudentId = (stu) => stu.user?._id || stu._id;
@@ -247,6 +253,73 @@ const getExistingComponentValue = (
       return "";
     }
   };
+
+  // BUG FIX: buildMarksPayload only reads from `marksForm`, which was
+  // only ever populated for subjects the admin actually typed into this
+  // session. Every OTHER subject — shown correctly on screen via
+  // `defaultValue={getExisting...Value(...)}` but never typed into —
+  // had no entry in `marksForm`, so buildMarksPayload defaulted it to 0.
+  // Since enterResult's backend REPLACES the whole marks array on save,
+  // editing just one subject was zeroing out every other already-saved
+  // subject for that student. Pre-filling marksForm with the already-
+  // saved values once per exam (mirrors portal/teacher-results' same
+  // hydration pattern) fixes this without changing what gets submitted
+  // for subjects the admin DOES edit.
+  useEffect(() => {
+    if (
+      !selectedExam ||
+      !Array.isArray(students) ||
+      !students.length ||
+      !Array.isArray(results) ||
+      !results.length
+    ) {
+      return;
+    }
+
+    if (hydratedForRef.current === examId) {
+      return;
+    }
+
+    const nextMarksForm = {};
+
+    students.forEach((stu) => {
+      const studentId = getStudentId(stu);
+      if (!studentId) return;
+
+      const studentMarks = {};
+
+      selectedExam.subjects.forEach((s) => {
+        const components = Array.isArray(s.components) ? s.components : [];
+
+        if (components.length > 0) {
+          const componentValues = {};
+
+          components.forEach((c) => {
+            const value = getExistingComponentValue(studentId, s.subject, c.name);
+            if (value !== "") {
+              componentValues[c.name] = value;
+            }
+          });
+
+          if (Object.keys(componentValues).length > 0) {
+            studentMarks[s.subject] = componentValues;
+          }
+        } else {
+          const value = getExistingSimpleSubjectValue(studentId, s.subject);
+          if (value !== "") {
+            studentMarks[s.subject] = { Marks: value };
+          }
+        }
+      });
+
+      if (Object.keys(studentMarks).length > 0) {
+        nextMarksForm[studentId] = studentMarks;
+      }
+    });
+
+    setMarksForm(nextMarksForm);
+    hydratedForRef.current = examId;
+  }, [selectedExam, students, results, examId]);
   const handleSave = (studentId) => {
     if (!selectedExam) return;
     setSavingIds((prev) => ({ ...prev, [studentId]: true }));
@@ -602,13 +675,15 @@ const getExistingComponentValue = (
                         <TableCell align="right">
                           <Stack direction="row" spacing={0.5} justifyContent="flex-end">
                             <Tooltip title="Download this student's report card for this exam">
-                              <IconButton
-                                size="small"
-                                onClick={() => handleDownloadReportCard(stu)}
-                                disabled={downloadingReportCardId === studentId}
-                              >
-                                <Description sx={{ fontSize: 18, color: COLORS.primary }} />
-                              </IconButton>
+                              <span>
+                                <IconButton
+                                  size="small"
+                                  onClick={() => handleDownloadReportCard(stu)}
+                                  disabled={downloadingReportCardId === studentId}
+                                >
+                                  <Description sx={{ fontSize: 18, color: COLORS.primary }} />
+                                </IconButton>
+                              </span>
                             </Tooltip>
                             <Button
                               size="small"
@@ -707,13 +782,15 @@ const getExistingComponentValue = (
                         {isRowSaving ? "Saving..." : isSaved ? "Saved" : "Save"}
                       </Button>
                       <Tooltip title="Download report card">
-                        <IconButton
-                          size="small"
-                          onClick={() => handleDownloadReportCard(stu)}
-                          disabled={downloadingReportCardId === studentId}
-                        >
-                          <Description sx={{ fontSize: 18, color: COLORS.primary }} />
-                        </IconButton>
+                        <span>
+                          <IconButton
+                            size="small"
+                            onClick={() => handleDownloadReportCard(stu)}
+                            disabled={downloadingReportCardId === studentId}
+                          >
+                            <Description sx={{ fontSize: 18, color: COLORS.primary }} />
+                          </IconButton>
+                        </span>
                       </Tooltip>
                     </Stack>
                   </Box>

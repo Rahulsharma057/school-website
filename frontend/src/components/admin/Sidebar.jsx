@@ -13,7 +13,12 @@ import {
   Box,
   Typography,
   Divider,
+  Tooltip,
+  IconButton,
 } from "@mui/material";
+
+import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
+import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 
 // Icons
 import HomeIcon from "@mui/icons-material/Home";
@@ -50,11 +55,12 @@ import ViewListIcon from "@mui/icons-material/ViewList";
 
 import { useAuth } from "@/context/AuthContext";
 
-const DRAWER_WIDTH = 240;
+const DRAWER_WIDTH = 192;
+const DRAWER_WIDTH_COLLAPSED = 68;
 
-const MOBILE_HEADER_HEIGHT = 60;
-const TABLET_HEADER_HEIGHT = 64;
-const DESKTOP_HEADER_HEIGHT = 60;
+const MOBILE_HEADER_HEIGHT = 48;
+const TABLET_HEADER_HEIGHT = 51;
+const DESKTOP_HEADER_HEIGHT = 56;
 
 const STAFF_ALL = ["SUPER_ADMIN", "ADMIN", "PRINCIPAL"];
 
@@ -415,6 +421,7 @@ function MenuSection({
   pathname,
   handleDrawerToggle,
   isMobile,
+  collapsed,
 }) {
   if (!items.length) return null;
 
@@ -427,63 +434,59 @@ function MenuSection({
             ? pathname.startsWith("/admin/fees")
             : pathname.startsWith(`${item.path}/`));
 
-        return (
-          <ListItem
-            key={item.path}
-            disablePadding
+        const button = (
+          <ListItemButton
+            component={Link}
+            href={item.path}
+            onClick={
+              isMobile ? handleDrawerToggle : undefined
+            }
+            selected={isActive}
             sx={{
-              mb: 0.5,
-            }}
-          >
-            <ListItemButton
-              component={Link}
-              href={item.path}
-              onClick={
-                isMobile ? handleDrawerToggle : undefined
-              }
-              selected={isActive}
-              sx={{
-                minHeight: 44,
-                borderRadius: "10px",
-                px: 1.5,
+              minHeight: 35,
+              borderRadius: "10px",
+              px: 1.5,
+
+              justifyContent: collapsed ? "center" : "flex-start",
+
+              color: isActive
+                ? "#2563eb"
+                : "#64748b",
+
+              backgroundColor: isActive
+                ? "#eff6ff"
+                : "transparent",
+
+              "&:hover": {
+                backgroundColor: isActive
+                  ? "#eff6ff"
+                  : "#f1f5f9",
 
                 color: isActive
                   ? "#2563eb"
-                  : "#64748b",
+                  : "#1e293b",
+              },
 
-                backgroundColor: isActive
-                  ? "#eff6ff"
-                  : "transparent",
+              "&.Mui-selected": {
+                backgroundColor: "#eff6ff",
+                color: "#2563eb",
+              },
 
-                "&:hover": {
-                  backgroundColor: isActive
-                    ? "#eff6ff"
-                    : "#f1f5f9",
-
-                  color: isActive
-                    ? "#2563eb"
-                    : "#1e293b",
-                },
-
-                "&.Mui-selected": {
-                  backgroundColor: "#eff6ff",
-                  color: "#2563eb",
-                },
-
-                "&.Mui-selected:hover": {
-                  backgroundColor: "#eff6ff",
-                },
+              "&.Mui-selected:hover": {
+                backgroundColor: "#eff6ff",
+              },
+            }}
+          >
+            <ListItemIcon
+              sx={{
+                minWidth: collapsed ? "auto" : 32,
+                color: "inherit",
               }}
             >
-              <ListItemIcon
-                sx={{
-                  minWidth: 40,
-                  color: "inherit",
-                }}
-              >
-                {item.icon}
-              </ListItemIcon>
+              {item.icon}
+            </ListItemIcon>
 
+            {!collapsed && (
               <ListItemText
                 primary={item.title}
                 primaryTypographyProps={{
@@ -492,7 +495,25 @@ function MenuSection({
                   noWrap: true,
                 }}
               />
-            </ListItemButton>
+            )}
+          </ListItemButton>
+        );
+
+        return (
+          <ListItem
+            key={item.path}
+            disablePadding
+            sx={{
+              mb: 0.5,
+            }}
+          >
+            {collapsed ? (
+              <Tooltip title={item.title} placement="right">
+                {button}
+              </Tooltip>
+            ) : (
+              button
+            )}
           </ListItem>
         );
       })}
@@ -507,6 +528,8 @@ function MenuSection({
 export default function Sidebar({
   mobileOpen,
   handleDrawerToggle,
+  collapsed,
+  onToggleCollapse,
 }) {
   const pathname = usePathname();
   const { user } = useAuth();
@@ -523,8 +546,12 @@ export default function Sidebar({
     role
   );
 
+  const desktopDrawerWidth = collapsed
+    ? DRAWER_WIDTH_COLLAPSED
+    : DRAWER_WIDTH;
+
   /* =====================================================
-     DRAWER CONTENT
+     DRAWER CONTENT (mobile — never collapsed, it's an overlay)
   ===================================================== */
 
   const drawerContent = (
@@ -693,12 +720,14 @@ export default function Sidebar({
             md: "block",
           },
 
-          width: DRAWER_WIDTH,
+          width: desktopDrawerWidth,
 
           flexShrink: 0,
 
+          transition: "width 0.2s ease",
+
           "& .MuiDrawer-paper": {
-            width: DRAWER_WIDTH,
+            width: desktopDrawerWidth,
 
             top: DESKTOP_HEADER_HEIGHT,
 
@@ -713,6 +742,8 @@ export default function Sidebar({
 
             display: "flex",
             flexDirection: "column",
+
+            transition: "width 0.2s ease",
           },
         }}
       >
@@ -755,7 +786,7 @@ export default function Sidebar({
             }}
           >
             {visibleSchoolMenu.length > 0 && (
-              <Box sx={{ p: 2 }}>
+              <Box sx={{ p: collapsed ? 1 : 2 }}>
              {/*    <Typography
                   variant="caption"
                   sx={{
@@ -775,28 +806,31 @@ export default function Sidebar({
                     handleDrawerToggle
                   }
                   isMobile={false}
+                  collapsed={collapsed}
                 />
               </Box>
             )}
 
             {visibleSchoolMenu.length > 0 &&
               visibleContentMenu.length > 0 && (
-                <Divider sx={{ mx: 2 }} />
+                <Divider sx={{ mx: collapsed ? 1 : 2 }} />
               )}
 
             {visibleContentMenu.length > 0 && (
-              <Box sx={{ p: 2 }}>
-                <Typography
-                  variant="caption"
-                  sx={{
-                    pl: 1,
-                    color: "#94a3b8",
-                    fontWeight: 700,
-                    letterSpacing: 0.5,
-                  }}
-                >
-                  WEBSITE CONTENT
-                </Typography>
+              <Box sx={{ p: collapsed ? 1 : 2 }}>
+                {!collapsed && (
+                  <Typography
+                    variant="caption"
+                    sx={{
+                      pl: 1,
+                      color: "#94a3b8",
+                      fontWeight: 700,
+                      letterSpacing: 0.5,
+                    }}
+                  >
+                    WEBSITE CONTENT
+                  </Typography>
+                )}
 
                 <MenuSection
                   items={visibleContentMenu}
@@ -805,11 +839,42 @@ export default function Sidebar({
                     handleDrawerToggle
                   }
                   isMobile={false}
+                  collapsed={collapsed}
                 />
               </Box>
             )}
 
             <Box sx={{ height: 30 }} />
+          </Box>
+
+          {/* =============================================
+              COLLAPSE / EXPAND TOGGLE
+          ============================================= */}
+
+          <Box
+            sx={{
+              borderTop: "1px solid #e2e8f0",
+              display: "flex",
+              justifyContent: collapsed ? "center" : "flex-end",
+              p: 1,
+            }}
+          >
+            <Tooltip title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
+              <IconButton
+                size="small"
+                onClick={onToggleCollapse}
+                sx={{
+                  color: "#64748b",
+                  "&:hover": { bgcolor: "#f1f5f9" },
+                }}
+              >
+                {collapsed ? (
+                  <ChevronRightIcon fontSize="small" />
+                ) : (
+                  <ChevronLeftIcon fontSize="small" />
+                )}
+              </IconButton>
+            </Tooltip>
           </Box>
         </Box>
       </Drawer>

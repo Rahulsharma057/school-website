@@ -1,8 +1,8 @@
+
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-
 import {
   Alert,
   Avatar,
@@ -51,8 +51,11 @@ import {
   School,
   Search,
   WarningAmberOutlined,
+  ViewModuleOutlined,
+  ArticleOutlined,
 } from "@mui/icons-material";
-
+import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
+import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import {
   useClasses,
   useCreateClass,
@@ -82,9 +85,7 @@ const PAGE_SIZE_OPTIONS = [10, 20, 30, 50];
 ========================================================= */
 
 const normalize = (value = "") =>
-  String(value ?? "")
-    .trim()
-    .toLowerCase();
+  String(value ?? "").trim().toLowerCase();
 
 const getInitials = (name = "") =>
   String(name)
@@ -113,6 +114,7 @@ const getAvatarColor = (name = "") => {
    STAT CARD
 ========================================================= */
 
+
 function StatCard({
   title,
   value,
@@ -127,17 +129,25 @@ function StatCard({
       sx={{
         height: "100%",
         border: "1px solid #e2e8f0",
-        borderRadius: { xs: 2, sm: 2.25 },
+        borderRadius: 2,
         background: "#fff",
-        transition: "all .2s ease",
+        transition: "border-color .2s ease, box-shadow .2s ease, transform .2s ease",
         "&:hover": {
-          borderColor: "#cbd5e1",
-          boxShadow: "0 8px 24px rgba(15,23,42,.06)",
+          borderColor: color,
+          boxShadow: "0 4px 14px rgba(15,23,42,.06)",
+          transform: "translateY(-2px)",
+        },
+        "@media (prefers-reduced-motion: reduce)": {
+          transition: "none",
+          "&:hover": { transform: "none" },
         },
       }}
     >
       <CardContent
         sx={{
+          height: "100%",
+          display: "flex",
+          alignItems: "center",
           p: { xs: 1.25, sm: 1.5, md: 1.75 },
           "&:last-child": {
             pb: { xs: 1.25, sm: 1.5, md: 1.75 },
@@ -147,67 +157,84 @@ function StatCard({
         <Stack
           direction="row"
           alignItems="center"
-          justifyContent="space-between"
-          gap={1}
+          spacing={{ xs: 1, sm: 1.5 }}
+          sx={{ width: "100%", minWidth: 0 }}
         >
-          <Box sx={{ minWidth: 0 }}>
+          {/* ICON */}
+          <Box
+            sx={{
+              width: { xs: 36, sm: 42 },
+              height: { xs: 36, sm: 42 },
+              flexShrink: 0,
+              borderRadius: 1.75,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              bgcolor: background,
+              color,
+              "& svg": {
+                fontSize: { xs: 19, sm: 22 },
+              },
+            }}
+          >
+            {icon}
+          </Box>
+
+          {/* TITLE + SUBTITLE */}
+          <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography
+              title={title}
               sx={{
-                fontSize: { xs: 9, sm: 10 },
-                fontWeight: 800,
-                color: "#64748b",
-                textTransform: "uppercase",
-                letterSpacing: ".04em",
+                fontSize: { xs: 12, sm: 13 },
+                lineHeight: 1.3,
+                fontWeight: 700,
+                color: "#1e293b",
                 whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
               }}
             >
               {title}
             </Typography>
 
             <Typography
+              title={subtitle}
               sx={{
                 mt: 0.25,
-                fontSize: { xs: 20, sm: 23 },
-                lineHeight: 1,
-                fontWeight: 800,
-                color: "#0f172a",
-              }}
-            >
-              {value}
-            </Typography>
-
-            <Typography
-              sx={{
-                mt: 0.4,
-                fontSize: { xs: 9, sm: 10 },
-                color: "#94a3b8",
-                whiteSpace: "nowrap",
+                fontSize: { xs: 10.5, sm: 11.5 },
+                lineHeight: 1.3,
+                color: "#64748b",
+                display: "-webkit-box",
+                WebkitLineClamp: 2,
+                WebkitBoxOrient: "vertical",
+                overflow: "hidden",
               }}
             >
               {subtitle}
             </Typography>
           </Box>
 
-          <Box
+          {/* VALUE */}
+          <Typography
             sx={{
-              width: { xs: 34, sm: 38 },
-              height: { xs: 34, sm: 38 },
               flexShrink: 0,
-              borderRadius: 1.5,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              bgcolor: background,
+              minWidth: { xs: 24, sm: 32 },
+              textAlign: "right",
+              fontSize: { xs: 22, sm: 26 },
+              lineHeight: 1,
+              fontWeight: 800,
               color,
+              fontVariantNumeric: "tabular-nums",
             }}
           >
-            {icon}
-          </Box>
+            {value}
+          </Typography>
         </Stack>
       </CardContent>
     </Card>
   );
 }
+
 
 /* =========================================================
    LOADING
@@ -218,18 +245,15 @@ function LoadingRows() {
     <>
       {Array.from({ length: 7 }).map((_, index) => (
         <TableRow key={index}>
+          {/* Class */}
           <TableCell>
             <Skeleton width={120} />
           </TableCell>
 
-          <TableCell>
-            <Skeleton width={90} height={24} />
-          </TableCell>
-
+          {/* Sections / Teacher */}
           <TableCell>
             <Stack direction="row" spacing={1} alignItems="center">
               <Skeleton variant="circular" width={32} height={32} />
-
               <Box>
                 <Skeleton width={110} />
                 <Skeleton width={70} />
@@ -237,16 +261,24 @@ function LoadingRows() {
             </Stack>
           </TableCell>
 
+          {/* Type */}
           <TableCell>
             <Skeleton width={90} height={24} />
           </TableCell>
 
+          {/* Status */}
+          <TableCell>
+            <Skeleton width={110} height={24} />
+          </TableCell>
+
+          {/* Actions */}
           <TableCell align="right">
             <Stack
               direction="row"
               justifyContent="flex-end"
               spacing={0.5}
             >
+              <Skeleton variant="circular" width={32} height={32} />
               <Skeleton variant="circular" width={32} height={32} />
               <Skeleton variant="circular" width={32} height={32} />
             </Stack>
@@ -271,22 +303,14 @@ function MobileLoadingCards() {
         >
           <CardContent sx={{ p: 1.5 }}>
             <Stack direction="row" spacing={1.25}>
-              <Skeleton
-                variant="rounded"
-                width={40}
-                height={40}
-              />
+              <Skeleton variant="rounded" width={40} height={40} />
 
               <Box sx={{ flex: 1 }}>
                 <Skeleton width="55%" />
                 <Skeleton width="75%" />
               </Box>
 
-              <Skeleton
-                variant="rounded"
-                width={65}
-                height={24}
-              />
+              <Skeleton variant="rounded" width={65} height={24} />
             </Stack>
           </CardContent>
         </Card>
@@ -396,37 +420,43 @@ function ClassOwnerInfo({ item, dense }) {
         direction="row"
         alignItems="center"
         spacing={1}
+        sx={{ minWidth: 0 }}
       >
         <Avatar
           sx={{
-            width: dense ? 32 : 34,
-            height: dense ? 32 : 34,
+            width: dense ? 30 : 34,
+            height: dense ? 30 : 34,
             bgcolor: "#f5f3ff",
             color: "#7c3aed",
+            borderRadius: 1.5,
           }}
         >
-          <LayersOutlined sx={{ fontSize: 17 }} />
+          <LayersOutlined sx={{ fontSize: 16 }} />
         </Avatar>
 
         <Box sx={{ minWidth: 0 }}>
           <Typography
             sx={{
-              fontSize: 11.5,
+              fontSize: 11,
               fontWeight: 700,
               color: "#334155",
+              lineHeight: 1.4,
             }}
           >
             {sectionCount}{" "}
-            {sectionCount === 1 ? "section" : "sections"}
+            {sectionCount === 1 ? "Section" : "Sections"}
           </Typography>
 
           <Typography
             sx={{
-              fontSize: 9,
+              fontSize: 9.5,
+              fontWeight: 500,
               color: "#94a3b8",
+              mt: 0.2,
+              lineHeight: 1.3,
             }}
           >
-            Teacher set per section
+            Teacher per section
           </Typography>
         </Box>
       </Stack>
@@ -441,11 +471,13 @@ function ClassOwnerInfo({ item, dense }) {
       direction="row"
       alignItems="center"
       spacing={1}
+      sx={{ minWidth: 0 }}
     >
       <Avatar
         sx={{
-          width: dense ? 32 : 34,
-          height: dense ? 32 : 34,
+          width: dense ? 30 : 34,
+          height: dense ? 30 : 34,
+          borderRadius: 1.5,
           fontSize: 10,
           fontWeight: 800,
           bgcolor: hasTeacher
@@ -457,7 +489,7 @@ function ClassOwnerInfo({ item, dense }) {
         {hasTeacher ? (
           getInitials(teacherName)
         ) : (
-          <PersonOutline sx={{ fontSize: 17 }} />
+          <PersonOutline sx={{ fontSize: 16 }} />
         )}
       </Avatar>
 
@@ -466,25 +498,25 @@ function ClassOwnerInfo({ item, dense }) {
           noWrap
           sx={{
             maxWidth: 200,
-            fontSize: 11.5,
+            fontSize: 11,
             fontWeight: 700,
-            color: hasTeacher
-              ? "#334155"
-              : "#94a3b8",
+            color: hasTeacher ? "#334155" : "#94a3b8",
+            lineHeight: 1.4,
           }}
         >
-          {hasTeacher ? teacherName : "Not assigned"}
+          {hasTeacher ? teacherName : "Not Assigned"}
         </Typography>
 
         <Typography
           sx={{
-            fontSize: 9,
+            fontSize: 9.5,
+            fontWeight: 500,
             color: "#94a3b8",
+            mt: 0.2,
+            lineHeight: 1.3,
           }}
         >
-          {hasTeacher
-            ? "Class Teacher"
-            : "Teacher required"}
+          {hasTeacher ? "Class Teacher" : "Teacher Required"}
         </Typography>
       </Box>
     </Stack>
@@ -547,12 +579,7 @@ function MobileClassCard({
             <School sx={{ fontSize: 21 }} />
           </Box>
 
-          <Box
-            sx={{
-              minWidth: 0,
-              flex: 1,
-            }}
-          >
+          <Box sx={{ minWidth: 0, flex: 1 }}>
             <Stack
               direction="row"
               alignItems="center"
@@ -570,21 +597,13 @@ function MobileClassCard({
               </Typography>
 
               <Chip
-                label={
-                  hasSections
-                    ? "Sections"
-                    : "No sections"
-                }
+                label={hasSections ? "Sections" : "No sections"}
                 size="small"
                 sx={{
                   height: 21,
                   borderRadius: 1,
-                  bgcolor: hasSections
-                    ? "#f5f3ff"
-                    : "#f1f5f9",
-                  color: hasSections
-                    ? "#7c3aed"
-                    : "#475569",
+                  bgcolor: hasSections ? "#f5f3ff" : "#f1f5f9",
+                  color: hasSections ? "#7c3aed" : "#475569",
                   fontSize: 9.5,
                   fontWeight: 800,
                 }}
@@ -598,9 +617,7 @@ function MobileClassCard({
                 color: "#94a3b8",
               }}
             >
-              {item?.status === "INACTIVE"
-                ? "Inactive"
-                : "Active"}
+              {item?.status === "INACTIVE" ? "Inactive" : "Active"}
             </Typography>
           </Box>
 
@@ -608,10 +625,7 @@ function MobileClassCard({
             <Chip
               icon={
                 <CheckCircleOutline
-                  sx={{
-                    fontSize:
-                      "13px !important",
-                  }}
+                  sx={{ fontSize: "13px !important" }}
                 />
               }
               label="Ready"
@@ -629,10 +643,7 @@ function MobileClassCard({
             <Chip
               icon={
                 <WarningAmberOutlined
-                  sx={{
-                    fontSize:
-                      "13px !important",
-                  }}
+                  sx={{ fontSize: "13px !important" }}
                 />
               }
               label="Needs Teacher"
@@ -659,51 +670,33 @@ function MobileClassCard({
           justifyContent="space-between"
           gap={1}
         >
-          <Box
-            sx={{
-              minWidth: 0,
-              flex: 1,
-            }}
-          >
-            <ClassOwnerInfo
-              item={item}
-              dense
-            />
+          <Box sx={{ minWidth: 0, flex: 1 }}>
+            <ClassOwnerInfo item={item} dense />
           </Box>
 
-          <Stack
-            direction="row"
-            spacing={0.5}
-            flexShrink={0}
-          >
+          <Stack direction="row" spacing={0.5} flexShrink={0}>
             {hasSections && (
               <IconButton
-                onClick={() =>
-                  onManageSections(item)
-                }
+                onClick={() => onManageSections(item)}
                 sx={{
-                  width: 38,
+                  width: 30,
                   height: 38,
                   borderRadius: 1.25,
-                  border:
-                    "1px solid #e2e8f0",
+                  border: "1px solid #e2e8f0",
                   color: "#7c3aed",
                 }}
               >
-                <LayersOutlined
-                  sx={{ fontSize: 18 }}
-                />
+                <LayersOutlined sx={{ fontSize: 18 }} />
               </IconButton>
             )}
 
             <IconButton
               onClick={() => onEdit(item)}
               sx={{
-                width: 38,
+                width: 30,
                 height: 38,
                 borderRadius: 1.25,
-                border:
-                  "1px solid #e2e8f0",
+                border: "1px solid #e2e8f0",
                 color: "#64748b",
               }}
             >
@@ -713,11 +706,10 @@ function MobileClassCard({
             <IconButton
               onClick={() => onDelete(item)}
               sx={{
-                width: 38,
+                width: 30,
                 height: 38,
                 borderRadius: 1.25,
-                border:
-                  "1px solid #e2e8f0",
+                border: "1px solid #e2e8f0",
                 color: "#64748b",
               }}
             >
@@ -762,33 +754,19 @@ function ClassFormDialog({
       PaperProps={{
         sx: {
           width: "100%",
-          borderRadius: {
-            xs: 2.5,
-            sm: 3,
-          },
-          m: {
-            xs: 1.5,
-            sm: 2,
-          },
+          borderRadius: { xs: 2.5, sm: 3 },
+          m: { xs: 1.5, sm: 2 },
         },
       }}
     >
       <DialogTitle
         sx={{
-          px: {
-            xs: 1.75,
-            sm: 2.25,
-          },
+          px: { xs: 1.75, sm: 2.25 },
           py: 1.5,
-          borderBottom:
-            "1px solid #eef2f7",
+          borderBottom: "1px solid #eef2f7",
         }}
       >
-        <Stack
-          direction="row"
-          alignItems="center"
-          spacing={1}
-        >
+        <Stack direction="row" alignItems="center" spacing={1}>
           <Box
             sx={{
               width: 36,
@@ -802,11 +780,7 @@ function ClassFormDialog({
               justifyContent: "center",
             }}
           >
-            {isEdit ? (
-              <Edit fontSize="small" />
-            ) : (
-              <Add fontSize="small" />
-            )}
+            {isEdit ? <Edit fontSize="small" /> : <Add fontSize="small" />}
           </Box>
 
           <Box sx={{ flex: 1 }}>
@@ -817,17 +791,10 @@ function ClassFormDialog({
                 color: "#0f172a",
               }}
             >
-              {isEdit
-                ? "Edit Class"
-                : "Create New Class"}
+              {isEdit ? "Edit Class" : "Create New Class"}
             </Typography>
 
-            <Typography
-              sx={{
-                fontSize: 10.5,
-                color: "#94a3b8",
-              }}
-            >
+            <Typography sx={{ fontSize: 10.5, color: "#94a3b8" }}>
               {isEdit
                 ? "Update class details"
                 : "Add a new class for this school"}
@@ -846,10 +813,7 @@ function ClassFormDialog({
 
       <DialogContent
         sx={{
-          px: {
-            xs: 1.75,
-            sm: 2.25,
-          },
+          px: { xs: 1.75, sm: 2.25 },
           py: 2,
         }}
       >
@@ -879,8 +843,7 @@ function ClassFormDialog({
 
           <Box
             sx={{
-              border:
-                "1px solid #e2e8f0",
+              border: "1px solid #e2e8f0",
               borderRadius: 1.5,
               px: 1.5,
               py: 1,
@@ -890,8 +853,7 @@ function ClassFormDialog({
               sx={{
                 m: 0,
                 width: "100%",
-                justifyContent:
-                  "space-between",
+                justifyContent: "space-between",
               }}
               labelPlacement="start"
               control={
@@ -900,12 +862,10 @@ function ClassFormDialog({
                   onChange={(e) =>
                     setForm((prev) => ({
                       ...prev,
-                      hasSections:
-                        e.target.checked,
-                      classTeacher:
-                        e.target.checked
-                          ? ""
-                          : prev.classTeacher,
+                      hasSections: e.target.checked,
+                      classTeacher: e.target.checked
+                        ? ""
+                        : prev.classTeacher,
                     }))
                   }
                 />
@@ -922,12 +882,7 @@ function ClassFormDialog({
                     This class has sections
                   </Typography>
 
-                  <Typography
-                    sx={{
-                      fontSize: 10,
-                      color: "#94a3b8",
-                    }}
-                  >
+                  <Typography sx={{ fontSize: 10, color: "#94a3b8" }}>
                     e.g. Class 10 - A, B, C
                   </Typography>
                 </Box>
@@ -950,78 +905,65 @@ function ClassFormDialog({
             </Alert>
           ) : (
             <TextField
-  select
-  fullWidth
-  size="small"
-  label="Class Teacher"
-  value={form.classTeacher}
-  onChange={(e) =>
-    setForm((prev) => ({
-      ...prev,
-      classTeacher: e.target.value,
-    }))
-  }
-  helperText="Optional — can be assigned later"
-  InputProps={{
-    startAdornment: (
-      <InputAdornment position="start">
-        <PersonOutline fontSize="small" />
-      </InputAdornment>
-    ),
-  }}
->
-  <MenuItem value="">
-    No teacher
-  </MenuItem>
+              select
+              fullWidth
+              size="small"
+              label="Class Teacher"
+              value={form.classTeacher}
+              onChange={(e) =>
+                setForm((prev) => ({
+                  ...prev,
+                  classTeacher: e.target.value,
+                }))
+              }
+              helperText="Optional — can be assigned later"
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <PersonOutline fontSize="small" />
+                  </InputAdornment>
+                ),
+              }}
+            >
+              <MenuItem value="">No teacher</MenuItem>
 
-  {teachersLoading ? (
-    <MenuItem disabled>
-      Loading teachers...
-    </MenuItem>
-  ) : teachers.length === 0 ? (
-    <MenuItem disabled>
-      No teachers found
-    </MenuItem>
-  ) : (
-    teachers.map((teacher) => {
-      const teacherId =
-        teacher?.user?._id ||
-        teacher?.user?.id ||
-        teacher?._id;
+              {teachersLoading ? (
+                <MenuItem disabled>Loading teachers...</MenuItem>
+              ) : teachers.length === 0 ? (
+                <MenuItem disabled>No teachers found</MenuItem>
+              ) : (
+                teachers.map((teacher) => {
+                  const teacherId =
+                    teacher?.user?._id ||
+                    teacher?.user?.id ||
+                    teacher?._id;
 
-      const teacherName =
-        teacher?.user?.name ||
-        teacher?.name ||
-        teacher?.user?.email ||
-        teacher?.email ||
-        "Teacher";
+                  const teacherName =
+                    teacher?.user?.name ||
+                    teacher?.name ||
+                    teacher?.user?.email ||
+                    teacher?.email ||
+                    "Teacher";
 
-      if (!teacherId) return null;
+                  if (!teacherId) return null;
 
-      return (
-        <MenuItem
-          key={teacherId}
-          value={teacherId}
-        >
-          {teacherName}
-        </MenuItem>
-      );
-    })
-  )}
-</TextField>
+                  return (
+                    <MenuItem key={teacherId} value={teacherId}>
+                      {teacherName}
+                    </MenuItem>
+                  );
+                })
+              )}
+            </TextField>
           )}
         </Stack>
       </DialogContent>
 
       <DialogActions
         sx={{
-          px: {
-            xs: 1.75,
-            sm: 2.25,
-          },
+          px: { xs: 1.75, sm: 2.25 },
           py: 1.25,
-          borderTop:
-            "1px solid #eef2f7",
+          borderTop: "1px solid #eef2f7",
           gap: 0.75,
         }}
       >
@@ -1040,16 +982,10 @@ function ClassFormDialog({
         <Button
           variant="contained"
           onClick={onSubmit}
-          disabled={
-            loading ||
-            !form.className.trim()
-          }
+          disabled={loading || !form.className.trim()}
           startIcon={
             loading ? (
-              <CircularProgress
-                size={15}
-                color="inherit"
-              />
+              <CircularProgress size={15} color="inherit" />
             ) : isEdit ? (
               <Edit />
             ) : (
@@ -1100,10 +1036,7 @@ function DeleteClassDialog({
       PaperProps={{
         sx: {
           borderRadius: 2.5,
-          m: {
-            xs: 1.5,
-            sm: 2,
-          },
+          m: { xs: 1.5, sm: 2 },
         },
       }}
     >
@@ -1132,10 +1065,7 @@ function DeleteClassDialog({
           }}
         >
           Are you sure you want to delete{" "}
-          <strong>
-            Class {classItem.className}
-          </strong>
-          ?
+          <strong>Class {classItem.className}</strong>?
         </Typography>
 
         {classItem.hasSections && (
@@ -1147,9 +1077,8 @@ function DeleteClassDialog({
               fontSize: 11.5,
             }}
           >
-            This class has sections attached.
-            You'll need to delete all of its
-            sections first.
+            This class has sections attached. You'll need to delete all of
+            its sections first.
           </Alert>
         )}
 
@@ -1191,10 +1120,7 @@ function DeleteClassDialog({
           disabled={loading}
           startIcon={
             loading ? (
-              <CircularProgress
-                size={15}
-                color="inherit"
-              />
+              <CircularProgress size={15} color="inherit" />
             ) : (
               <Delete />
             )
@@ -1207,9 +1133,7 @@ function DeleteClassDialog({
             boxShadow: "none",
           }}
         >
-          {loading
-            ? "Deleting..."
-            : "Delete"}
+          {loading ? "Deleting..." : "Delete"}
         </Button>
       </DialogActions>
     </Dialog>
@@ -1233,15 +1157,6 @@ export default function ClassesPage() {
     error: schoolError,
   } = useSchool();
 
-  /*
-   * Depending on your backend response, school can be:
-   *
-   * schoolData._id
-   * schoolData.id
-   * schoolData.school._id
-   * schoolData.school
-   */
-
   const schoolId =
     schoolData?._id ||
     schoolData?.id ||
@@ -1259,9 +1174,7 @@ export default function ClassesPage() {
     refetch,
     isFetching,
   } = useClasses(
-    schoolId
-      ? { school: schoolId }
-      : undefined
+    schoolId ? { school: schoolId } : undefined
   );
 
   /* =======================================================
@@ -1272,11 +1185,6 @@ export default function ClassesPage() {
     data: teachersData = [],
     isLoading: teachersLoading,
   } = useAllTeachers();
-
-  /*
-   * useAllTeachers already normalizes most possible
-   * API response structures, but keep this defensive.
-   */
 
   const teachers = useMemo(() => {
     if (Array.isArray(teachersData)) {
@@ -1318,26 +1226,13 @@ export default function ClassesPage() {
   ======================================================= */
 
   const [search, setSearch] = useState("");
-
-  const [typeFilter, setTypeFilter] =
-    useState("ALL");
-
+  const [typeFilter, setTypeFilter] = useState("ALL");
   const [page, setPage] = useState(0);
-
-  const [rowsPerPage, setRowsPerPage] =
-    useState(10);
-
-  const [createOpen, setCreateOpen] =
-    useState(false);
-
-  const [editDialog, setEditDialog] =
-    useState(null);
-
-  const [deleteCandidate, setDeleteCandidate] =
-    useState(null);
-
-  const [form, setForm] =
-    useState(EMPTY_FORM);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [editDialog, setEditDialog] = useState(null);
+  const [deleteCandidate, setDeleteCandidate] = useState(null);
+  const [form, setForm] = useState(EMPTY_FORM);
 
   /* =======================================================
      FILTER
@@ -1347,23 +1242,17 @@ export default function ClassesPage() {
     const query = normalize(search);
 
     return classes.filter((item) => {
-      const teacherName =
-        item?.classTeacher?.name || "";
+      const teacherName = item?.classTeacher?.name || "";
 
       const matchesSearch =
         !query ||
-        normalize(item?.className).includes(
-          query
-        ) ||
+        normalize(item?.className).includes(query) ||
         normalize(teacherName).includes(query);
 
       const matchesType =
         typeFilter === "ALL" ||
-        (typeFilter === "WITH_SECTIONS" &&
-          item?.hasSections) ||
-        (typeFilter ===
-          "WITHOUT_SECTIONS" &&
-          !item?.hasSections);
+        (typeFilter === "WITH_SECTIONS" && item?.hasSections) ||
+        (typeFilter === "WITHOUT_SECTIONS" && !item?.hasSections);
 
       return matchesSearch && matchesType;
     });
@@ -1375,34 +1264,21 @@ export default function ClassesPage() {
 
   const totalPages = Math.max(
     1,
-    Math.ceil(
-      filteredClasses.length /
-        rowsPerPage
-    )
+    Math.ceil(filteredClasses.length / rowsPerPage)
   );
 
   const paginatedClasses = useMemo(() => {
     const start = page * rowsPerPage;
 
-    return filteredClasses.slice(
-      start,
-      start + rowsPerPage
-    );
-  }, [
-    filteredClasses,
-    page,
-    rowsPerPage,
-  ]);
+    return filteredClasses.slice(start, start + rowsPerPage);
+  }, [filteredClasses, page, rowsPerPage]);
 
   useEffect(() => {
     setPage(0);
   }, [search, typeFilter]);
 
   useEffect(() => {
-    if (
-      page > 0 &&
-      page >= totalPages
-    ) {
+    if (page > 0 && page >= totalPages) {
       setPage(totalPages - 1);
     }
   }, [page, totalPages]);
@@ -1412,20 +1288,17 @@ export default function ClassesPage() {
   ======================================================= */
 
   const stats = useMemo(() => {
-    const withSections =
-      classes.filter(
-        (item) => item?.hasSections
-      ).length;
+    const withSections = classes.filter(
+      (item) => item?.hasSections
+    ).length;
 
-    const withoutSections =
-      classes.length - withSections;
+    const withoutSections = classes.length - withSections;
 
-    const unassigned =
-      classes.filter(
-        (item) =>
-          !item?.hasSections &&
-          !item?.classTeacher?.name
-      ).length;
+    const unassigned = classes.filter(
+      (item) =>
+        !item?.hasSections &&
+        !item?.classTeacher?.name
+    ).length;
 
     return {
       total: classes.length,
@@ -1440,10 +1313,7 @@ export default function ClassesPage() {
   ======================================================= */
 
   const openCreate = () => {
-    setForm({
-      ...EMPTY_FORM,
-    });
-
+    setForm({ ...EMPTY_FORM });
     setCreateOpen(true);
   };
 
@@ -1451,33 +1321,18 @@ export default function ClassesPage() {
     if (isCreating) return;
 
     setCreateOpen(false);
-
-    setForm({
-      ...EMPTY_FORM,
-    });
+    setForm({ ...EMPTY_FORM });
   };
 
   const handleCreate = () => {
-    const className =
-      form.className.trim();
+    const className = form.className.trim();
 
-    /*
-     * IMPORTANT:
-     * school is required by your Class schema.
-     */
-
-    if (!className) return;
-
-    if (!schoolId) {
-      return;
-    }
+    if (!className || !schoolId) return;
 
     const payload = {
       school: schoolId,
       className,
-      hasSections: Boolean(
-        form.hasSections
-      ),
+      hasSections: Boolean(form.hasSections),
       classTeacher: form.hasSections
         ? null
         : form.classTeacher || null,
@@ -1486,13 +1341,8 @@ export default function ClassesPage() {
     createClass(payload, {
       onSuccess: () => {
         setCreateOpen(false);
-
-        setForm({
-          ...EMPTY_FORM,
-        });
-
+        setForm({ ...EMPTY_FORM });
         setPage(0);
-
         refetch();
       },
     });
@@ -1512,15 +1362,9 @@ export default function ClassesPage() {
 
     setForm({
       className: item.className || "",
-      hasSections: Boolean(
-        item.hasSections
-      ),
+      hasSections: Boolean(item.hasSections),
       classTeacher: teacherId,
-
-      originalHasSections: Boolean(
-        item.hasSections
-      ),
-
+      originalHasSections: Boolean(item.hasSections),
       originalClassTeacher: teacherId,
     });
 
@@ -1530,16 +1374,13 @@ export default function ClassesPage() {
   const handleUpdate = () => {
     if (!editDialog?._id) return;
 
-    const className =
-      form.className.trim();
+    const className = form.className.trim();
 
     if (!className) return;
 
     const payload = {
       className,
-      hasSections: Boolean(
-        form.hasSections
-      ),
+      hasSections: Boolean(form.hasSections),
       classTeacher: form.hasSections
         ? null
         : form.classTeacher || null,
@@ -1553,11 +1394,7 @@ export default function ClassesPage() {
       {
         onSuccess: () => {
           setEditDialog(null);
-
-          setForm({
-            ...EMPTY_FORM,
-          });
-
+          setForm({ ...EMPTY_FORM });
           refetch();
         },
       }
@@ -1568,10 +1405,7 @@ export default function ClassesPage() {
     if (isUpdating) return;
 
     setEditDialog(null);
-
-    setForm({
-      ...EMPTY_FORM,
-    });
+    setForm({ ...EMPTY_FORM });
   };
 
   /* =======================================================
@@ -1581,38 +1415,29 @@ export default function ClassesPage() {
   const handleDelete = () => {
     if (!deleteCandidate?._id) return;
 
-    deleteClass(
-      deleteCandidate._id,
-      {
-        onSuccess: () => {
-          setDeleteCandidate(null);
-          refetch();
-        },
-      }
-    );
+    deleteClass(deleteCandidate._id, {
+      onSuccess: () => {
+        setDeleteCandidate(null);
+        refetch();
+      },
+    });
   };
 
   /* =======================================================
      SECTIONS
   ======================================================= */
 
-  const handleManageSections = (
-    item
-  ) => {
+  const handleManageSections = (item) => {
     if (!item?._id) return;
 
-    router.push(
-      `/sections?classId=${item._id}`
-    );
+    router.push(`/sections?classId=${item._id}`);
   };
 
   /* =======================================================
      FILTERS
   ======================================================= */
 
-  const hasFilters =
-    Boolean(search) ||
-    typeFilter !== "ALL";
+  const hasFilters = Boolean(search) || typeFilter !== "ALL";
 
   const clearFilters = () => {
     setSearch("");
@@ -1620,20 +1445,12 @@ export default function ClassesPage() {
     setPage(0);
   };
 
-  const handlePageChange = (
-    _,
-    newPage
-  ) => {
+  const handlePageChange = (_, newPage) => {
     setPage(newPage);
   };
 
-  const handleRowsPerPageChange = (
-    event
-  ) => {
-    setRowsPerPage(
-      Number(event.target.value)
-    );
-
+  const handleRowsPerPageChange = (event) => {
+    setRowsPerPage(Number(event.target.value));
     setPage(0);
   };
 
@@ -1647,10 +1464,10 @@ export default function ClassesPage() {
         width: "100%",
         minHeight: "100%",
         bgcolor: "#f6f8fc",
-        p: {
+        px: {
           xs: 1,
           sm: 1.5,
-          md: 1,
+          md: 0,
           lg: 1,
         },
       }}
@@ -1662,80 +1479,62 @@ export default function ClassesPage() {
           mx: "auto",
         }}
       >
-        {/* =================================================
-            STATS
-        ================================================= */}
+        {/* STATS */}
 
-        <Box
-          sx={{
-            display: "grid",
-            gridTemplateColumns: {
-              xs:
-                "repeat(2, minmax(0, 1fr))",
-              sm:
-                "repeat(2, minmax(0, 1fr))",
-              md:
-                "repeat(4, minmax(0, 1fr))",
-            },
-            gap: {
-              xs: 0.75,
-              sm: 1,
-              md: 1.25,
-            },
-            mb: {
-              xs: 1,
-              sm: 1.5,
-            },
-          }}
-        >
-          <StatCard
-            title="Classes"
-            value={stats.total}
-            subtitle="Total classes"
-            icon={
-              <School fontSize="small" />
-            }
-            color="#2563eb"
-            background="#eff6ff"
-          />
+<Box
+  sx={{
+    display: "grid",
+    gridTemplateColumns: {
+      xs: "repeat(2, minmax(0, 1fr))",
+      sm: "repeat(2, minmax(0, 1fr))",
+      md: "repeat(4, minmax(0, 1fr))",
+    },
+    gap: { xs: 1, sm: 1.25, md: 1.5 },
+    mb: 2,
+    width: "100%",
+    "& > *": {
+      minWidth: 0,
+    },
+  }}
+>
+  <StatCard
+    title="Classes"
+    value={stats.total}
+    subtitle="Total classes"
+    icon={<School sx={{ fontSize: 19 }} />}
+    color="#2563eb"
+    background="#eff6ff"
+  />
 
-          <StatCard
-            title="With Sections"
-            value={stats.withSections}
-            subtitle="Split into sections"
-            icon={
-              <LayersOutlined fontSize="small" />
-            }
-            color="#7c3aed"
-            background="#f5f3ff"
-          />
+  <StatCard
+    title="With Sections"
+    value={stats.withSections}
+    subtitle="Split into sections"
+    icon={<LayersOutlined sx={{ fontSize: 19 }} />}
+    color="#7c3aed"
+    background="#f5f3ff"
+  />
 
-          <StatCard
-            title="Single Class"
-            value={stats.withoutSections}
-            subtitle="One class teacher"
-            icon={
-              <Groups fontSize="small" />
-            }
-            color="#059669"
-            background="#ecfdf5"
-          />
+  <StatCard
+    title="Single Class"
+    value={stats.withoutSections}
+    subtitle="One class teacher"
+    icon={<Groups sx={{ fontSize: 19 }} />}
+    color="#059669"
+    background="#ecfdf5"
+  />
 
-          <StatCard
-            title="Unassigned"
-            value={stats.unassigned}
-            subtitle="Need a class teacher"
-            icon={
-              <WarningAmberOutlined fontSize="small" />
-            }
-            color="#d97706"
-            background="#fffbeb"
-          />
-        </Box>
+  <StatCard
+    title="Unassigned"
+    value={stats.unassigned}
+    subtitle="Need a class teacher"
+    icon={<WarningAmberOutlined sx={{ fontSize: 19 }} />}
+    color="#d97706"
+    background="#fffbeb"
+  />
+</Box>
 
-        {/* =================================================
-            SCHOOL WARNING
-        ================================================= */}
+        {/* SCHOOL WARNING */}
 
         {!schoolLoading && !schoolId && (
           <Alert
@@ -1745,19 +1544,15 @@ export default function ClassesPage() {
               borderRadius: 1.5,
             }}
           >
-            Unable to determine the current
-            school. Please make sure your
-            school configuration exists and
-            your account has access to it.
+            Unable to determine the current school. Please make sure your
+            school configuration exists and your account has access to it.
             {schoolError
               ? " Failed to load school information."
               : ""}
           </Alert>
         )}
 
-        {/* =================================================
-            MAIN CARD
-        ================================================= */}
+        {/* MAIN CARD */}
 
         <Paper
           elevation={0}
@@ -1767,635 +1562,651 @@ export default function ClassesPage() {
               xs: 2,
               sm: 2.5,
             },
-            border:
-              "1px solid #e2e8f0",
+            border: "1px solid #e2e8f0",
             overflow: "hidden",
             bgcolor: "#fff",
           }}
         >
-          {/* =================================================
-              TOOLBAR
-          ================================================= */}
+          {/* TOOLBAR */}
 
-          <Box
+         
+<Box
+  sx={{
+    px: { xs: 1.5, sm: 2, md: 2 },
+    py: { xs: 1.5, sm: 1.75 },
+    bgcolor: "#ffffff",
+    borderBottom: "1px solid #e9e3f1",
+  }}
+>
+  <Box
+    sx={{
+      display: "flex",
+      alignItems: { xs: "stretch", md: "center" },
+      gap: 1.25,
+      flexWrap: { xs: "wrap", md: "nowrap" },
+      width: "100%",
+    }}
+  >
+    {/* TITLE */}
+    <Stack
+      direction="row"
+      alignItems="center"
+      spacing={1}
+      sx={{
+        flexShrink: 0,
+        minWidth: { xs: "100%", md: 165 },
+      }}
+    >
+      <Box
+        sx={{
+          width: 37,
+          height: 37,
+          flexShrink: 0,
+          borderRadius: "9px",
+          bgcolor: "#f0eafb",
+          color: "#5b21b6",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <School sx={{ fontSize: 20 }} />
+      </Box>
+
+      <Box>
+        <Stack direction="row" alignItems="center" spacing={0.8}>
+          <Typography
             sx={{
-              px: {
-                xs: 1.25,
-                sm: 1.5,
-                md: 1.75,
-              },
-              py: {
-                xs: 1.25,
-                sm: 1.5,
-              },
-              borderBottom:
-                "1px solid #e2e8f0",
+              fontSize: 14,
+              fontWeight: 800,
+              color: "#1e293b",
+              lineHeight: 1.3,
             }}
           >
-            <Box
+            Classes
+          </Typography>
+
+          <Chip
+            size="small"
+            label={filteredClasses.length}
+            sx={{
+              height: 21,
+              minWidth: 26,
+              fontSize: 10,
+              fontWeight: 800,
+              bgcolor: "#f0eafb",
+              color: "#5b21b6",
+              borderRadius: "6px",
+              "& .MuiChip-label": { px: 0.8 },
+            }}
+          />
+        </Stack>
+
+        <Typography
+          sx={{
+            fontSize: 10,
+            color: "#94a3b8",
+            mt: 0.25,
+            fontWeight: 500,
+          }}
+        >
+          Manage your school classes
+        </Typography>
+      </Box>
+    </Stack>
+
+  {/* Search Bar */}
+<TextField
+  fullWidth
+  size="small"
+  value={search}
+  onChange={(e) => setSearch(e.target.value)}
+  placeholder="Search class or teacher..."
+  InputProps={{
+    startAdornment: (
+      <InputAdornment position="start">
+        <SearchRoundedIcon
+          sx={{ fontSize: 19, color: "#7c6b9b" }}
+        />
+      </InputAdornment>
+    ),
+    endAdornment: search && (
+      <InputAdornment position="end">
+        <IconButton
+          size="small"
+          onClick={() => setSearch("")}
+          edge="end"
+          sx={{ color: "#8b7ca5" }}
+        >
+          <CloseRoundedIcon sx={{ fontSize: 17 }} />
+        </IconButton>
+      </InputAdornment>
+    ),
+  }}
+  sx={{
+    minWidth: 0,
+    "& .MuiOutlinedInput-root": {
+      height: 40,
+      borderRadius: "9px",
+      backgroundColor: "#ffffff",
+      fontSize: "13px",
+      color: "#29213b",
+      transition: "all 0.2s ease",
+      "& fieldset": {
+        borderColor: "#e5deef",
+      },
+      "&:hover fieldset": {
+        borderColor: "#b9a5d8",
+      },
+      "&.Mui-focused": {
+        boxShadow: "0 0 0 3px rgba(91, 33, 182, 0.08)",
+      },
+      "&.Mui-focused fieldset": {
+        borderColor: "#7c3aed",
+        borderWidth: "1px",
+      },
+    },
+    "& input": {
+      padding: "9px 0",
+    },
+    "& input::placeholder": {
+      color: "#a49ab3",
+      opacity: 1,
+    },
+  }}
+/>
+
+{/* Type Select */}
+<TextField
+  select
+  size="small"
+  value={typeFilter}
+  onChange={(e) => setTypeFilter(e.target.value)}
+  sx={{
+    width: { xs: "100%", sm: 165 },
+    flexShrink: 0,
+    "& .MuiOutlinedInput-root": {
+      height: 40,
+      borderRadius: "9px",
+      backgroundColor: "#ffffff",
+      fontSize: "13px",
+      color: "#382b50",
+      "& fieldset": {
+        borderColor: "#e5deef",
+      },
+      "&:hover fieldset": {
+        borderColor: "#b9a5d8",
+      },
+      "&.Mui-focused": {
+        boxShadow: "0 0 0 3px rgba(91, 33, 182, 0.08)",
+      },
+      "&.Mui-focused fieldset": {
+        borderColor: "#7c3aed",
+        borderWidth: "1px",
+      },
+    },
+    "& .MuiSelect-select": {
+      display: "flex",
+      alignItems: "center",
+      padding: "8px 32px 8px 12px",
+      fontWeight: 500,
+    },
+    "& .MuiSelect-icon": {
+      color: "#806b9f",
+      fontSize: 20,
+    },
+  }}
+>
+  <MenuItem value="ALL" sx={{ fontSize: 13, minHeight: 36 }}>
+    All Types
+  </MenuItem>
+  <MenuItem value="WITH_SECTIONS" sx={{ fontSize: 13, minHeight: 36 }}>
+    With Sections
+  </MenuItem>
+  <MenuItem value="WITHOUT_SECTIONS" sx={{ fontSize: 13, minHeight: 36 }}>
+    Single Class
+  </MenuItem>
+</TextField>
+
+    {/* ACTIONS */}
+    <Stack
+      direction="row"
+      spacing={0.8}
+      sx={{
+        flexShrink: 0,
+        width: { xs: "100%", md: "auto" },
+      }}
+    >
+      <Tooltip title="Refresh">
+        <span>
+          <IconButton
+            onClick={() => refetch()}
+            disabled={isFetching}
+            sx={{
+              width: 38,
+              height: 38,
+              border: "1px solid #e2e8f0",
+              borderRadius: "8px",
+              color: "#64748b",
+              bgcolor: "#ffffff",
+              "&:hover": {
+                color: "#5b21b6",
+                bgcolor: "#f5f0ff",
+                borderColor: "#d8c5f5",
+              },
+            }}
+          >
+            {isFetching ? (
+              <CircularProgress size={17} />
+            ) : (
+              <Refresh sx={{ fontSize: 19 }} />
+            )}
+          </IconButton>
+        </span>
+      </Tooltip>
+
+      <Button
+        variant="contained"
+        size="small"
+        startIcon={<Add />}
+        onClick={openCreate}
+        disabled={!schoolId}
+        sx={{
+          height: 38,
+          flex: { xs: 1, md: "initial" },
+          minWidth: 112,
+          px: 1.75,
+          borderRadius: "8px",
+          textTransform: "none",
+          fontSize: 12,
+          fontWeight: 700,
+          bgcolor: "#5b21b6",
+          boxShadow: "0 2px 6px rgba(91,33,182,0.16)",
+          whiteSpace: "nowrap",
+          "&:hover": {
+            bgcolor: "#4c1d95",
+            boxShadow: "0 3px 9px rgba(91,33,182,0.22)",
+          },
+        }}
+      >
+        Add Class
+      </Button>
+    </Stack>
+  </Box>
+</Box>
+
+
+          {/* DESKTOP TABLE */}
+
+
+<Box
+  sx={{
+    display: { xs: "none", md: "block" },
+    width: "100%",
+    minWidth: 0,
+    bgcolor: "#fff",
+    border: "1px solid #e5dcef",
+    borderRadius: "11px",
+    overflow: "hidden",
+    boxShadow: "0 2px 10px rgba(79,29,165,0.045)",
+  }}
+>
+  <TableContainer
+    sx={{
+      width: "100%",
+      overflowX: "auto",
+      overflowY: "visible",
+      "&::-webkit-scrollbar": { height: 5 },
+      "&::-webkit-scrollbar-thumb": {
+        backgroundColor: "#cbb8e8",
+        borderRadius: 10,
+      },
+      "&::-webkit-scrollbar-track": {
+        backgroundColor: "#f8f6fb",
+      },
+    }}
+  >
+    <Table
+      stickyHeader
+      size="small"
+      sx={{
+        width: "100%",
+        minWidth: 820,
+        tableLayout: "fixed",
+
+        "& .MuiTableCell-root": {
+          px: 1.5,
+          py: 0.8,
+          borderBottom: "1px solid #f0ecf5",
+          verticalAlign: "middle",
+          overflow: "hidden",
+        },
+
+        "& .MuiTableHead-root .MuiTableCell-root": {
+          height: 40,
+          bgcolor: "#f5f0fc",
+          color: "#63419c",
+          fontSize: "10px",
+          fontWeight: 800,
+          letterSpacing: "0.045em",
+          textTransform: "uppercase",
+          whiteSpace: "nowrap",
+          borderBottom: "1px solid #e7def1",
+          py: 0.8,
+        },
+
+        "& .MuiTableBody-root .MuiTableRow-root": {
+          height: 56,
+          transition: "background-color .18s ease",
+        },
+
+        "& .MuiTableBody-root .MuiTableRow-root:hover": {
+          bgcolor: "#f8f5ff",
+        },
+
+        "& .MuiTableBody-root .MuiTableRow-root:last-child td": {
+          borderBottom: "none",
+        },
+        "& .MuiTableCell-root:last-child": {
+  backgroundColor: "#faf7ff",
+  borderLeft: "1px solid #eee5fa",
+},
+
+        "& .MuiTableBody-root .MuiTableCell-root": {
+          fontSize: "11.5px",
+        },
+      }}
+    >
+      {/* TABLE HEADER */}
+      <TableHead>
+        <TableRow>
+          {[
+            ["Class", "20%"],
+            ["Sections / Teacher", "30%"],
+            ["Type", "18%"],
+            ["Status", "18%"],
+            ["Actions", "9%"],
+          ].map(([label, width], index) => (
+            <TableCell
+              key={label}
+              align={index === 4 ? "center" : "left"}
               sx={{
-                display: "flex",
-                alignItems: "center",
-                gap: 1,
-                width: "100%",
-                flexDirection: {
-                  xs: "column",
-                  sm: "row",
-                },
-                flexWrap: {
-                  xs: "wrap",
-                  sm: "nowrap",
-                },
+                width,
+                px: 2.5,
+                ...(index === 4 && { pr: 2 }),
               }}
             >
-              <Stack
-                direction="row"
-                alignItems="center"
-                spacing={0.75}
+              {label}
+            </TableCell>
+          ))}
+        </TableRow>
+      </TableHead>
+
+      {/* TABLE BODY */}
+      <TableBody>
+        {isLoading ? (
+          <LoadingRows />
+        ) : paginatedClasses.length === 0 ? (
+          <TableRow>
+            <TableCell colSpan={5}>
+              <EmptyState
+                search={search}
+                hasFilters={hasFilters}
+                onClear={clearFilters}
+                onAdd={openCreate}
+              />
+            </TableCell>
+          </TableRow>
+        ) : (
+          paginatedClasses.map((item) => {
+            const isReady = item?.hasSections
+              ? true
+              : Boolean(item?.classTeacher?.name);
+
+            return (
+              <TableRow
+                key={item?._id}
+                hover
                 sx={{
-                  flexShrink: 0,
-                  minWidth: {
-                    xs: "100%",
-                    sm: "auto",
+                  "&:hover": {
+                    bgcolor: "#f8f5ff !important",
+                  },
+                  "&:hover .class-icon": {
+                    bgcolor: "#e9ddff",
                   },
                 }}
               >
-                <Box
-                  sx={{
-                    width: 34,
-                    height: 34,
-                    flexShrink: 0,
-                    borderRadius: 1.25,
-                    bgcolor: "#eff6ff",
-                    color: "#2563eb",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <School
-                    sx={{ fontSize: 18 }}
-                  />
-                </Box>
-
-                <Stack
-                  direction="row"
-                  alignItems="center"
-                  spacing={0.75}
-                >
-                  <Typography
-                    sx={{
-                      fontSize: {
-                        xs: 13,
-                        sm: 14,
-                      },
-                      fontWeight: 800,
-                      color: "#0f172a",
-                      whiteSpace:
-                        "nowrap",
-                    }}
+                {/* CLASS */}
+                <TableCell>
+                  <Stack
+                    direction="row"
+                    alignItems="center"
+                    spacing={1}
+                    sx={{ minWidth: 0 }}
                   >
-                    Classes
-                  </Typography>
+                    <Box
+                      className="class-icon"
+                      sx={{
+                        width: 32,
+                        height: 32,
+                        flexShrink: 0,
+                        borderRadius: "8px",
+                        bgcolor: "#eff4ff",
+                        color: "#3563c5",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        transition: "background-color .18s ease",
+                      }}
+                    >
+                      <School sx={{ fontSize: 17 }} />
+                    </Box>
 
-                  <Chip
-                    size="small"
-                    label={
-                      filteredClasses.length
-                    }
-                    sx={{
-                      height: 21,
-                      minWidth: 25,
-                      px: 0.25,
-                      fontSize: 10,
-                      fontWeight: 800,
-                      bgcolor:
-                        "#f1f5f9",
-                      color:
-                        "#475569",
-                      borderRadius: 1,
-                    }}
-                  />
-                </Stack>
-              </Stack>
-
-              <TextField
-                fullWidth
-                size="small"
-                value={search}
-                onChange={(e) =>
-                  setSearch(
-                    e.target.value
-                  )
-                }
-                placeholder="Search class or teacher..."
-                sx={{
-                  flex: 1,
-                  minWidth: 0,
-                  "& .MuiOutlinedInput-root":
-                    {
-                      height: 36,
-                      fontSize: 11.5,
-                      borderRadius: 1.25,
-                      bgcolor: "#fff",
-                      "& fieldset": {
-                        borderColor:
-                          "#e2e8f0",
-                      },
-                    },
-                  width: {
-                    xs: "100%",
-                    sm: "auto",
-                  },
-                }}
-                InputProps={{
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <Search
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography
+                        noWrap
                         sx={{
-                          fontSize: 18,
-                          color:
-                            "#94a3b8",
-                        }}
-                      />
-                    </InputAdornment>
-                  ),
-                  endAdornment: search ? (
-                    <InputAdornment position="end">
-                      <IconButton
-                        size="small"
-                        onClick={() =>
-                          setSearch("")
-                        }
-                        sx={{
-                          width: 26,
-                          height: 26,
+                          fontSize: 12,
+                          fontWeight: 750,
+                          color: "#263449",
+                          lineHeight: 1.35,
                         }}
                       >
-                        <Close
-                          sx={{
-                            fontSize: 16,
-                          }}
-                        />
-                      </IconButton>
-                    </InputAdornment>
-                  ) : null,
-                }}
-              />
+                        Class {item?.className || "—"}
+                      </Typography>
 
-              <TextField
-                select
-                size="small"
-                value={typeFilter}
-                onChange={(e) =>
-                  setTypeFilter(
-                    e.target.value
-                  )
-                }
-                sx={{
-                  flexShrink: 0,
-                  width: {
-                    xs: "100%",
-                    sm: 165,
-                    md: 175,
-                  },
-                  "& .MuiOutlinedInput-root":
-                    {
-                      height: 36,
-                      fontSize: 11.5,
-                      borderRadius: 1.25,
-                    },
-                }}
-              >
-                <MenuItem value="ALL">
-                  All Classes
-                </MenuItem>
+                      <Typography
+                        noWrap
+                        sx={{
+                          fontSize: 9.5,
+                          fontWeight: 500,
+                          color: "#94a3b8",
+                          mt: 0.2,
+                          lineHeight: 1.3,
+                        }}
+                      >
+                        Academic Class
+                      </Typography>
+                    </Box>
+                  </Stack>
+                </TableCell>
 
-                <MenuItem value="WITH_SECTIONS">
-                  With Sections
-                </MenuItem>
+                {/* SECTIONS / TEACHER */}
+                <TableCell>
+                  <ClassOwnerInfo item={item} />
+                </TableCell>
 
-                <MenuItem value="WITHOUT_SECTIONS">
-                  Without Sections
-                </MenuItem>
-              </TextField>
-
-              <Tooltip title="Refresh">
-                <span>
-                  <IconButton
-                    onClick={() =>
-                      refetch()
+                {/* TYPE */}
+                <TableCell>
+                  <Chip
+                    icon={
+                      item?.hasSections ? (
+                        <ViewModuleOutlined />
+                      ) : (
+                        <ArticleOutlined />
+                      )
                     }
-                    disabled={isFetching}
+                    label={
+                      item?.hasSections ? "Sections" : "Single"
+                    }
+                    size="small"
                     sx={{
-                      width: 36,
-                      height: 36,
-                      flexShrink: 0,
-                      border:
-                        "1px solid #e2e8f0",
-                      borderRadius: 1.25,
-                      color: "#64748b",
-                    }}
-                  >
-                    {isFetching ? (
-                      <CircularProgress
-                        size={16}
-                      />
-                    ) : (
-                      <Refresh fontSize="small" />
-                    )}
-                  </IconButton>
-                </span>
-              </Tooltip>
+                      height: 24,
+                      minWidth: 88,
+                      borderRadius: "6px",
+                      fontWeight: 700,
+                      fontSize: 10,
+                      bgcolor: item?.hasSections
+                        ? "#f3edff"
+                        : "#f1f5f9",
+                      color: item?.hasSections
+                        ? "#7043b5"
+                        : "#526174",
+                      border: item?.hasSections
+                        ? "1px solid #e2d5ff"
+                        : "1px solid #e2e8f0",
 
-              <Button
-                variant="contained"
-                size="small"
-                startIcon={<Add />}
-                onClick={openCreate}
-                disabled={!schoolId}
-                sx={{
-                  height: 36,
-                  minWidth: 110,
-                  flexShrink: 0,
-                  px: 1.5,
-                  borderRadius: 1.25,
-                  textTransform:
-                    "none",
-                  fontSize: 11.5,
-                  fontWeight: 700,
-                  boxShadow: "none",
-                  whiteSpace:
-                    "nowrap",
-                  width: {
-                    xs: "100%",
-                    sm: "auto",
-                  },
-                }}
-              >
-                Add Class
-              </Button>
-            </Box>
-          </Box>
+                      "& .MuiChip-icon": {
+                        fontSize: 14,
+                        color: "inherit",
+                        ml: "6px",
+                        mr: "2px",
+                      },
 
-          {/* =================================================
-              DESKTOP TABLE
-          ================================================= */}
-
-          <Box
-            sx={{
-              display: {
-                xs: "none",
-                md: "block",
-              },
-            }}
-          >
-            <TableContainer>
-              <Table
-                stickyHeader
-                size="small"
-                sx={{
-                  minWidth: 760,
-                  "& .MuiTableCell-root":
-                    {
-                      px: 1.75,
-                      py: 1,
-                      borderBottom:
-                        "1px solid #f1f5f9",
-                    },
-                }}
-              >
-                <TableHead>
-                  <TableRow
-                    sx={{
-                      "& th": {
-                        backgroundColor:
-                          "#4f1da5 !important",
-                        color:
-                          "#ffffff !important",
-                        height: 42,
-                        px: 1.5,
-                        py: 0.5,
-                        verticalAlign:
-                          "middle",
-                        borderBottom:
-                          "none",
+                      "& .MuiChip-label": {
+                        px: "6px",
                       },
                     }}
-                  >
-                    {[
-                      ["Class", "24%"],
-                      ["Status", "14%"],
-                      [
-                        "Sections / Teacher",
-                        "32%",
-                      ],
-                      ["Type", "14%"],
-                      ["Actions", "16%"],
-                    ].map(
-                      ([label, width], index) => (
-                        <TableCell
-                          key={label}
-                          align={
-                            index === 4
-                              ? "right"
-                              : "left"
-                          }
-                          sx={{
-                            width,
-                            px: 1.5,
-                            py: 0.5,
-                            fontSize:
-                              "10px",
-                            fontWeight: 700,
-                            lineHeight: 1.1,
-                            color:
-                              "#ffffff !important",
-                            textTransform:
-                              "uppercase",
-                            letterSpacing:
-                              "0.04em",
-                            whiteSpace:
-                              "nowrap",
-                          }}
-                        >
-                          {label}
-                        </TableCell>
+                  />
+                </TableCell>
+
+                {/* STATUS */}
+                <TableCell>
+                  <Chip
+                    icon={
+                      isReady ? (
+                        <CheckCircleOutline />
+                      ) : (
+                        <WarningAmberOutlined />
                       )
-                    )}
-                  </TableRow>
-                </TableHead>
+                    }
+                    label={
+                      isReady ? "Ready" : "Needs Teacher"
+                    }
+                    size="small"
+                    sx={{
+                      height: 24,
+                      minWidth: 106,
+                      borderRadius: "6px",
+                      fontWeight: 700,
+                      fontSize: 10,
+                      bgcolor: isReady
+                        ? "#eaf6ed"
+                        : "#fff5e8",
+                      color: isReady
+                        ? "#258044"
+                        : "#b36a12",
+                      border: isReady
+                        ? "1px solid #ccebd3"
+                        : "1px solid #f7dfbd",
 
-                <TableBody>
-                  {isLoading ? (
-                    <LoadingRows />
-                  ) : paginatedClasses.length ===
-                    0 ? (
-                    <TableRow>
-                      <TableCell colSpan={5}>
-                        <EmptyState
-                          search={search}
-                          hasFilters={
-                            hasFilters
-                          }
-                          onClear={
-                            clearFilters
-                          }
-                          onAdd={
-                            openCreate
-                          }
-                        />
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    paginatedClasses.map(
-                      (item) => {
-                        const isReady =
-                          item?.hasSections
-                            ? true
-                            : Boolean(
-                                item
-                                  ?.classTeacher
-                                  ?.name
-                              );
+                      "& .MuiChip-icon": {
+                        fontSize: 14,
+                        color: "inherit",
+                        ml: "6px",
+                        mr: "2px",
+                      },
 
-                        return (
-                          <TableRow
-                            key={item?._id}
-                            hover
-                          >
-                            <TableCell>
-                              <Stack
-                                direction="row"
-                                alignItems="center"
-                                spacing={1}
-                              >
-                                <Box
-                                  sx={{
-                                    width: 34,
-                                    height: 34,
-                                    flexShrink: 0,
-                                    borderRadius: 1.25,
-                                    bgcolor:
-                                      "#eff6ff",
-                                    color:
-                                      "#2563eb",
-                                    display:
-                                      "flex",
-                                    alignItems:
-                                      "center",
-                                    justifyContent:
-                                      "center",
-                                  }}
-                                >
-                                  <School
-                                    sx={{
-                                      fontSize: 18,
-                                    }}
-                                  />
-                                </Box>
+                      "& .MuiChip-label": {
+                        px: "5px",
+                      },
+                    }}
+                  />
+                </TableCell>
 
-                                <Box>
-                                  <Typography
-                                    sx={{
-                                      fontSize: 12,
-                                      fontWeight: 800,
-                                      color:
-                                        "#1e293b",
-                                    }}
-                                  >
-                                    Class{" "}
-                                    {item?.className ||
-                                      "—"}
-                                  </Typography>
+                {/* ACTIONS */}
+           <TableCell align="right">
+  <Stack
+    direction="row"
+    justifyContent="flex-end"
+    alignItems="center"
+    spacing={0.35}
+    sx={{ pr: 0.5 }}
+  >
+    {item?.hasSections && (
+      <Tooltip title="Manage Sections" arrow placement="top">
+        <IconButton
+          size="small"
+          onClick={() => handleManageSections(item)}
+          sx={{
+            width: 25,
+            height: 33,
+            color: "#7041b8",
+            borderRadius: "7px",
+            "&:hover": {
+              bgcolor: "#eadfff",
+            },
+          }}
+        >
+          <LayersOutlined sx={{ fontSize: 19 }} />
+        </IconButton>
+      </Tooltip>
+    )}
 
-                                  <Typography
-                                    sx={{
-                                      fontSize: 9,
-                                      color:
-                                        "#94a3b8",
-                                    }}
-                                  >
-                                    Academic class
-                                  </Typography>
-                                </Box>
-                              </Stack>
-                            </TableCell>
+    <Tooltip title="Edit Class" arrow placement="top">
+      <IconButton
+        size="small"
+        onClick={() => handleEdit(item)}
+        sx={{
+          width: 25,
+          height: 33,
+          color: "#2563b8",
+          borderRadius: "7px",
+          "&:hover": {
+            bgcolor: "#e4efff",
+          },
+        }}
+      >
+        <Edit sx={{ fontSize: 19 }} />
+      </IconButton>
+    </Tooltip>
 
-                            <TableCell>
-                              {isReady ? (
-                                <Chip
-                                  icon={
-                                    <CheckCircleOutline
-                                      sx={{
-                                        fontSize:
-                                          "14px !important",
-                                      }}
-                                    />
-                                  }
-                                  label="Ready"
-                                  size="small"
-                                  color="success"
-                                  sx={{
-                                    height: 24,
-                                    borderRadius: 1,
-                                    fontWeight: 700,
-                                    fontSize: 9.5,
-                                  }}
-                                />
-                              ) : (
-                                <Chip
-                                  icon={
-                                    <WarningAmberOutlined
-                                      sx={{
-                                        fontSize:
-                                          "14px !important",
-                                      }}
-                                    />
-                                  }
-                                  label="Needs Teacher"
-                                  size="small"
-                                  color="warning"
-                                  variant="outlined"
-                                  sx={{
-                                    height: 24,
-                                    borderRadius: 1,
-                                    fontWeight: 700,
-                                    fontSize: 9.5,
-                                  }}
-                                />
-                              )}
-                            </TableCell>
+    <Tooltip title="Delete Class" arrow placement="top">
+      <span>
+        <IconButton
+          size="small"
+          onClick={() => setDeleteCandidate(item)}
+          disabled={!item?._id || isDeleting}
+          sx={{
+            width: 25,
+            height: 33,
+            color: "#dc4545",
+            borderRadius: "7px",
+            "&:hover": {
+              bgcolor: "#ffe5e5",
+            },
+            "&.Mui-disabled": {
+              color: "#cbd5e1",
+            },
+          }}
+        >
+          <Delete sx={{ fontSize: 19 }} />
+        </IconButton>
+      </span>
+    </Tooltip>
+  </Stack>
+</TableCell>
+              </TableRow>
+            );
+          })
+        )}
+      </TableBody>
+    </Table>
+  </TableContainer>
+</Box>
 
-                            <TableCell>
-                              <ClassOwnerInfo
-                                item={item}
-                              />
-                            </TableCell>
 
-                            <TableCell>
-                              <Chip
-                                label={
-                                  item?.hasSections
-                                    ? "Sections"
-                                    : "Single"
-                                }
-                                size="small"
-                                sx={{
-                                  height: 24,
-                                  borderRadius: 1,
-                                  fontWeight: 700,
-                                  fontSize: 9.5,
-                                  bgcolor:
-                                    item?.hasSections
-                                      ? "#f5f3ff"
-                                      : "#f1f5f9",
-                                  color:
-                                    item?.hasSections
-                                      ? "#7c3aed"
-                                      : "#475569",
-                                }}
-                              />
-                            </TableCell>
-
-                            <TableCell align="right">
-                              <Stack
-                                direction="row"
-                                justifyContent="flex-end"
-                                spacing={0.5}
-                              >
-                                {item?.hasSections && (
-                                  <Tooltip title="Manage Sections">
-                                    <IconButton
-                                      size="small"
-                                      onClick={() =>
-                                        handleManageSections(
-                                          item
-                                        )
-                                      }
-                                      sx={{
-                                        width: 32,
-                                        height: 32,
-                                        color:
-                                          "#7c3aed",
-                                        borderRadius: 1,
-                                      }}
-                                    >
-                                      <LayersOutlined
-                                        sx={{
-                                          fontSize: 17,
-                                        }}
-                                      />
-                                    </IconButton>
-                                  </Tooltip>
-                                )}
-
-                                <Tooltip title="Edit">
-                                  <IconButton
-                                    size="small"
-                                    onClick={() =>
-                                      handleEdit(
-                                        item
-                                      )
-                                    }
-                                    sx={{
-                                      width: 32,
-                                      height: 32,
-                                      color:
-                                        "#64748b",
-                                      borderRadius: 1,
-                                    }}
-                                  >
-                                    <Edit
-                                      sx={{
-                                        fontSize: 17,
-                                      }}
-                                    />
-                                  </IconButton>
-                                </Tooltip>
-
-                                <Tooltip title="Delete">
-                                  <IconButton
-                                    size="small"
-                                    onClick={() =>
-                                      setDeleteCandidate(
-                                        item
-                                      )
-                                    }
-                                    disabled={
-                                      !item?._id ||
-                                      isDeleting
-                                    }
-                                    sx={{
-                                      width: 32,
-                                      height: 32,
-                                      color:
-                                        "#64748b",
-                                      borderRadius: 1,
-                                    }}
-                                  >
-                                    <Delete
-                                      sx={{
-                                        fontSize: 17,
-                                      }}
-                                    />
-                                  </IconButton>
-                                </Tooltip>
-                              </Stack>
-                            </TableCell>
-                          </TableRow>
-                        );
-                      }
-                    )
-                  )}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          </Box>
-
-          {/* =================================================
-              MOBILE
-          ================================================= */}
+          {/* MOBILE */}
 
           <Box
             sx={{
@@ -2412,163 +2223,124 @@ export default function ClassesPage() {
           >
             {isLoading ? (
               <MobileLoadingCards />
-            ) : paginatedClasses.length ===
-              0 ? (
+            ) : paginatedClasses.length === 0 ? (
               <Box
                 sx={{
                   bgcolor: "#fff",
                   borderRadius: 2,
-                  border:
-                    "1px solid #e2e8f0",
+                  border: "1px solid #e2e8f0",
                 }}
               >
                 <EmptyState
                   search={search}
-                  hasFilters={
-                    hasFilters
-                  }
+                  hasFilters={hasFilters}
                   onClear={clearFilters}
                   onAdd={openCreate}
                 />
               </Box>
             ) : (
               <Stack spacing={1}>
-                {paginatedClasses.map(
-                  (item) => (
-                    <MobileClassCard
-                      key={item?._id}
-                      item={item}
-                      onEdit={handleEdit}
-                      onDelete={
-                        setDeleteCandidate
-                      }
-                      onManageSections={
-                        handleManageSections
-                      }
-                    />
-                  )
-                )}
+                {paginatedClasses.map((item) => (
+                  <MobileClassCard
+                    key={item?._id}
+                    item={item}
+                    onEdit={handleEdit}
+                    onDelete={setDeleteCandidate}
+                    onManageSections={handleManageSections}
+                  />
+                ))}
               </Stack>
             )}
           </Box>
 
-          {/* =================================================
-              PAGINATION
-          ================================================= */}
+          {/* PAGINATION */}
 
-          {!isLoading &&
-            filteredClasses.length > 0 && (
-              <Box
+          {!isLoading && filteredClasses.length > 0 && (
+            <Box
+              sx={{
+                borderTop: "1px solid #e2e8f0",
+                bgcolor: "#fff",
+                overflowX: "auto",
+              }}
+            >
+              <TablePagination
+                component="div"
+                count={filteredClasses.length}
+                page={page}
+                onPageChange={handlePageChange}
+                rowsPerPage={rowsPerPage}
+                onRowsPerPageChange={handleRowsPerPageChange}
+                rowsPerPageOptions={PAGE_SIZE_OPTIONS}
+                labelRowsPerPage="Rows:"
+                labelDisplayedRows={({ from, to, count }) =>
+                  `${from}–${to} of ${count}`
+                }
                 sx={{
-                  borderTop:
-                    "1px solid #e2e8f0",
-                  bgcolor: "#fff",
-                  overflowX: "auto",
-                }}
-              >
-                <TablePagination
-                  component="div"
-                  count={
-                    filteredClasses.length
-                  }
-                  page={page}
-                  onPageChange={
-                    handlePageChange
-                  }
-                  rowsPerPage={
-                    rowsPerPage
-                  }
-                  onRowsPerPageChange={
-                    handleRowsPerPageChange
-                  }
-                  rowsPerPageOptions={
-                    PAGE_SIZE_OPTIONS
-                  }
-                  labelRowsPerPage="Rows:"
-                  labelDisplayedRows={({
-                    from,
-                    to,
-                    count,
-                  }) =>
-                    `${from}–${to} of ${count}`
-                  }
-                  sx={{
+                  minHeight: {
+                    xs: 52,
+                    sm: 48,
+                  },
+                  ".MuiTablePagination-toolbar": {
                     minHeight: {
                       xs: 52,
                       sm: 48,
                     },
-                    ".MuiTablePagination-toolbar":
-                      {
-                        minHeight: {
-                          xs: 52,
-                          sm: 48,
-                        },
-                        px: {
-                          xs: 0.5,
-                          sm: 1,
-                        },
-                      },
-                    ".MuiTablePagination-selectLabel":
-                      {
-                        fontSize: {
-                          xs: 9,
-                          sm: 10.5,
-                        },
-                        color:
-                          "#64748b",
-                      },
-                    ".MuiTablePagination-displayedRows":
-                      {
-                        fontSize: {
-                          xs: 9,
-                          sm: 10.5,
-                        },
-                        color:
-                          "#64748b",
-                        fontWeight: 600,
-                      },
-                  }}
-                />
-              </Box>
-            )}
+                    px: {
+                      xs: 0.5,
+                      sm: 1,
+                    },
+                  },
+                  ".MuiTablePagination-selectLabel": {
+                    fontSize: {
+                      xs: 9,
+                      sm: 10.5,
+                    },
+                    color: "#64748b",
+                  },
+                  ".MuiTablePagination-displayedRows": {
+                    fontSize: {
+                      xs: 9,
+                      sm: 10.5,
+                    },
+                    color: "#64748b",
+                    fontWeight: 600,
+                  },
+                }}
+              />
+            </Box>
+          )}
         </Paper>
       </Box>
 
-      {/* =====================================================
-          CREATE DIALOG
-      ===================================================== */}
+      {/* CREATE DIALOG */}
 
-<ClassFormDialog
-  open={createOpen}
-  mode="create"
-  form={form}
-  setForm={setForm}
-  teachers={teachers}
-  teachersLoading={teachersLoading}
-  loading={isCreating || schoolLoading}
-  onClose={closeCreate}
-  onSubmit={handleCreate}
-/>
+      <ClassFormDialog
+        open={createOpen}
+        mode="create"
+        form={form}
+        setForm={setForm}
+        teachers={teachers}
+        teachersLoading={teachersLoading}
+        loading={isCreating || schoolLoading}
+        onClose={closeCreate}
+        onSubmit={handleCreate}
+      />
 
-      {/* =====================================================
-          EDIT DIALOG
-      ===================================================== */}
+      {/* EDIT DIALOG */}
 
-   <ClassFormDialog
-  open={Boolean(editDialog)}
-  mode="edit"
-  form={form}
-  setForm={setForm}
-  teachers={teachers}
-  teachersLoading={teachersLoading}
-  loading={isUpdating}
-  onClose={closeEdit}
-  onSubmit={handleUpdate}
-/>
+      <ClassFormDialog
+        open={Boolean(editDialog)}
+        mode="edit"
+        form={form}
+        setForm={setForm}
+        teachers={teachers}
+        teachersLoading={teachersLoading}
+        loading={isUpdating}
+        onClose={closeEdit}
+        onSubmit={handleUpdate}
+      />
 
-      {/* =====================================================
-          DELETE DIALOG
-      ===================================================== */}
+      {/* DELETE DIALOG */}
 
       <DeleteClassDialog
         open={Boolean(deleteCandidate)}

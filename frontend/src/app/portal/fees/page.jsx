@@ -191,15 +191,22 @@ export default function MyFeesPage() {
           Installments
         </Typography>
 
-       {component.installments.map((installment, index) => (
-  <Box
+       <Grid container spacing={1.5}>
+         {component.installments.map((installment, index) => (
+  <Grid
+    item
+    xs={12}
+    sm={6}
+    md={4}
     key={`${component.componentId}-${installment.installmentNo}-${index}`}
+  >
+    <Box
             sx={{
               display: "flex",
               justifyContent: "space-between",
               alignItems: "center",
+              height: "100%",
               p: 1.5,
-              mb: 1,
               border: "1px solid",
               borderColor: "divider",
               borderRadius: 2,
@@ -239,8 +246,10 @@ export default function MyFeesPage() {
                 }
               />
             </Box>
-          </Box>
+    </Box>
+  </Grid>
         ))}
+       </Grid>
       </Box>
     )}
 

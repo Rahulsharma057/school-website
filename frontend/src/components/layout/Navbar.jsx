@@ -1,8 +1,10 @@
+
 "use client";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { usePathname, useRouter } from "next/navigation";
 
 import {
   AppBar,
@@ -20,6 +22,7 @@ import {
   Container,
   Typography,
 } from "@mui/material";
+
 import {
   Menu as MenuIcon,
   Close as CloseIcon,
@@ -35,35 +38,37 @@ import { useAuth } from "@/context/AuthContext";
 import filterMenuByRole from "@/utils/filterMenuByRole";
 import isActiveMenu from "@/utils/isActiveMenu";
 import NavMenuItem from "./MegaMenuPanel";
-import { usePathname, useRouter } from "next/navigation";
+
 export default function Navbar() {
   const { data, isLoading } = usePublicNavbar();
- 
   const pathname = usePathname();
+  const router = useRouter();
+  const { user, logout } = useAuth() || {};
 
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openMobileIndex, setOpenMobileIndex] = useState(null);
-const router = useRouter();
-const { user, logout } =  useAuth() || {};
 
-const handleLogout = async () => {
-  const success = await logout();
+  const handleLogout = async () => {
+    const success = await logout();
 
-  if (success) {
-    setMobileOpen(false);
-    router.push("/login");
-    router.refresh();
-  }
-};
+    if (success) {
+      setMobileOpen(false);
+      router.push("/login");
+      router.refresh();
+    }
+  };
+
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 20);
+
     window.addEventListener("scroll", onScroll);
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
   useEffect(() => {
     document.body.style.overflow = mobileOpen ? "hidden" : "";
+
     return () => {
       document.body.style.overflow = "";
     };
@@ -73,15 +78,21 @@ const handleLogout = async () => {
     return (
       <Box
         sx={{
-          height: 80,
+          height: 82,
           display: "flex",
           alignItems: "center",
           px: { xs: 2, md: 4 },
-          borderBottom: "1px solid #eee",
+          gap: 1.5,
+          borderBottom: "1px solid #edf0f4",
         }}
       >
-        <Skeleton variant="rectangular" width={44} height={44} sx={{ borderRadius: 1, mr: 1.5 }} />
-        <Skeleton variant="text" width={140} height={32} />
+        <Skeleton
+          variant="rounded"
+          width={44}
+          height={44}
+          sx={{ borderRadius: 2 }}
+        />
+        <Skeleton variant="text" width={150} height={34} />
       </Box>
     );
   }
@@ -98,7 +109,6 @@ const handleLogout = async () => {
     sticky,
     transparent,
 
-    // top bar
     showTopBar,
     topBarEmail,
     topBarPhone,
@@ -107,7 +117,6 @@ const handleLogout = async () => {
     topBarTextColor,
     topBarFontSize,
 
-    // navbar container design
     navbarBackground,
     navbarTextColor,
     navbarHeight,
@@ -117,36 +126,30 @@ const handleLogout = async () => {
     navbarShadow,
     borderBottomColor,
 
-    // logo
     logoWidth,
     logoHeight,
 
-    // menu style
     menuFontSize,
     menuFontWeight,
     menuTextTransform,
     activeMenuColor,
 
-    // submenu style
     submenuBackground,
     submenuTextColor,
     submenuHoverBackground,
     submenuHoverTextColor,
     submenuBorderRadius,
 
-    // mega menu style
     megaMenuBackground,
     megaMenuHeadingColor,
     megaMenuTextColor,
 
-    // mobile menu style
     mobileMenuBackground,
     mobileMenuBgColor,
     mobileMenuTextColor,
     mobileMenuActiveColor,
     showShadow,
 
-    // login button
     showLoginButton,
     loginButtonText,
     loginButtonLink,
@@ -157,7 +160,6 @@ const handleLogout = async () => {
     loginButtonFontSize,
     loginButtonBorderRadius,
 
-    // admission button
     showAdmissionButton,
     admissionButtonText,
     admissionButtonLink,
@@ -176,72 +178,160 @@ const handleLogout = async () => {
   );
 
   const isTransparent = transparent && !scrolled;
-  const appBarBg = isTransparent ? "transparent" : navbarBackground || "#fff";
-  const textColor = isTransparent ? "#fff" : navbarTextColor || "#111";
-  const shrunkHeight = Math.max((navbarHeight || 80) - 14, 56);
-  const currentHeight = scrolled && sticky ? shrunkHeight : navbarHeight || 80;
+  const appBarBg = isTransparent
+    ? "transparent"
+    : navbarBackground || "#ffffff";
+
+  const textColor = isTransparent
+    ? "#ffffff"
+    : navbarTextColor || "#172033";
+
+  const accentColor = activeMenuColor || primaryColor || "#2563eb";
+
+  const shrunkHeight = Math.max((navbarHeight || 80) - 12, 58);
+  const currentHeight = scrolled && sticky
+    ? shrunkHeight
+    : navbarHeight || 80;
+
+  const buttonRadius = `${loginButtonBorderRadius ?? 8}px`;
+
+  const loginButtonSx = {
+    minHeight: 39,
+    px: 2.2,
+    fontSize: loginButtonFontSize || 14,
+    fontWeight: 600,
+    borderRadius: buttonRadius,
+    textTransform: "none",
+    color: loginButtonTextColor || textColor,
+    borderColor: loginButtonBorderColor || textColor,
+    bgcolor: loginButtonBackground || "transparent",
+    transition: "all .2s ease",
+    "&:hover": {
+      bgcolor: loginButtonHoverColor || "rgba(0,0,0,.05)",
+      borderColor: loginButtonBorderColor || textColor,
+      transform: "translateY(-1px)",
+    },
+  };
+
+  const admissionButtonSx = {
+    minHeight: 39,
+    px: 2.3,
+    fontSize: admissionButtonFontSize || 14,
+    fontWeight: 600,
+    borderRadius: `${admissionButtonBorderRadius ?? 8}px`,
+    textTransform: "none",
+    color: admissionButtonTextColor || "#ffffff",
+    bgcolor: admissionButtonBackground || primaryColor || "#2563eb",
+    boxShadow: "none",
+    transition: "all .2s ease",
+    "&:hover": {
+      bgcolor:
+        admissionButtonHoverColor ||
+        admissionButtonBackground ||
+        primaryColor ||
+        "#2563eb",
+      boxShadow: "0 5px 14px rgba(0,0,0,.12)",
+      transform: "translateY(-1px)",
+    },
+  };
 
   return (
     <>
-      {/* ================= TOP BAR ================= */}
+      {/* TOP BAR */}
       {showTopBar && (topBarEmail || topBarPhone || topBarAddress) && (
         <Box
           sx={{
-            bgcolor: topBarBackground || secondaryColor || "#f2f2f2",
-            color: topBarTextColor || "#333",
-            py: 0.8,
+            bgcolor: topBarBackground || secondaryColor || "#f5f7fa",
+            color: topBarTextColor || "#475569",
+            py: 0.7,
             display: { xs: "none", md: "block" },
+            borderBottom: "1px solid rgba(0,0,0,.04)",
           }}
         >
           <Container maxWidth="lg">
-            <Box display="flex" justifyContent="flex-end" alignItems="center" gap={3.5}>
-              {topBarEmail && (
-                <Box display="flex" alignItems="center" gap={0.7}>
-                  <Email sx={{ fontSize: (topBarFontSize || 13) + 3, opacity: 0.85 }} />
-                  <Typography sx={{ fontSize: topBarFontSize || 13, letterSpacing: 0.2 }}>
-                    {topBarEmail}
-                  </Typography>
-                </Box>
-              )}
-              {topBarPhone && (
-                <Box display="flex" alignItems="center" gap={0.7}>
-                  <Phone sx={{ fontSize: (topBarFontSize || 13) + 3, opacity: 0.85 }} />
-                  <Typography sx={{ fontSize: topBarFontSize || 13, letterSpacing: 0.2 }}>
-                    {topBarPhone}
-                  </Typography>
-                </Box>
-              )}
-              {topBarAddress && (
-                <Box display="flex" alignItems="center" gap={0.7}>
-                  <LocationOn sx={{ fontSize: (topBarFontSize || 13) + 3, opacity: 0.85 }} />
-                  <Typography sx={{ fontSize: topBarFontSize || 13, letterSpacing: 0.2 }}>
-                    {topBarAddress}
-                  </Typography>
-                </Box>
-              )}
+            <Box
+              display="flex"
+              justifyContent="flex-end"
+              alignItems="center"
+              gap={3}
+            >
+              {[
+                {
+                  value: topBarEmail,
+                  icon: <Email />,
+                },
+                {
+                  value: topBarPhone,
+                  icon: <Phone />,
+                },
+                {
+                  value: topBarAddress,
+                  icon: <LocationOn />,
+                },
+              ]
+                .filter((item) => item.value)
+                .map((item, index) => (
+                  <Box
+                    key={index}
+                    display="flex"
+                    alignItems="center"
+                    gap={0.7}
+                    sx={{ minWidth: 0 }}
+                  >
+                    <Box
+                      sx={{
+                        display: "flex",
+                        alignItems: "center",
+                        opacity: 0.8,
+                        "& svg": {
+                          fontSize: (topBarFontSize || 13) + 3,
+                        },
+                      }}
+                    >
+                      {item.icon}
+                    </Box>
+
+                    <Typography
+                      sx={{
+                        fontSize: topBarFontSize || 13,
+                        fontWeight: 500,
+                        letterSpacing: 0.1,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {item.value}
+                    </Typography>
+                  </Box>
+                ))}
             </Box>
           </Container>
         </Box>
       )}
 
-      {/* ================= MAIN NAVBAR ================= */}
+      {/* MAIN NAVBAR */}
       <AppBar
         position={sticky ? "sticky" : "static"}
         elevation={0}
         sx={{
           bgcolor: appBarBg,
-          backdropFilter: isTransparent ? "none" : "saturate(180%) blur(6px)",
+          color: textColor,
           height: currentHeight,
           justifyContent: "center",
-          transition:
-            "background-color .3s ease, box-shadow .3s ease, height .25s ease",
           top: 0,
-          borderBottom: `1.5px solid ${
-            scrolled ? borderBottomColor || "transparent" : "transparent"
+          zIndex: 1100,
+          transition:
+            "background-color .25s ease, box-shadow .25s ease, height .25s ease",
+          backdropFilter: isTransparent
+            ? "none"
+            : "saturate(180%) blur(12px)",
+          borderBottom: `1px solid ${
+            scrolled
+              ? borderBottomColor || "rgba(148,163,184,.2)"
+              : "transparent"
           }`,
           boxShadow:
             navbarShadow && !isTransparent && scrolled
-              ? "0 4px 20px rgba(0,0,0,.06)"
+              ? "0 5px 22px rgba(15,23,42,.07)"
               : "none",
         }}
       >
@@ -249,70 +339,82 @@ const handleLogout = async () => {
           <Toolbar
             disableGutters
             sx={{
-              justifyContent: "space-between",
               minHeight: "unset !important",
-              gap: 2,
+              height: "100%",
+              justifyContent: "space-between",
+              gap: { xs: 1, md: 2 },
             }}
           >
-            {/* Logo */}
+            {/* LOGO AND SCHOOL NAME */}
             <Link
               href="/"
               style={{
                 display: "flex",
                 alignItems: "center",
-                gap: 12,
-                textDecoration:"none",
+                gap: 11,
+                textDecoration: "none",
                 flexShrink: 0,
+                minWidth: 0,
               }}
             >
               {logo?.url && (
                 <Box
                   sx={{
+                    width: scrolled && sticky
+                      ? Math.min(logoWidth || 44, 38)
+                      : logoWidth || 44,
+                    height: scrolled && sticky
+                      ? Math.min(logoHeight || 44, 38)
+                      : logoHeight || 44,
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    transition: "width .25s ease, height .25s ease",
-                
+                    flexShrink: 0,
+                    transition: "all .25s ease",
                   }}
                 >
                   <Image
                     src={logo.url}
-                    alt={schoolName}
+                    alt={schoolName || "School Logo"}
                     width={logoWidth || 44}
                     height={logoHeight || 44}
                     style={{
+                      width: "100%",
+                      height: "100%",
                       objectFit: "contain",
-                      width: scrolled && sticky ? Math.min(logoWidth || 44, 38) : logoWidth || 44,
-                      height: scrolled && sticky ? Math.min(logoHeight || 44, 38) : logoHeight || 44,
-                      transition: "width .25s ease, height .25s ease",
                     }}
                   />
                 </Box>
               )}
+
               <Typography
                 noWrap
                 sx={{
                   color: textColor,
-                  fontSize: navbarFontSize || 20,
-                  fontWeight: navbarFontWeight || 500,
-                  lineHeight: 1.15,
-                  letterSpacing: 0.1,
-                  textDecoration:"none",
-                  
+                  fontSize: {
+                    xs: Math.min(navbarFontSize || 20, 18),
+                    md: navbarFontSize || 20,
+                  },
+                  fontWeight: navbarFontWeight || 600,
+                  lineHeight: 1.2,
+                  letterSpacing: "-0.2px",
+                  maxWidth: { xs: 150, sm: 210, md: 230 },
+                  transition: "all .2s ease",
                 }}
               >
                 {shortName || schoolName}
               </Typography>
             </Link>
 
-            {/* Desktop Menu */}
+            {/* DESKTOP MENU */}
             <Box
               sx={{
                 display: { xs: "none", md: "flex" },
                 alignItems: "center",
-                gap: 0.5,
-                flex: 1,
                 justifyContent: "center",
+                flex: 1,
+                minWidth: 0,
+                gap: 0.3,
               }}
             >
               {visibleMenu.map((item, index) => (
@@ -320,7 +422,7 @@ const handleLogout = async () => {
                   key={item._id || index}
                   item={item}
                   textColor={textColor}
-                  accentColor={activeMenuColor || primaryColor}
+                  accentColor={accentColor}
                   hoverColor={navbarHoverColor}
                   pathname={pathname}
                   menuFontSize={menuFontSize}
@@ -338,78 +440,47 @@ const handleLogout = async () => {
               ))}
             </Box>
 
-            {/* Actions */}
-            <Box display="flex" alignItems="center" gap={1.2} flexShrink={0}>
-              <Box sx={{ display: { xs: "none", md: "flex" }, gap: 1.2 }}>
-           {showLoginButton && (
-  user ? (
-    <Button
-      variant="outlined"
-      onClick={handleLogout}
-      sx={{
-        bgcolor: loginButtonBackground || "transparent",
-        color: loginButtonTextColor || textColor,
-        borderColor: loginButtonBorderColor || textColor,
-        fontSize: loginButtonFontSize || 14,
-        borderRadius: `${loginButtonBorderRadius ?? 8}px`,
-        textTransform: "none",
-        px: 2.4,
-        fontWeight: 600,
-        transition: "all .2s ease",
-        "&:hover": {
-          bgcolor: loginButtonHoverColor || "rgba(0,0,0,.04)",
-          borderColor: loginButtonBorderColor || textColor,
-          color: loginButtonHoverColor ? "#fff" : loginButtonTextColor,
-        },
-      }}
-    >
-      Logout
-    </Button>
-  ) : (
-    <Button
-      component={Link}
-      href={loginButtonLink || "/login"}
-      variant="outlined"
-      sx={{
-        bgcolor: loginButtonBackground || "transparent",
-        color: loginButtonTextColor || textColor,
-        borderColor: loginButtonBorderColor || textColor,
-        fontSize: loginButtonFontSize || 14,
-        borderRadius: `${loginButtonBorderRadius ?? 8}px`,
-        textTransform: "none",
-        px: 2.4,
-        fontWeight: 600,
-      }}
-    >
-      {loginButtonText || "Login"}
-    </Button>
-  )
-)}
+            {/* DESKTOP ACTION BUTTONS + MOBILE MENU BUTTON */}
+            <Box
+              display="flex"
+              alignItems="center"
+              gap={1}
+              flexShrink={0}
+            >
+              <Box
+                sx={{
+                  display: { xs: "none", md: "flex" },
+                  alignItems: "center",
+                  gap: 1,
+                }}
+              >
+                {showLoginButton &&
+                  (user ? (
+                    <Button
+                      variant="outlined"
+                      onClick={handleLogout}
+                      sx={loginButtonSx}
+                    >
+                      Logout
+                    </Button>
+                  ) : (
+                    <Button
+                      component={Link}
+                      href={loginButtonLink || "/login"}
+                      variant="outlined"
+                      sx={loginButtonSx}
+                    >
+                      {loginButtonText || "Login"}
+                    </Button>
+                  ))}
+
                 {showAdmissionButton && (
                   <Button
                     component={Link}
                     href={admissionButtonLink || "/admission"}
                     variant="contained"
                     disableElevation
-                    sx={{
-                      bgcolor: admissionButtonBackground || primaryColor,
-                      color: admissionButtonTextColor || "#fff",
-                      fontSize: admissionButtonFontSize || 14,
-                      borderRadius: `${admissionButtonBorderRadius ?? 8}px`,
-                      textTransform: "none",
-                      px: 2.6,
-                      fontWeight: 600,
-                      boxShadow: "none",
-                      transition: "all .2s ease",
-                      "&:hover": {
-                        bgcolor:
-                          admissionButtonHoverColor ||
-                          admissionButtonBackground ||
-                          primaryColor,
-                        boxShadow: "0 4px 14px rgba(0,0,0,.15)",
-                        transform: "translateY(-1px)",
-                      },
-                    }}
+                    sx={admissionButtonSx}
                   >
                     {admissionButtonText || "Admission Open"}
                   </Button>
@@ -417,14 +488,24 @@ const handleLogout = async () => {
               </Box>
 
               <IconButton
+                onClick={() => setMobileOpen(true)}
+                aria-label="Open navigation menu"
                 sx={{
                   display: { xs: "flex", md: "none" },
+                  width: 40,
+                  height: 40,
                   color: textColor,
                   border: "1px solid",
-                  borderColor: isTransparent ? "rgba(255,255,255,.4)" : "rgba(0,0,0,.1)",
-                  borderRadius: 1.5,
+                  borderColor: isTransparent
+                    ? "rgba(255,255,255,.4)"
+                    : "rgba(148,163,184,.3)",
+                  borderRadius: 2,
+                  "&:hover": {
+                    bgcolor: isTransparent
+                      ? "rgba(255,255,255,.12)"
+                      : "rgba(148,163,184,.1)",
+                  },
                 }}
-                onClick={() => setMobileOpen(true)}
               >
                 <MenuIcon fontSize="small" />
               </IconButton>
@@ -433,62 +514,126 @@ const handleLogout = async () => {
         </Container>
       </AppBar>
 
-      {/* ================= MOBILE DRAWER ================= */}
+      {/* MOBILE DRAWER */}
       <Drawer
         anchor="right"
         open={mobileOpen}
         onClose={() => setMobileOpen(false)}
         PaperProps={{
           sx: {
-            width: 300,
-            bgcolor: mobileMenuBackground || "#fff",
-            boxShadow: showShadow ? "-6px 0 24px rgba(0,0,0,.12)" : "none",
-            borderTopLeftRadius: 16,
-            borderBottomLeftRadius: 16,
+            width: { xs: "86%", sm: 340 },
+            maxWidth: 360,
+            bgcolor: mobileMenuBackground || "#ffffff",
+            color: mobileMenuTextColor || "#172033",
+            boxShadow: showShadow
+              ? "-8px 0 30px rgba(15,23,42,.13)"
+              : "none",
+            borderTopLeftRadius: 18,
+            borderBottomLeftRadius: 18,
             overflow: "hidden",
           },
         }}
       >
-        <Box role="presentation" sx={{ display: "flex", flexDirection: "column", height: "100%" }}>
-          {/* Drawer Header */}
+        <Box
+          role="presentation"
+          sx={{
+            display: "flex",
+            flexDirection: "column",
+            height: "100%",
+          }}
+        >
+          {/* DRAWER HEADER */}
           <Box
-            display="flex"
-            justifyContent="space-between"
-            alignItems="center"
-            sx={{ px: 2.5, py: 2 }}
+            sx={{
+              px: 2.3,
+              py: 2,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              minHeight: 76,
+              bgcolor: mobileMenuBackground || "#ffffff",
+            }}
           >
-            <Box display="flex" alignItems="center" gap={1.2}>
+            <Box
+              display="flex"
+              alignItems="center"
+              gap={1.2}
+              minWidth={0}
+            >
               {logo?.url && (
-                <Image
-                  src={logo.url}
-                  alt={schoolName}
-                  width={logoWidth ? Math.min(logoWidth, 34) : 34}
-                  height={logoHeight ? Math.min(logoHeight, 34) : 34}
-                  style={{ objectFit: "contain" }}
-                />
+                <Box
+                  sx={{
+                    width: 36,
+                    height: 36,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                  }}
+                >
+                  <Image
+                    src={logo.url}
+                    alt={schoolName || "School Logo"}
+                    width={36}
+                    height={36}
+                    style={{
+                      objectFit: "contain",
+                      width: "100%",
+                      height: "100%",
+                    }}
+                  />
+                </Box>
               )}
-              <Typography fontWeight={700} fontSize={16} sx={{ color: mobileMenuTextColor || "#111" }}>
+
+              <Typography
+                noWrap
+                sx={{
+                  fontSize: 16,
+                  fontWeight: 700,
+                  color: mobileMenuTextColor || "#172033",
+                  maxWidth: 200,
+                }}
+              >
                 {shortName || schoolName}
               </Typography>
             </Box>
+
             <IconButton
               onClick={() => setMobileOpen(false)}
+              aria-label="Close navigation menu"
               size="small"
-              sx={{ bgcolor: "rgba(0,0,0,.04)" }}
+              sx={{
+                width: 34,
+                height: 34,
+                borderRadius: 2,
+                bgcolor: "rgba(148,163,184,.12)",
+                color: mobileMenuTextColor || "#334155",
+                "&:hover": {
+                  bgcolor: "rgba(148,163,184,.2)",
+                },
+              }}
             >
               <CloseIcon fontSize="small" />
             </IconButton>
           </Box>
 
-          <Divider />
+          <Divider sx={{ borderColor: "rgba(148,163,184,.18)" }} />
 
-          {/* Menu List */}
+          {/* MOBILE MENU LIST */}
           <List
             sx={{
               bgcolor: mobileMenuBgColor || "transparent",
               flex: 1,
               overflowY: "auto",
-              py: 1,
+              py: 1.2,
+              px: 1.2,
+              "&::-webkit-scrollbar": {
+                width: 4,
+              },
+              "&::-webkit-scrollbar-thumb": {
+                bgcolor: "rgba(148,163,184,.35)",
+                borderRadius: 5,
+              },
             }}
           >
             {visibleMenu.map((item, index) => {
@@ -497,7 +642,7 @@ const handleLogout = async () => {
               const isOpen = openMobileIndex === index;
 
               return (
-                <Box key={item._id || index} sx={{ px: 1 }}>
+                <Box key={item._id || index} sx={{ mb: 0.35 }}>
                   <ListItemButton
                     onClick={() =>
                       hasChildren
@@ -509,10 +654,23 @@ const handleLogout = async () => {
                     target={item.target}
                     selected={active}
                     sx={{
-                      borderRadius: 1.5,
+                      minHeight: 45,
+                      px: 1.7,
+                      py: 0.8,
+                      borderRadius: 2,
                       color: active
-                        ? mobileMenuActiveColor || activeMenuColor || primaryColor
-                        : mobileMenuTextColor || "#222",
+                        ? mobileMenuActiveColor || accentColor
+                        : mobileMenuTextColor || "#334155",
+                      bgcolor: active
+                        ? `${mobileMenuActiveColor || accentColor}12`
+                        : "transparent",
+                      transition: "all .2s ease",
+                      "&:hover": {
+                        bgcolor: `${accentColor}0D`,
+                      },
+                      "&.Mui-selected": {
+                        bgcolor: `${mobileMenuActiveColor || accentColor}12`,
+                      },
                     }}
                   >
                     <ListItemText
@@ -523,34 +681,48 @@ const handleLogout = async () => {
                         textTransform: menuTextTransform || "none",
                       }}
                     />
-                    {hasChildren && (isOpen ? <ExpandLess fontSize="small" /> : <ExpandMore fontSize="small" />)}
+
+                    {hasChildren &&
+                      (isOpen ? (
+                        <ExpandLess fontSize="small" />
+                      ) : (
+                        <ExpandMore fontSize="small" />
+                      ))}
                   </ListItemButton>
 
+                  {/* SUBMENU */}
                   {hasChildren && (
-                    <Collapse in={isOpen} timeout="auto" unmountOnExit>
+                    <Collapse
+                      in={isOpen}
+                      timeout="auto"
+                      unmountOnExit
+                    >
                       <List
                         component="div"
                         disablePadding
                         sx={{
+                          mt: 0.5,
+                          mb: 0.6,
+                          ml: 1.2,
                           bgcolor: item.isMegaMenu
-                            ? megaMenuBackground || "#fafafa"
-                            : submenuBackground || "#fafafa",
-                          borderRadius: 1.5,
-                          my: 0.5,
+                            ? megaMenuBackground || "#f8fafc"
+                            : submenuBackground || "#f8fafc",
+                          borderRadius: 2,
+                          border: "1px solid rgba(148,163,184,.12)",
                           overflow: "hidden",
                         }}
                       >
                         {item.isMegaMenu && (
                           <Typography
                             sx={{
-                              pl: 3,
-                              pt: 1.2,
-                              pb: 0.3,
-                              fontSize: 12,
-                              fontWeight: 700,
-                              letterSpacing: 0.4,
+                              px: 2,
+                              pt: 1.4,
+                              pb: 0.7,
+                              fontSize: 10,
+                              fontWeight: 800,
+                              letterSpacing: 1,
                               textTransform: "uppercase",
-                              color: megaMenuHeadingColor || primaryColor,
+                              color: megaMenuHeadingColor || accentColor,
                             }}
                           >
                             {item.title}
@@ -558,33 +730,43 @@ const handleLogout = async () => {
                         )}
 
                         {item.children.map((child) => {
-                          const childActive = isActiveMenu(pathname, child.url);
+                          const childActive = isActiveMenu(
+                            pathname,
+                            child.url
+                          );
+
                           return (
                             <ListItemButton
                               key={child._id}
                               component={Link}
                               href={child.url}
                               target={child.target}
-                              sx={{
-                                pl: 3,
-                                py: 0.9,
-                                color: childActive
-                                  ? submenuHoverTextColor || primaryColor
-                                  : item.isMegaMenu
-                                  ? megaMenuTextColor || "#333"
-                                  : submenuTextColor || "#333",
-                                "&:hover": {
-                                  bgcolor: submenuHoverBackground || "rgba(0,0,0,.04)",
-                                },
-                              }}
                               selected={childActive}
                               onClick={() => setMobileOpen(false)}
+                              sx={{
+                                minHeight: 40,
+                                px: 2,
+                                py: 0.6,
+                                color: childActive
+                                  ? submenuHoverTextColor || accentColor
+                                  : item.isMegaMenu
+                                  ? megaMenuTextColor || "#475569"
+                                  : submenuTextColor || "#475569",
+                                "&:hover": {
+                                  bgcolor:
+                                    submenuHoverBackground ||
+                                    "rgba(0,0,0,.04)",
+                                },
+                                "&.Mui-selected": {
+                                  bgcolor: `${accentColor}10`,
+                                },
+                              }}
                             >
                               <ListItemText
                                 primary={child.title}
                                 primaryTypographyProps={{
-                                  fontWeight: childActive ? 700 : 400,
-                                  fontSize: 14,
+                                  fontWeight: childActive ? 700 : 450,
+                                  fontSize: 13.5,
                                 }}
                               />
                             </ListItemButton>
@@ -598,75 +780,72 @@ const handleLogout = async () => {
             })}
           </List>
 
-          <Divider />
+          {/* DRAWER FOOTER BUTTONS */}
+          {(showLoginButton || showAdmissionButton) && (
+            <>
+              <Divider sx={{ borderColor: "rgba(148,163,184,.18)" }} />
 
-          {/* Footer Buttons */}
-          <Box p={2.2} display="flex" flexDirection="column" gap={1.2}>
-          {showLoginButton && (
-  user ? (
-    <Button
-      variant="outlined"
-      fullWidth
-      onClick={handleLogout}
-      sx={{
-        color: loginButtonTextColor || primaryColor,
-        borderColor: loginButtonBorderColor || primaryColor,
-        fontSize: loginButtonFontSize || 14,
-        borderRadius: `${loginButtonBorderRadius ?? 8}px`,
-        textTransform: "none",
-        fontWeight: 600,
-        py: 1,
-      }}
-    >
-      Logout
-    </Button>
-  ) : (
-    <Button
-      component={Link}
-      href={loginButtonLink || "/login"}
-      variant="outlined"
-      fullWidth
-      sx={{
-        color: loginButtonTextColor || primaryColor,
-        borderColor: loginButtonBorderColor || primaryColor,
-        fontSize: loginButtonFontSize || 14,
-        borderRadius: `${loginButtonBorderRadius ?? 8}px`,
-        textTransform: "none",
-        fontWeight: 600,
-        py: 1,
-      }}
-    >
-      {loginButtonText || "Login"}
-    </Button>
-  )
-)}
-            {showAdmissionButton && (
-              <Button
-                component={Link}
-                href={admissionButtonLink || "/admission"}
-                variant="contained"
-                fullWidth
-                disableElevation
+              <Box
                 sx={{
-                  bgcolor: admissionButtonBackground || primaryColor,
-                  color: admissionButtonTextColor || "#fff",
-                  fontSize: admissionButtonFontSize || 14,
-                  borderRadius: `${admissionButtonBorderRadius ?? 8}px`,
-                  textTransform: "none",
-                  fontWeight: 600,
-                  py: 1,
-                  "&:hover": {
-                    bgcolor:
-                      admissionButtonHoverColor ||
-                      admissionButtonBackground ||
-                      primaryColor,
-                  },
+                  p: 2.2,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 1.1,
+                  bgcolor: mobileMenuBackground || "#ffffff",
                 }}
               >
-                {admissionButtonText || "Admission Open"}
-              </Button>
-            )}
-          </Box>
+                {showLoginButton &&
+                  (user ? (
+                    <Button
+                      variant="outlined"
+                      fullWidth
+                      onClick={handleLogout}
+                      sx={{
+                        ...loginButtonSx,
+                        minHeight: 43,
+                        color: loginButtonTextColor || accentColor,
+                        borderColor: loginButtonBorderColor || accentColor,
+                      }}
+                    >
+                      Logout
+                    </Button>
+                  ) : (
+                    <Button
+                      component={Link}
+                      href={loginButtonLink || "/login"}
+                      variant="outlined"
+                      fullWidth
+                      onClick={() => setMobileOpen(false)}
+                      sx={{
+                        ...loginButtonSx,
+                        minHeight: 43,
+                        color: loginButtonTextColor || accentColor,
+                        borderColor: loginButtonBorderColor || accentColor,
+                      }}
+                    >
+                      {loginButtonText || "Login"}
+                    </Button>
+                  ))}
+
+                {showAdmissionButton && (
+                  <Button
+                    component={Link}
+                    href={admissionButtonLink || "/admission"}
+                    variant="contained"
+                    fullWidth
+                    disableElevation
+                    onClick={() => setMobileOpen(false)}
+                    sx={{
+                      ...admissionButtonSx,
+                      minHeight: 43,
+                    }}
+                  >
+                    {admissionButtonText || "Admission Open"}
+                  </Button>
+                )}
+              </Box>
+            </>
+          )}
         </Box>
       </Drawer>
     </>

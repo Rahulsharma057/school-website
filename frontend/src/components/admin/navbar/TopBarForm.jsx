@@ -77,26 +77,31 @@ export default function TopBarForm({ navbar }) {
         label="Show Top Bar"
       />
 
-      <TextField
-        fullWidth
-        margin="normal"
-        label="Email"
-        {...register("topBarEmail")}
-      />
+      <Grid container spacing={2} sx={{ mt: 1 }}>
+        <Grid item xs={12} sm={6}>
+          <TextField
+            fullWidth
+            label="Email"
+            {...register("topBarEmail")}
+          />
+        </Grid>
 
-      <TextField
-        fullWidth
-        margin="normal"
-        label="Phone"
-        {...register("topBarPhone")}
-      />
+        <Grid item xs={12} sm={6}>
+          <TextField
+            fullWidth
+            label="Phone"
+            {...register("topBarPhone")}
+          />
+        </Grid>
 
-      <TextField
-        fullWidth
-        margin="normal"
-        label="Address"
-        {...register("topBarAddress")}
-      />
+        <Grid item xs={12}>
+          <TextField
+            fullWidth
+            label="Address"
+            {...register("topBarAddress")}
+          />
+        </Grid>
+      </Grid>
 
       <Divider sx={{ my: 3 }} />
 

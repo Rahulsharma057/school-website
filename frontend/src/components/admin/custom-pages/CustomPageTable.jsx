@@ -320,7 +320,7 @@ export default function CustomPageTable({ onEdit }) {
             rowSelectionModel={{ type: "include", ids: selectedIds }}
             onRowSelectionModelChange={(newModel) => setSelectedIds(newModel.ids)}
             disableRowSelectionOnClick
-            getRowHeight={() => 64}
+            getRowHeight={() => 52}
             sx={{
               border: "none",
               "& .MuiDataGrid-columnHeaders": { bgcolor: "#fafafa", borderBottom: "1px solid #e4e4e7" },

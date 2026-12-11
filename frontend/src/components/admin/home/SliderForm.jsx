@@ -6,6 +6,7 @@ import {
   Button,
   Card,
   CardContent,
+  Grid,
   Input,  Stack,
   TextField,
   Typography,
@@ -211,29 +212,34 @@ formData.append("removeImage", removeImage);
             {...register("description")}
           />
 
-          <TextField
-            fullWidth
-            label="Button Text"
-            margin="normal"
-            {...register("buttonText")}
-          />
+          <Grid container spacing={2} sx={{ mt: 1 }}>
+            <Grid item xs={12} sm={5}>
+              <TextField
+                fullWidth
+                label="Button Text"
+                {...register("buttonText")}
+              />
+            </Grid>
 
-      <TextField
- fullWidth
- label="Button Link"
- margin="normal"
- {...register("buttonLink")}
-/>
+            <Grid item xs={12} sm={5}>
+              <TextField
+                fullWidth
+                label="Button Link"
+                {...register("buttonLink")}
+              />
+            </Grid>
 
-         <TextField
- fullWidth
- type="number"
- label="Display Order"
- margin="normal"
- {...register("order",{
-   valueAsNumber:true
- })}
-/>
+            <Grid item xs={12} sm={2}>
+              <TextField
+                fullWidth
+                type="number"
+                label="Display Order"
+                {...register("order", {
+                  valueAsNumber: true,
+                })}
+              />
+            </Grid>
+          </Grid>
 
   <Box mt={3}>
   <Typography

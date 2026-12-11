@@ -14,7 +14,7 @@ import LogoutIcon from "@mui/icons-material/Logout";
 
 import { useAuth } from "@/context/AuthContext";
 
-const DRAWER_WIDTH = 240;
+const DRAWER_WIDTH = 192;
 
 export default function PortalNavbar({
   handleDrawerToggle,
@@ -51,7 +51,7 @@ export default function PortalNavbar({
         sx={{
           display: "flex",
           justifyContent: "space-between",
-          minHeight: "64px !important",
+          minHeight: "51px !important",
         }}
       >
         {/* MOBILE MENU */}

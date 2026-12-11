@@ -1878,13 +1878,15 @@ const { data: studentsData, isLoading: studentsLoading } =
                         <TableCell align="right">
                           <Stack direction="row" spacing={0.5} justifyContent="flex-end" alignItems="center">
                             <Tooltip title="Download this student's report card for this exam">
-                              <IconButton
-                                size="small"
-                                onClick={() => handleDownloadReportCard(student)}
-                                disabled={downloadingReportCardId === studentId}
-                              >
-                                <Description sx={{ fontSize: 18, color: COLORS.primary }} />
-                              </IconButton>
+                              <span>
+                                <IconButton
+                                  size="small"
+                                  onClick={() => handleDownloadReportCard(student)}
+                                  disabled={downloadingReportCardId === studentId}
+                                >
+                                  <Description sx={{ fontSize: 18, color: COLORS.primary }} />
+                                </IconButton>
+                              </span>
                             </Tooltip>
                             {isLocked ? (
                               <Button
@@ -2193,13 +2195,15 @@ const { data: studentsData, isLoading: studentsLoading } =
                         </Button>
                       )}
                       <Tooltip title="Download report card">
-                        <IconButton
-                          size="small"
-                          onClick={() => handleDownloadReportCard(student)}
-                          disabled={downloadingReportCardId === studentId}
-                        >
-                          <Description sx={{ fontSize: 18, color: COLORS.primary }} />
-                        </IconButton>
+                        <span>
+                          <IconButton
+                            size="small"
+                            onClick={() => handleDownloadReportCard(student)}
+                            disabled={downloadingReportCardId === studentId}
+                          >
+                            <Description sx={{ fontSize: 18, color: COLORS.primary }} />
+                          </IconButton>
+                        </span>
                       </Tooltip>
                     </Stack>
                   </Box>
