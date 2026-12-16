@@ -3679,6 +3679,7 @@ function ImportResultDialog({ result, onClose }) {
                   <TableCell>Name</TableCell>
                   <TableCell>Class</TableCell>
                   <TableCell>Roll No</TableCell>
+                  <TableCell>Login Password</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -3687,6 +3688,7 @@ function ImportResultDialog({ result, onClose }) {
                     <TableCell>{row.name}</TableCell>
                     <TableCell>{row.className}{row.section ? ` - ${row.section}` : ""}</TableCell>
                     <TableCell>{row.rollNumber}</TableCell>
+                    <TableCell>{row.password}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

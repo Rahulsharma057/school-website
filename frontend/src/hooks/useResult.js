@@ -77,7 +77,7 @@ export function useDownloadResultTemplate() {
 function findInvalidRecords(records, subjects) {
   if (!Array.isArray(subjects) || !subjects.length) return [];
 
-  const maxBySubject = new Map(subjects.map((s) => [s.subject, s.maxMarks]));
+  const subjectDefMap = new Map(subjects.map((s) => [s.subject, s]));
   const invalid = [];
 
   const checkValue = (invalid, record, label, value, max) => {
@@ -95,15 +95,22 @@ function findInvalidRecords(records, subjects) {
 
   (records || []).forEach((record) => {
     (record.marks || []).forEach((m) => {
-      const max = maxBySubject.get(m.subject);
-      if (max === undefined || m.status === "ABSENT") return;
+      const subjectDef = subjectDefMap.get(m.subject);
+      if (!subjectDef || m.status === "ABSENT") return;
 
       if (Array.isArray(m.components) && m.components.length) {
-        m.components.forEach((c) =>
-          checkValue(invalid, record, `${m.subject} / ${c.component}`, c.marksObtained, max)
-        );
+        // Check each component against ITS OWN max, not the subject's
+        // combined total — a component over its own max but under the
+        // subject total would otherwise slip through uncaught.
+        m.components.forEach((c) => {
+          const componentDef = Array.isArray(subjectDef.components)
+            ? subjectDef.components.find((cd) => cd.name === c.component)
+            : null;
+          const max = componentDef ? componentDef.maxMarks : subjectDef.maxMarks;
+          checkValue(invalid, record, `${m.subject} / ${c.component}`, c.marksObtained, max);
+        });
       } else {
-        checkValue(invalid, record, m.subject, m.marksObtained, max);
+        checkValue(invalid, record, m.subject, m.marksObtained, subjectDef.maxMarks);
       }
     });
   });

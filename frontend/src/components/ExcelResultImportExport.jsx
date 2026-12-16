@@ -1171,7 +1171,7 @@ export default function ExcelResultImportExport({
                             whiteSpace: "nowrap",
                           }}
                         >
-                          {subject.subject}
+                          {subject.subjectName}
 
                           <Typography
                             component="span"

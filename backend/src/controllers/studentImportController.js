@@ -216,7 +216,14 @@ const buildOptionalProfileFields = (row) => {
     fatherName: ["Father Name", "father name"],
     motherName: ["Mother Name", "mother name"],
     guardianOccupation: ["Guardian Occupation", "guardian occupation"],
-    phone: ["Phone", "phone"],
+    phone: [
+      "Phone",
+      "phone",
+      "Mobile Number",
+      "mobile number",
+      "Mobile",
+      "mobile",
+    ],
     bloodGroup: ["Blood Group", "blood group"],
     previousSchool: ["Previous School", "previous school"],
     house: ["House", "house"],
@@ -227,7 +234,23 @@ const buildOptionalProfileFields = (row) => {
     busRoute: ["Bus Route", "bus route"],
     medicalConditions: ["Medical Conditions", "medical conditions"],
     aadharNumber: ["Aadhar Number", "aadhar number"],
-    admissionNumber: ["Admission Number", "admission number"],
+    // FIX: "S.R. No." (the school's own register number, e.g. 1453) is a
+    // common column in parent-maintained admission registers — it maps
+    // straight onto Admission Number. "Sr. No." (a plain 1/2/3 row count)
+    // is intentionally NOT aliased here since it carries no real data.
+    admissionNumber: [
+      "Admission Number",
+      "admission number",
+      "S.R. No.",
+      "S.R. No",
+      "S.R.No.",
+      "S.R.No",
+      "SR No.",
+      "SR No",
+      "SR.No.",
+      "sr. no.",
+      "sr no",
+    ],
   };
 
   for (const [field, keys] of Object.entries(simple)) {
@@ -252,7 +275,10 @@ const buildOptionalProfileFields = (row) => {
 
   const addressKeys = {
     street: ["Address Street", "address street"],
-    city: ["Address City", "address city"],
+    // FIX: "Village" is how most rural admission registers record the
+    // locality — reuses the existing "City" field rather than needing a
+    // new schema field, since both are just "which place" to the form.
+    city: ["Address City", "address city", "Village", "village"],
     state: ["Address State", "address state"],
     pincode: ["Address Pincode", "address pincode"],
   };
@@ -402,7 +428,25 @@ exports.importStudents = asyncHandler(async (req, res) => {
         "academic year",
       ]);
       const email = normalizeEmail(pick(row, ["Email", "email"]));
-      const password = pick(row, ["Password", "password"]);
+      const mobileNumber = pick(row, [
+        "Phone",
+        "phone",
+        "Mobile Number",
+        "mobile number",
+        "Mobile",
+        "mobile",
+      ]);
+
+      // FIX: registers like the one admins actually keep (name/father/
+      // mother/village/mobile/email) don't have a Password column at
+      // all — requiring one made every row in that format fail. When
+      // it's missing, fall back to the student's own mobile number (so
+      // it's unique and easy for them to remember), then a fixed
+      // default as a last resort.
+      const password =
+        pick(row, ["Password", "password"]) ||
+        mobileNumber ||
+        "Student@123";
 
       // ------------------------------------------------
       // VALIDATION
@@ -410,7 +454,6 @@ exports.importStudents = asyncHandler(async (req, res) => {
 
       if (!name) throw new Error("Student Name is required");
       if (!email) throw new Error("Email is required");
-      if (!password) throw new Error("Password is required");
 
       // ------------------------------------------------
       // CLASS + SECTION + ACADEMIC SESSION
@@ -550,6 +593,9 @@ exports.importStudents = asyncHandler(async (req, res) => {
         section: sectionDoc?.name || "",
         academicSession: academicSession.code || academicSession.name || "",
         rollNumber,
+        // Surfaced so the admin can see/share login credentials when the
+        // sheet didn't include its own Password column.
+        password,
       });
     } catch (error) {
       if (session.inTransaction()) {

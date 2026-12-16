@@ -1092,6 +1092,148 @@ const calculateResult = (
 };
 
 // =====================================================
+// MERGE INCOMING MARKS WITH PREVIOUSLY SAVED RESULT
+// =====================================================
+// calculateResult() (above) requires every exam subject/component to
+// have a value — that's correct for catching genuinely missing marks,
+// but it means a caller that submits a PARTIAL row (e.g. an Excel
+// import where some columns were left blank because that subject
+// hasn't been entered yet, or a client that only resends the subjects
+// it changed) would have the ENTIRE student row rejected, silently
+// discarding marks that WERE filled in. This fills in any subject/
+// component the caller left blank (no key, or "", null, undefined)
+// with whatever was already saved for that student+exam, so a partial
+// submission only ever adds/updates data — it never has to repeat
+// everything already on file, and it never wipes it either.
+const mergeMarksWithExisting = (exam, incomingMarks, existingMarks) => {
+  const hasValue = (v) => v !== undefined && v !== null && v !== "";
+
+  const incomingBySubject = new Map(
+    (Array.isArray(incomingMarks) ? incomingMarks : [])
+      .filter((m) => m && m.subject)
+      .map((m) => [String(m.subject), m]),
+  );
+
+  const existingBySubject = new Map(
+    (Array.isArray(existingMarks) ? existingMarks : []).map((m) => [
+      String(m.subject),
+      m,
+    ]),
+  );
+
+  return exam.subjects.map((subjectDef) => {
+    const subjectId = String(subjectDef.subject);
+    const incoming = incomingBySubject.get(subjectId);
+    const existing = existingBySubject.get(subjectId);
+
+    const status =
+      (incoming?.status && String(incoming.status).toUpperCase()) ||
+      (existing?.status && String(existing.status).toUpperCase()) ||
+      "PRESENT";
+
+    const components = Array.isArray(subjectDef.components)
+      ? subjectDef.components
+      : [];
+
+    // -----------------------------------------------
+    // COMPONENT-BASED SUBJECT
+    // -----------------------------------------------
+
+    if (components.length > 0) {
+      if (status === "ABSENT") {
+        return {
+          subject: subjectDef.subject,
+          status,
+          components: components.map((compDef) => ({
+            component: compDef.name,
+            marksObtained: 0,
+            status: "ABSENT",
+          })),
+        };
+      }
+
+      const incomingComponents = new Map(
+        (Array.isArray(incoming?.components) ? incoming.components : []).map(
+          (c) => [String(c.component), c],
+        ),
+      );
+
+      const existingComponents = new Map(
+        (Array.isArray(existing?.components) ? existing.components : []).map(
+          (c) => [String(c.component), c],
+        ),
+      );
+
+      return {
+        subject: subjectDef.subject,
+        status,
+        components: components.map((compDef) => {
+          const incomingComp = incomingComponents.get(compDef.name);
+          const existingComp = existingComponents.get(compDef.name);
+
+          if (
+            String(incomingComp?.status || "").toUpperCase() === "ABSENT"
+          ) {
+            return { component: compDef.name, marksObtained: 0, status: "ABSENT" };
+          }
+
+          if (incomingComp && hasValue(incomingComp.marksObtained)) {
+            return {
+              component: compDef.name,
+              marksObtained: incomingComp.marksObtained,
+              status: "PRESENT",
+            };
+          }
+
+          if (existingComp?.status === "ABSENT") {
+            return { component: compDef.name, marksObtained: 0, status: "ABSENT" };
+          }
+
+          if (existingComp && hasValue(existingComp.marksObtained)) {
+            return {
+              component: compDef.name,
+              marksObtained: existingComp.marksObtained,
+              status: "PRESENT",
+            };
+          }
+
+          // Never entered before, and not provided now — let
+          // calculateResult() throw its normal "marks are required"
+          // error instead of guessing a value.
+          return { component: compDef.name };
+        }),
+      };
+    }
+
+    // -----------------------------------------------
+    // SIMPLE SUBJECT
+    // -----------------------------------------------
+
+    if (status === "ABSENT") {
+      return { subject: subjectDef.subject, status, marksObtained: 0 };
+    }
+
+    if (incoming && hasValue(incoming.marksObtained)) {
+      return {
+        subject: subjectDef.subject,
+        status,
+        marksObtained: incoming.marksObtained,
+      };
+    }
+
+    if (existing && existing.status !== "ABSENT" && hasValue(existing.marksObtained)) {
+      return {
+        subject: subjectDef.subject,
+        status,
+        marksObtained: existing.marksObtained,
+      };
+    }
+
+    return { subject: subjectDef.subject, status };
+  });
+};
+
+// =====================================================
 // ENTER / UPDATE RESULT
 // =====================================================
 
@@ -1191,10 +1333,21 @@ exports.enterResult = asyncHandler(async (req, res) => {
   // CALCULATE
   // -------------------------------------------------
 
+  const existingResult = await Result.findOne({
+    exam: examId,
+    student: studentId,
+  }).select("marks");
+
+  const mergedMarks = mergeMarksWithExisting(
+    exam,
+    marks,
+    existingResult?.marks || [],
+  );
+
   let calculation;
 
   try {
-    calculation = calculateResult(exam, marks, selectedOptionalSubjects);
+    calculation = calculateResult(exam, mergedMarks, selectedOptionalSubjects);
   } catch (err) {
     return res
       .status(err.statusCode || 400)
@@ -1982,6 +2135,18 @@ exports.bulkEnterResults = asyncHandler(async (req, res) => {
   }
 
   // -------------------------------------------------
+  // EXISTING RESULTS (so a partially-filled Excel row merges with
+  // what's already saved instead of wiping/rejecting it — see
+  // mergeMarksWithExisting() above)
+  // -------------------------------------------------
+
+  const existingResults = await Result.find({ exam: examId });
+
+  const existingResultsByStudent = new Map(
+    existingResults.map((result) => [String(result.student), result]),
+  );
+
+  // -------------------------------------------------
   // BULK OPERATIONS
   // -------------------------------------------------
 
@@ -2065,7 +2230,13 @@ exports.bulkEnterResults = asyncHandler(async (req, res) => {
     let calculation;
 
     try {
-      calculation = calculateResult(exam, marks, selectedOptionalSubjects);
+      const mergedMarks = mergeMarksWithExisting(
+        exam,
+        marks,
+        existingResultsByStudent.get(studentKey)?.marks || [],
+      );
+
+      calculation = calculateResult(exam, mergedMarks, selectedOptionalSubjects);
     } catch (err) {
       skipped.push({
         studentId,
