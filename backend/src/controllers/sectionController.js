@@ -8,6 +8,7 @@ const TeacherAssignment = require("../models/TeacherAssignment");
 
 const asyncHandler = require("../helpers/asyncHandler");
 const ApiResponse = require("../helpers/ApiResponse");
+const syncClassTeacherAssignment = require("../utils/syncClassTeacherAssignment");
 
 // ======================================================
 // VALIDATE SECTION TEACHER
@@ -172,6 +173,15 @@ exports.createSection = asyncHandler(async (req, res) => {
   await Class.findByIdAndUpdate(classId, {
     $addToSet: { sections: section._id },
   });
+
+  if (sectionTeacher) {
+    await syncClassTeacherAssignment({
+      classId,
+      sectionId: section._id,
+      teacherId: sectionTeacher,
+      assignedBy: req.user?._id || null,
+    });
+  }
 
   const populatedSection = await Section.findById(section._id)
     .populate("class", "className hasSections")
@@ -384,6 +394,8 @@ exports.updateSection = asyncHandler(async (req, res) => {
     section.status = status;
   }
 
+  let sectionTeacherChanged = false;
+
   if (sectionTeacher !== undefined) {
     if (sectionTeacher) {
       const teacherError = await validateSectionTeacher(sectionTeacher);
@@ -396,6 +408,7 @@ exports.updateSection = asyncHandler(async (req, res) => {
     }
 
     section.sectionTeacher = sectionTeacher || null;
+    sectionTeacherChanged = true;
   }
 
   try {
@@ -412,6 +425,15 @@ exports.updateSection = asyncHandler(async (req, res) => {
     }
 
     throw error;
+  }
+
+  if (sectionTeacherChanged) {
+    await syncClassTeacherAssignment({
+      classId: section.class,
+      sectionId: section._id,
+      teacherId: section.sectionTeacher || null,
+      assignedBy: req.user?._id || null,
+    });
   }
 
   const updatedSection = await Section.findById(section._id)

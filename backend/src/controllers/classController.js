@@ -8,6 +8,7 @@ const TeacherAssignment = require("../models/TeacherAssignment");
 
 const asyncHandler = require("../helpers/asyncHandler");
 const ApiResponse = require("../helpers/ApiResponse");
+const syncClassTeacherAssignment = require("../utils/syncClassTeacherAssignment");
 
 /* =========================================================
    CREATE CLASS
@@ -138,6 +139,15 @@ exports.createClass = asyncHandler(async (req, res) => {
 
       classTeacher: sectionsEnabled ? null : classTeacher || null,
     });
+
+    if (!sectionsEnabled && classTeacher) {
+      await syncClassTeacherAssignment({
+        classId: newClass._id,
+        sectionId: null,
+        teacherId: classTeacher,
+        assignedBy: req.user?._id || null,
+      });
+    }
 
     return res.status(201).json(
       new ApiResponse(201, newClass, "Class created successfully")
@@ -303,6 +313,8 @@ exports.updateClass = asyncHandler(async (req, res) => {
      same request by also sending classTeacher: null).
   ======================================================= */
 
+  let classTeacherChanged = false;
+
   if (newHasSections && !classData.hasSections) {
     const removingTeacherInSameRequest =
       classTeacher !== undefined && !classTeacher;
@@ -315,6 +327,10 @@ exports.updateClass = asyncHandler(async (req, res) => {
           "Cannot enable sections while a class teacher is assigned. Remove the class teacher first (or set classTeacher: null in this same request)."
         )
       );
+    }
+
+    if (classData.classTeacher) {
+      classTeacherChanged = true;
     }
 
     classData.hasSections = true;
@@ -385,6 +401,8 @@ exports.updateClass = asyncHandler(async (req, res) => {
     } else {
       classData.classTeacher = null;
     }
+
+    classTeacherChanged = true;
   }
 
   /* =======================================================
@@ -419,6 +437,15 @@ exports.updateClass = asyncHandler(async (req, res) => {
     }
 
     throw error;
+  }
+
+  if (classTeacherChanged) {
+    await syncClassTeacherAssignment({
+      classId: classData._id,
+      sectionId: null,
+      teacherId: classData.classTeacher || null,
+      assignedBy: req.user?._id || null,
+    });
   }
 
   const updatedClass = await Class.findById(classData._id)
