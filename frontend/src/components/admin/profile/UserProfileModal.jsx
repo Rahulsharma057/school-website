@@ -58,7 +58,18 @@ export default function UserProfileModal({ user, open, onClose }) {
                 <Field label="Employee ID" value={profile.employeeId} />
                 <Field label="Experience (yrs)" value={profile.experienceYears} />
                 <Field label="Subjects" value={profile.subjects?.join(", ")} />
-                <Field label="Class Teacher Of" value={profile.classTeacherOf?.className || ""} />
+                <Field
+                  label="Class Teacher Of"
+                  value={
+                    profile.classTeacherOf?.className
+                      ? `${profile.classTeacherOf.className}${
+                          profile.classTeacherOf.sectionName
+                            ? ` - ${profile.classTeacherOf.sectionName}`
+                            : ""
+                        }`
+                      : ""
+                  }
+                />
               </>
             ) : (
               <>

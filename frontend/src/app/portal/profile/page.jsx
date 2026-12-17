@@ -650,8 +650,10 @@ function ProfileHeader({ profile, type }) {
               <Chip
                 size="small"
                 variant="outlined"
-                label={`Class Teacher: ${profile.classTeacherOf.className} - ${
-                  profile.classTeacherOf.section || "—"
+                label={`Class Teacher: ${profile.classTeacherOf.className}${
+                  profile.classTeacherOf.sectionName
+                    ? ` - ${profile.classTeacherOf.sectionName}`
+                    : ""
                 }`}
                 sx={{
                   height: 28,

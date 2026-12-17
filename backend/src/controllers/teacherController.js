@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const User = require("../models/User");
 const TeacherProfile = require("../models/TeacherProfile");
 const Class = require("../models/Class");
+const Section = require("../models/Section");
 
 const { hashPassword } = require("../services/authService");
 const asyncHandler = require("../helpers/asyncHandler");
@@ -37,6 +38,13 @@ const TEACHER_POPULATE = [
 
 // ======================================================
 // ATTACH classTeacherOf (SINGLE PROFILE)
+//
+// FIX: a class-teacher assignment lives on Class.classTeacher ONLY for
+// a class with NO sections — for any sectioned class (the normal case:
+// "Class 5 - A", "Class 5 - B" ...) it lives on Section.sectionTeacher
+// instead (see teacherAssignmentController's sync logic). This used to
+// check Class.classTeacher only, so a section's class-teacher never
+// saw their class on their own profile or the admin's teacher view.
 // ======================================================
 
 async function attachClassTeacherOf(profile) {
@@ -46,16 +54,40 @@ async function attachClassTeacherOf(profile) {
 
   const userId = plain.user?._id || plain.user;
 
-  const classDoc = userId
-    ? await Class.findOne({ classTeacher: userId }).select("className").lean()
+  const classTeacherOf = userId
+    ? await findClassTeacherOf(userId)
     : null;
 
   return {
     ...plain,
-    classTeacherOf: classDoc
-      ? { id: classDoc._id, className: classDoc.className }
-      : null,
+    classTeacherOf,
   };
+}
+
+async function findClassTeacherOf(userId) {
+  const classDoc = await Class.findOne({ classTeacher: userId })
+    .select("className")
+    .lean();
+
+  if (classDoc) {
+    return { id: classDoc._id, className: classDoc.className };
+  }
+
+  const sectionDoc = await Section.findOne({ sectionTeacher: userId })
+    .select("name class")
+    .populate("class", "className")
+    .lean();
+
+  if (sectionDoc?.class) {
+    return {
+      id: sectionDoc.class._id,
+      className: sectionDoc.class.className,
+      sectionId: sectionDoc._id,
+      sectionName: sectionDoc.name,
+    };
+  }
+
+  return null;
 }
 
 // ======================================================
@@ -67,16 +99,33 @@ async function attachClassTeacherOfBulk(profiles) {
     .map((p) => (p.user?._id || p.user)?.toString())
     .filter(Boolean);
 
-  const classes = await Class.find({ classTeacher: { $in: userIds } })
-    .select("className classTeacher")
-    .lean();
+  const [classes, sections] = await Promise.all([
+    Class.find({ classTeacher: { $in: userIds } })
+      .select("className classTeacher")
+      .lean(),
+    Section.find({ sectionTeacher: { $in: userIds } })
+      .select("name class sectionTeacher")
+      .populate("class", "className")
+      .lean(),
+  ]);
 
-  const classByTeacher = new Map(
+  const classTeacherOfByTeacher = new Map(
     classes.map((c) => [
       String(c.classTeacher),
       { id: c._id, className: c.className },
     ]),
   );
+
+  sections.forEach((s) => {
+    if (!s.class) return;
+
+    classTeacherOfByTeacher.set(String(s.sectionTeacher), {
+      id: s.class._id,
+      className: s.class.className,
+      sectionId: s._id,
+      sectionName: s.name,
+    });
+  });
 
   return profiles.map((profile) => {
     const plain = profile.toObject ? profile.toObject() : profile;
@@ -84,7 +133,7 @@ async function attachClassTeacherOfBulk(profiles) {
 
     return {
       ...plain,
-      classTeacherOf: classByTeacher.get(userId) || null,
+      classTeacherOf: classTeacherOfByTeacher.get(userId) || null,
     };
   });
 }
