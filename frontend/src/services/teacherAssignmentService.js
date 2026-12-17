@@ -2,7 +2,7 @@ import api from "./api";
 
 export const assignTeacher = (data) => api.post("/teacher-assignments", data);
 
-export const getMyAssignments = () => api.get("/teacher-assignments/my");
+export const getMyAssignments = () => api.get("/teacher-assignments/my-assignments");
 
 export const getAllAssignments = (params = {}) =>
   api.get("/teacher-assignments", { params });
