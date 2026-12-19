@@ -67,7 +67,9 @@ export default function SalarySlipDocument({ record, teacherName, teacherProfile
           </TableRow>
           <TableRow>
             <TableCell sx={{ fontWeight: 600 }}>Holiday Days</TableCell>
-            <TableCell colSpan={3}>{record.holidayDays ?? 0}</TableCell>
+            <TableCell>{record.holidayDays ?? 0}</TableCell>
+            <TableCell sx={{ fontWeight: 600 }}>Weekly Off Days</TableCell>
+            <TableCell>{record.weekendDays ?? 0}</TableCell>
           </TableRow>
         </TableBody>
       </Table>

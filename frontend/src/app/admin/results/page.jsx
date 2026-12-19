@@ -313,7 +313,7 @@ export default function ResultsPage() {
 
   const students = studentsData?.students ?? [];
 
-  const { data: results = [] } = useClassResults(examId);
+  const { data: results = [], refetch: refetchResults } = useClassResults(examId);
 
   const { mutate: enterResult, isPending } = useEnterResult();
 
@@ -868,7 +868,9 @@ export default function ResultsPage() {
      LOADING STATES
   ===================================================== */
 
-  const showResults = selectedExam && students.length > 0;
+  const showResults = Boolean(selectedExam && students.length > 0);
+
+  const studentsReady = Boolean(classId && sectionReady && !studentsLoading);
 
   /* =====================================================
      EXCEL PANEL (results box ke andar, toggle)
@@ -876,79 +878,208 @@ export default function ResultsPage() {
 
   const [excelOpen, setExcelOpen] = useState(false);
 
+  // bulk import ke baad: results dobara lao aur hydration reset karo,
+  // warna table pe purana "Pending" hi dikhta rehta tha.
+  const handleImported = () => {
+    hydratedForRef.current = "";
+    userEditedRef.current = false;
+
+    setMarksForm({});
+    setSavedIds({});
+
+    refetchResults();
+  };
+
   return (
     <Box sx={{ width: "100%", px: { xs: 1.5, sm: 2, md: 2.5 }, py: 0 }}>
       {/* =================================================
-          SUMMARY — sabse upar
+          SUMMARY — sabse upar, progress bhi isi row me
       ================================================= */}
 
-      {showResults && (
-        <Box
+      <Box
           sx={{
             display: "grid",
             gridTemplateColumns: {
               xs: "repeat(2, minmax(0, 1fr))",
-              sm: "repeat(4, minmax(0, 1fr))",
+              sm: "repeat(3, minmax(0, 1fr))",
+              lg: "repeat(5, minmax(0, 1fr))",
             },
-            gap: 1.25,
-            mb: 1.5,
+            gap: 1,
+            mb: 1.25,
           }}
         >
           <SummaryCard
             icon={<PeopleAlt />}
-            label="Total students"
-            value={students.length}
+            label="Students"
+            value={studentsReady ? students.length : "--"}
             color={THEME.info}
             bg={THEME.infoSoft}
           />
 
           <SummaryCard
             icon={<MenuBook />}
-            label="Total subjects"
-            value={subjects.length}
+            label="Subjects"
+            value={showResults ? subjects.length : "--"}
             color={THEME.primary}
             bg={THEME.primarySoft}
           />
 
           <SummaryCard
             icon={<CheckCircle />}
-            label="Saved results"
-            value={existingResultCount}
+            label="Saved"
+            value={showResults ? existingResultCount : "--"}
             color={THEME.success}
             bg={THEME.successSoft}
           />
 
           <SummaryCard
             icon={<PendingActions />}
-            label="Pending results"
-            value={pendingCount}
+            label="Pending"
+            value={showResults ? pendingCount : "--"}
             color={THEME.warning}
             bg={THEME.warningSoft}
           />
+
+          <ProgressCard
+            ready={showResults}
+            value={progress}
+            done={existingResultCount}
+            total={students.length}
+          />
         </Box>
-      )}
 
       {/* =================================================
-          FILTER BOX — header + 3 selects, ek box me
+          MAIN BOX — actions + filters + table, sab ek box
       ================================================= */}
 
-      <Paper elevation={0} sx={{ ...CARD_SX, mb: 1.5 }}>
+      <Paper elevation={0} sx={{ ...CARD_SX, mb: 2 }}>
+        {/* ROW 1 — actions, filter line ke bilkul upar */}
+        <Stack
+          direction="row"
+          justifyContent="flex-end"
+          alignItems="center"
+          spacing={0.75}
+          flexWrap="wrap"
+          rowGap={0.75}
+          sx={{
+            px: 2,
+            py: 1,
+            borderBottom: "1px solid",
+            borderColor: THEME.divider,
+            bgcolor: "#fcfcfd",
+          }}
+        >
+          <Button
+            size="small"
+            variant="outlined"
+            color="inherit"
+            onClick={() => setExcelOpen((prev) => !prev)}
+            disabled={!showResults}
+            sx={{
+              ...BTN_SX,
+              minWidth: 150,
+              color: excelOpen ? THEME.primary : THEME.muted,
+              borderColor: excelOpen ? THEME.primary : THEME.divider,
+              bgcolor: excelOpen ? THEME.primarySoft : "#fff",
+              "&:hover": {
+                borderColor: THEME.primary,
+                backgroundColor: THEME.primarySoft,
+                color: THEME.primary,
+              },
+              "&.Mui-disabled": {
+                borderColor: THEME.divider,
+                color: THEME.disabledBg,
+                bgcolor: "#fff",
+              },
+            }}
+          >
+            <Description sx={ICON_SX} />
+            Import / Export
+            <ExpandMore
+              sx={{
+                fontSize: "16px",
+                ml: 0.25,
+                transition: "transform .2s ease",
+                transform: excelOpen ? "rotate(180deg)" : "none",
+              }}
+            />
+          </Button>
+
+          <Button
+            size="small"
+            variant="outlined"
+            color="inherit"
+            onClick={handleDownloadPdf}
+            disabled={isDownloadingPdf || !showResults}
+            sx={{
+              ...BTN_SX,
+              minWidth: 124,
+              color: "#2a2929",
+              borderColor: "#787878",
+              bgcolor: "#ffb413",
+              "&:hover": {
+                borderColor:"white",
+                backgroundColor: "#ffb412",
+                color: "white"
+              },
+              "&.Mui-disabled": {
+                borderColor: THEME.divider,
+                color: THEME.disabledBg,
+                bgcolor: "#fff",
+              },
+            }}
+          >
+            <PictureAsPdf sx={ICON_SX} />
+            {isDownloadingPdf ? "Preparing..." : "Export PDF"}
+          </Button>
+
+          <Button
+            size="small"
+            variant="contained"
+            color="inherit"
+            onClick={handleSaveAll}
+            disabled={savingAll || isPending || !showResults}
+            sx={{
+              ...BTN_SX,
+              minWidth: 112,
+              background: `${THEME.primary} !important`,
+              color: "#fff",
+              "&:hover": { background: `${THEME.primary} !important` },
+              "&.Mui-disabled": {
+                background: `${THEME.disabledBg} !important`,
+                color: THEME.disabledText,
+              },
+            }}
+          >
+            <DoneAll sx={ICON_SX} />
+            {savingAll ? "Saving..." : "Save All"}
+          </Button>
+        </Stack>
+
+        {/* ROW 2 — title left, filters right */}
         <Stack
           direction={{ xs: "column", md: "row" }}
           justifyContent="space-between"
           alignItems={{ xs: "stretch", md: "center" }}
-          spacing={1.25}
-          sx={STRIP_SX}
+          spacing={1}
+          sx={{
+            px: 2,
+            py: 1.25,
+            borderBottom: "1px solid",
+            borderColor: THEME.divider,
+            bgcolor: "#fff",
+          }}
         >
           <Box sx={{ minWidth: 0 }}>
             <Typography
+              noWrap
               sx={{ fontSize: "15px", fontWeight: 600, color: "#111", lineHeight: 1.3 }}
             >
-              Enter Results
+              {selectedExam ? selectedExam.examName : "Enter Results"}
             </Typography>
 
             <Stack direction="row" alignItems="center" spacing={0.75} sx={{ mt: 0.25 }}>
-              <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
+              <Typography noWrap sx={{ fontSize: "11.5px", color: THEME.muted }}>
                 {classId
                   ? `Class ${selectedClassForSections?.className || ""}${
                       selectedSection ? ` / ${selectedSection.name}` : ""
@@ -956,18 +1087,42 @@ export default function ResultsPage() {
                   : "No class selected"}
               </Typography>
 
-              {classId && sectionReady && (
+              {showResults && (
                 <>
-                  <Box sx={{ width: 3, height: 3, borderRadius: "50%", bgcolor: THEME.muted }} />
+                  <Dot />
+                  <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
+                    {subjects.length} subjects
+                  </Typography>
+
+                  <Dot />
+                  <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
+                    {existingResultCount}/{students.length} saved
+                  </Typography>
+                </>
+              )}
+
+              {savingAll && (
+                <>
+                  <Dot />
                   <Typography sx={{ fontSize: "11.5px", color: THEME.primary, fontWeight: 500 }}>
-                    {students.length} students
+                    saving all
                   </Typography>
                 </>
               )}
             </Stack>
           </Box>
 
-          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" rowGap={1}>
+          {/* FILTERS — title ke right side me */}
+          <Stack
+            direction={{ xs: "column", sm: "row" }}
+            alignItems={{ xs: "stretch", sm: "center" }}
+            spacing={0.75}
+            sx={{ flexShrink: 0 }}
+          >
+            <FilterAlt
+              sx={{ fontSize: "16px", color: THEME.muted, display: { xs: "none", sm: "block" } }}
+            />
+
             {/* CLASS */}
             <Select
               displayEmpty
@@ -979,7 +1134,7 @@ export default function ResultsPage() {
                 setExamId("");
               }}
               disabled={classesLoading}
-              sx={{ ...selectSx, width: { xs: "100%", sm: 150 } }}
+              sx={{ ...selectSx, width: { xs: "100%", sm: 142 }, flexShrink: 0 }}
             >
               <MenuItem value="" disabled sx={{ fontSize: "13px" }}>
                 {classesLoading ? "Loading classes..." : "Select class"}
@@ -1003,15 +1158,15 @@ export default function ResultsPage() {
                   setExamId("");
                 }}
                 disabled={sectionsLoading || !classId}
-                sx={{ ...selectSx, width: { xs: "100%", sm: 140 } }}
+                sx={{ ...selectSx, width: { xs: "100%", sm: 132 }, flexShrink: 0 }}
               >
                 <MenuItem value="" disabled sx={{ fontSize: "13px" }}>
                   {sectionsLoading ? "Loading sections..." : "Select section"}
                 </MenuItem>
 
-                {sections.map((s) => (
-                  <MenuItem key={s._id} value={s._id} sx={{ fontSize: "13px" }}>
-                    {s.name}
+                {sections.map((sec) => (
+                  <MenuItem key={sec._id} value={sec._id} sx={{ fontSize: "13px" }}>
+                    {sec.name}
                   </MenuItem>
                 ))}
               </Select>
@@ -1019,7 +1174,8 @@ export default function ResultsPage() {
               <Box
                 sx={{
                   height: CONTROL_H,
-                  width: { xs: "100%", sm: 140 },
+                  width: { xs: "100%", sm: 132 },
+                  flexShrink: 0,
                   display: "flex",
                   alignItems: "center",
                   px: 1.25,
@@ -1030,7 +1186,7 @@ export default function ResultsPage() {
                 }}
               >
                 <Typography noWrap sx={{ fontSize: "12px", color: THEME.muted }}>
-                  {!classId ? "Select class first" : "No sections"}
+                  {!classId ? "Select class" : "No sections"}
                 </Typography>
               </Box>
             )}
@@ -1042,7 +1198,7 @@ export default function ResultsPage() {
               value={examId}
               onChange={(e) => setExamId(e.target.value)}
               disabled={!classId || !sectionReady || examsLoading}
-              sx={{ ...selectSx, width: { xs: "100%", sm: 190 } }}
+              sx={{ ...selectSx, width: { xs: "100%", sm: 180 }, flexShrink: 0 }}
             >
               <MenuItem value="" disabled sx={{ fontSize: "13px" }}>
                 {!classId
@@ -1054,9 +1210,9 @@ export default function ResultsPage() {
                       : "Select examination"}
               </MenuItem>
 
-              {exams.map((e) => (
-                <MenuItem key={e._id} value={e._id} sx={{ fontSize: "13px" }}>
-                  {e.examName}
+              {exams.map((ex) => (
+                <MenuItem key={ex._id} value={ex._id} sx={{ fontSize: "13px" }}>
+                  {ex.examName}
                 </MenuItem>
               ))}
             </Select>
@@ -1069,6 +1225,7 @@ export default function ResultsPage() {
                   sx={{
                     width: CONTROL_H,
                     height: CONTROL_H,
+                    flexShrink: 0,
                     border: "1px solid",
                     borderColor: THEME.divider,
                     borderRadius: "6px",
@@ -1079,6 +1236,7 @@ export default function ResultsPage() {
                       bgcolor: THEME.primarySoft,
                       borderColor: THEME.primary,
                     },
+                    "&.Mui-disabled": { borderColor: THEME.divider, color: THEME.disabledBg },
                   }}
                 >
                   <Refresh sx={{ fontSize: "17px" }} />
@@ -1088,7 +1246,29 @@ export default function ResultsPage() {
           </Stack>
         </Stack>
 
-        {/* EMPTY / LOADING STATES — isi box ke andar */}
+        {/* EXCEL IMPORT / EXPORT — collapsible */}
+        <Collapse in={excelOpen && showResults} unmountOnExit>
+          <Box
+            sx={{
+              px: 1.75,
+              py: 1.5,
+              borderBottom: "1px solid",
+              borderColor: THEME.divider,
+              bgcolor: THEME.zebra,
+            }}
+          >
+            {selectedExam && (
+              <ExcelResultImportExport
+                examId={examId}
+                examName={selectedExam.examName}
+                subjects={subjects}
+                onImported={handleImported}
+              />
+            )}
+          </Box>
+        </Collapse>
+
+        {/* EMPTY / LOADING STATES */}
 
         {!classId && (
           <StatePanel
@@ -1108,10 +1288,10 @@ export default function ResultsPage() {
 
         {classId && sectionReady && studentsLoading && (
           <Box sx={{ p: 2 }}>
-            <Stack spacing={1}>
-              <Skeleton variant="rounded" height={34} />
-              <Skeleton variant="rounded" height={34} />
-              <Skeleton variant="rounded" height={34} />
+            <Stack spacing={0.75}>
+              <Skeleton variant="rounded" height={30} />
+              <Skeleton variant="rounded" height={30} />
+              <Skeleton variant="rounded" height={30} />
             </Stack>
           </Box>
         )}
@@ -1131,170 +1311,10 @@ export default function ResultsPage() {
             description="Choose an examination above to enter or view marks."
           />
         )}
-      </Paper>
 
-      {showResults && (
-        <>
-          {/* =================================================
-              RESULTS TABLE
-          ================================================= */}
-
-          <Paper elevation={0} sx={{ ...CARD_SX, mb: 2 }}>
-            {/* TABLE HEADER STRIP */}
-            <Stack
-              direction={{ xs: "column", md: "row" }}
-              justifyContent="space-between"
-              alignItems={{ xs: "stretch", md: "center" }}
-              spacing={1.25}
-              sx={STRIP_SX}
-            >
-              <Box sx={{ minWidth: 0 }}>
-                <Typography
-                  sx={{ fontSize: "15px", fontWeight: 600, color: "#111", lineHeight: 1.3 }}
-                >
-                  {selectedExam.examName}
-                </Typography>
-
-                <Stack direction="row" alignItems="center" spacing={0.75} sx={{ mt: 0.25 }}>
-                  <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
-                    {subjects.length} subjects
-                  </Typography>
-
-                  <Box sx={{ width: 3, height: 3, borderRadius: "50%", bgcolor: THEME.muted }} />
-
-                  <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
-                    {existingResultCount} of {students.length} saved
-                  </Typography>
-
-                  {savingAll && (
-                    <>
-                      <Box
-                        sx={{ width: 3, height: 3, borderRadius: "50%", bgcolor: THEME.muted }}
-                      />
-                      <Typography sx={{ fontSize: "11.5px", color: THEME.primary }}>
-                        saving all
-                      </Typography>
-                    </>
-                  )}
-                </Stack>
-              </Box>
-
-              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" rowGap={1}>
-                <Tag
-                  icon={<CheckCircle />}
-                  label={`${progress}% complete`}
-                  bg={THEME.successSoft}
-                  color={THEME.success}
-                />
-
-                <Button
-                  size="small"
-                  variant={excelOpen ? "contained" : "outlined"}
-                  color="inherit"
-                  onClick={() => setExcelOpen((prev) => !prev)}
-                  sx={{
-                    ...BTN_SX,
-                    ...(excelOpen
-                      ? {
-                          background: `${THEME.primary} !important`,
-                          color: "#fff",
-                          "&:hover": { background: `${THEME.primary} !important` },
-                        }
-                      : {
-                          color: THEME.primary,
-                          borderColor: THEME.primary,
-                          "&:hover": {
-                            borderColor: THEME.primary,
-                            backgroundColor: THEME.primarySoft,
-                          },
-                        }),
-                  }}
-                >
-                  <Description sx={ICON_SX} />
-                  Excel
-                  <ExpandMore
-                    sx={{
-                      fontSize: "16px",
-                      ml: 0.25,
-                      transition: "transform .2s ease",
-                      transform: excelOpen ? "rotate(180deg)" : "none",
-                    }}
-                  />
-                </Button>
-
-                <Button
-                  size="small"
-                  variant="outlined"
-                  onClick={handleDownloadPdf}
-                  disabled={isDownloadingPdf}
-                  sx={{
-                    ...BTN_SX,
-                    color: THEME.primary,
-                    borderColor: THEME.primary,
-                    "&:hover": {
-                      borderColor: THEME.primary,
-                      backgroundColor: THEME.primarySoft,
-                    },
-                  }}
-                >
-                  <PictureAsPdf sx={ICON_SX} />
-                  {isDownloadingPdf ? "Preparing..." : "Download PDF"}
-                </Button>
-
-                <Button
-                  size="small"
-                  variant="contained"
-                  color="inherit"
-                  onClick={handleSaveAll}
-                  disabled={savingAll || isPending}
-                  sx={{
-                    ...BTN_SX,
-                    background: `${THEME.primary} !important`,
-                    color: "#fff",
-                    "&:hover": { background: `${THEME.primary} !important` },
-                    "&.Mui-disabled": {
-                      background: `${THEME.disabledBg} !important`,
-                      color: THEME.disabledText,
-                    },
-                  }}
-                >
-                  <DoneAll sx={ICON_SX} />
-                  {savingAll ? "Saving All..." : "Save All"}
-                </Button>
-              </Stack>
-            </Stack>
-
-            {/* PROGRESS BAR */}
-            <LinearProgress
-              variant="determinate"
-              value={progress}
-              sx={{
-                height: 3,
-                bgcolor: THEME.primarySoft,
-                "& .MuiLinearProgress-bar": { bgcolor: THEME.primary },
-              }}
-            />
-
-            {/* EXCEL IMPORT / EXPORT — collapsible */}
-            <Collapse in={excelOpen} unmountOnExit>
-              <Box
-                sx={{
-                  px: 1.75,
-                  py: 1.5,
-                  borderBottom: "1px solid",
-                  borderColor: THEME.divider,
-                  bgcolor: THEME.zebra,
-                }}
-              >
-                <ExcelResultImportExport
-                  examId={examId}
-                  examName={selectedExam.examName}
-                  subjects={subjects}
-                />
-              </Box>
-            </Collapse>
-
-            {/* STUDENT LIST */}
+        {/* STUDENT LIST */}
+        {showResults && (
+          <>
             <TableContainer
               sx={{
                 width: "100%",
@@ -1517,8 +1537,8 @@ export default function ResultsPage() {
               sx={{
                 borderTop: "1px solid",
                 borderColor: THEME.divider,
-                minHeight: "44px",
-                "& .MuiTablePagination-toolbar": { minHeight: "44px", px: 1.75 },
+                minHeight: "42px",
+                "& .MuiTablePagination-toolbar": { minHeight: "42px", px: 1.75 },
                 "& .MuiTablePagination-selectLabel, & .MuiTablePagination-displayedRows": {
                   fontSize: "12.5px",
                   color: THEME.muted,
@@ -1531,8 +1551,12 @@ export default function ResultsPage() {
                 },
               }}
             />
-          </Paper>
+          </>
+        )}
+      </Paper>
 
+      {showResults && (
+        <>
           {/* =================================================
               ENTER MARKS DIALOG
           ================================================= */}
@@ -1844,26 +1868,27 @@ export default function ResultsPage() {
 }
 
 /* =========================================================
+   DOT — meta separator
+========================================================= */
+
+function Dot() {
+  return (
+    <Box sx={{ width: 3, height: 3, borderRadius: "50%", bgcolor: THEME.muted, flexShrink: 0 }} />
+  );
+}
+
+/* =========================================================
    SUMMARY CARD
 ========================================================= */
 
 function SummaryCard({ icon, label, value, color, bg }) {
   return (
-    <Paper
-      elevation={0}
-      sx={{
-        ...CARD_SX,
-        px: 1.5,
-        py: 1.25,
-        transition: "border-color .2s ease",
-        "&:hover": { borderColor: THEME.primary },
-      }}
-    >
-      <Stack direction="row" alignItems="center" spacing={1.25} sx={{ minWidth: 0 }}>
+    <Paper elevation={0} sx={{ ...CARD_SX, px: 1.25, py: 1 }}>
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ minWidth: 0 }}>
         <Box
           sx={{
-            width: 34,
-            height: 34,
+            width: 30,
+            height: 30,
             flexShrink: 0,
             borderRadius: "6px",
             bgcolor: bg,
@@ -1871,7 +1896,7 @@ function SummaryCard({ icon, label, value, color, bg }) {
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            "& svg": { fontSize: 18 },
+            "& svg": { fontSize: 17 },
           }}
         >
           {icon}
@@ -1880,28 +1905,112 @@ function SummaryCard({ icon, label, value, color, bg }) {
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography
             noWrap
-            sx={{ fontSize: "12px", fontWeight: 600, color: "#111", lineHeight: 1.3 }}
+            sx={{
+              fontSize: "10.5px",
+              fontWeight: 600,
+              color: THEME.muted,
+              letterSpacing: "0.4px",
+              textTransform: "uppercase",
+              lineHeight: 1.3,
+            }}
           >
             {label}
           </Typography>
 
-          <Typography sx={{ fontSize: "11px", color: THEME.muted, lineHeight: 1.3 }}>
-            this exam
+          <Typography
+            sx={{
+              fontSize: "18px",
+              lineHeight: 1.2,
+              fontWeight: 600,
+              color: value === "--" ? THEME.muted : "#111",
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {value}
           </Typography>
         </Box>
+      </Stack>
+    </Paper>
+  );
+}
 
-        <Typography
+/* =========================================================
+   PROGRESS CARD — % complete, cards ke saath hi
+========================================================= */
+
+function ProgressCard({ ready, value, done, total }) {
+  return (
+    <Paper elevation={0} sx={{ ...CARD_SX, px: 1.25, py: 1 }}>
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ minWidth: 0 }}>
+        <Box
           sx={{
+            width: 30,
+            height: 30,
             flexShrink: 0,
-            fontSize: "20px",
-            lineHeight: 1,
-            fontWeight: 600,
-            color: "#111",
-            fontVariantNumeric: "tabular-nums",
+            borderRadius: "6px",
+            bgcolor: THEME.primarySoft,
+            color: THEME.primary,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            "& svg": { fontSize: 17 },
           }}
         >
-          {value}
-        </Typography>
+          <Assessment />
+        </Box>
+
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Stack direction="row" alignItems="baseline" justifyContent="space-between" spacing={1}>
+            <Typography
+              noWrap
+              sx={{
+                fontSize: "10.5px",
+                fontWeight: 600,
+                color: THEME.muted,
+                letterSpacing: "0.4px",
+                textTransform: "uppercase",
+                lineHeight: 1.3,
+              }}
+            >
+              Complete
+            </Typography>
+
+            <Typography
+              sx={{
+                fontSize: "10.5px",
+                color: THEME.muted,
+                whiteSpace: "nowrap",
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              {ready ? `${done}/${total}` : ""}
+            </Typography>
+          </Stack>
+
+          <Typography
+            sx={{
+              fontSize: "18px",
+              lineHeight: 1.2,
+              fontWeight: 600,
+              color: ready ? "#111" : THEME.muted,
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {ready ? `${value}%` : "--"}
+          </Typography>
+
+          <LinearProgress
+            variant="determinate"
+            value={ready ? value : 0}
+            sx={{
+              mt: 0.5,
+              height: 3,
+              borderRadius: 2,
+              bgcolor: THEME.primarySoft,
+              "& .MuiLinearProgress-bar": { bgcolor: THEME.primary, borderRadius: 2 },
+            }}
+          />
+        </Box>
       </Stack>
     </Paper>
   );

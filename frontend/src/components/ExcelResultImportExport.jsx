@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import * as XLSX from "xlsx";
 
 import {
@@ -214,6 +214,18 @@ const clampMarks = (value, maxMarks) => {
    FIND EXCEL COLUMN
 ========================================================= */
 
+// "math" ko "maths" se match hone se rokta hai — boundary ke baad
+// separator ya bracket hi allowed hai.
+const startsWithField = (key, prefix) => {
+  if (!key.startsWith(prefix)) {
+    return false;
+  }
+
+  const rest = key.slice(prefix.length);
+
+  return rest === "" || /^[\s(\-/:_]/.test(rest);
+};
+
 const findColumnValue = (row, subjectName, componentName) => {
   const keys = Object.keys(row);
 
@@ -264,7 +276,7 @@ const findColumnValue = (row, subjectName, componentName) => {
         (candidate) =>
           normalizedKey === candidate ||
           normalizedKey.startsWith(`${candidate} (`) ||
-          normalizedKey.startsWith(candidate),
+          startsWithField(normalizedKey, candidate),
       )
     ) {
       return row[key];
@@ -728,12 +740,23 @@ export default function ExcelResultImportExport({
   examId,
   examName,
   subjects = [],
+  onImported,
 }) {
   const [records, setRecords] = useState([]);
+
+  const [fileName, setFileName] = useState("");
 
   const [parseError, setParseError] = useState("");
 
   const [validationProblems, setValidationProblems] = useState([]);
+
+  // exam badla to purana preview/error le kar mat baitho
+  useEffect(() => {
+    setRecords([]);
+    setValidationProblems([]);
+    setParseError("");
+    setFileName("");
+  }, [examId]);
 
   const { mutate: downloadTemplate, isPending: isDownloading } =
     useDownloadResultTemplate();
@@ -753,6 +776,7 @@ export default function ExcelResultImportExport({
     setParseError("");
     setValidationProblems([]);
     setRecords([]);
+    setFileName(file.name);
 
     try {
       if (!subjects.length) {
@@ -841,17 +865,21 @@ export default function ExcelResultImportExport({
       return;
     }
 
+    if (!examId) {
+      toast.error("No examination selected.");
+
+      return;
+    }
+
     /*
-        Final sanitize
+        Final validation — RAW records par.
+
+        FIX: pehle yahan sanitize karke validate kiya ja raha tha, jisse
+        invalid values "" ban jaate the aur validation hamesha pass ho
+        jaata tha. Ab pehle check, fir sanitize.
       */
 
-    const safeRecords = sanitizeRecords(records, subjects);
-
-    /*
-        Final validation
-      */
-
-    const problems = findMarksProblems(safeRecords, subjects);
+    const problems = findMarksProblems(records, subjects);
 
     if (problems.length) {
       const first = problems[0];
@@ -862,6 +890,8 @@ export default function ExcelResultImportExport({
 
       return;
     }
+
+    const safeRecords = sanitizeRecords(records, subjects);
 
     /*
         COMPLETE SUBJECT STRUCTURE
@@ -896,8 +926,13 @@ export default function ExcelResultImportExport({
           setRecords([]);
           setValidationProblems([]);
           setParseError("");
+          setFileName("");
 
           toast.success("Results imported successfully.");
+
+          // FIX: import ke baad parent ko refetch karne do, warna table
+          // par purana "Pending" hi dikhta rehta tha.
+          onImported?.();
         },
 
         onError: (error) => {
@@ -941,6 +976,7 @@ export default function ExcelResultImportExport({
           disabled={isDownloading || !examId}
           sx={{
             ...BTN_SX,
+            minWidth: 168,
             color: THEME.primary,
             borderColor: THEME.primary,
             "&:hover": {
@@ -964,6 +1000,7 @@ export default function ExcelResultImportExport({
           disabled={!subjects.length}
           sx={{
             ...BTN_SX,
+            minWidth: 168,
             background: `${THEME.primary} !important`,
             color: "#fff",
             "&:hover": { background: `${THEME.primary} !important` },
@@ -978,8 +1015,16 @@ export default function ExcelResultImportExport({
           <input hidden type="file" accept=".xlsx,.xls" onChange={handleFileChange} />
         </Button>
 
-        <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
-          Template ke same format me marks bharein
+        <Typography
+          noWrap
+          sx={{
+            fontSize: "11.5px",
+            color: THEME.muted,
+            minWidth: 0,
+            flex: 1,
+          }}
+        >
+          {fileName || "Template ke same format me marks bharein"}
         </Typography>
       </Stack>
 
@@ -1154,7 +1199,7 @@ export default function ExcelResultImportExport({
               <TableBody>
                 {records.map((record, index) => (
                   <TableRow
-                    key={record.studentId}
+                    key={`${record.studentId}-${index}`}
                     sx={{
                       bgcolor: index % 2 === 1 ? THEME.zebra : "#fff",
                       "&:hover": { bgcolor: THEME.primarySoft },

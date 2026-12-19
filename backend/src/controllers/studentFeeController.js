@@ -244,6 +244,70 @@ exports.bulkAssignFeeToClass = asyncHandler(async (req, res) => {
     );
 });
 
+// ================= STUDENTS ASSIGNABLE FOR A GIVEN STRUCTURE =================
+// query: { feeStructureId }
+//
+// FIX: AssignFeeForm's "single"/"multiple" student pickers used to list
+// students by their CURRENT class (StudentProfile.class, a denormalized
+// pointer that moves on with every promotion) — completely independent of
+// which academic session the chosen fee structure actually targets. Pick a
+// structure from a past/future session and the picker would still show
+// today's roster for that class, so selecting a student there and hitting
+// Assign would hit the exact enrollment-scope check in assignFeeToStudent
+// above and fail with "not currently enrolled in the class/session this
+// fee structure targets" — even though the student was right there in the
+// dropdown. This mirrors bulkAssignFeeToClass's own enrollment+profile
+// resolution so the picker and the actual assign call always agree on who
+// is eligible, and flags students already covered this session so the
+// admin isn't guessing which ones will just error out.
+exports.getAssignableStudents = asyncHandler(async (req, res) => {
+  const { feeStructureId } = req.query;
+  if (!feeStructureId) throw new ApiError(400, "feeStructureId is required");
+
+  const structure = await FeeStructure.findById(feeStructureId);
+  if (!structure) throw new ApiError(404, "Fee structure not found");
+
+  const enrollmentQuery = {
+    academicSession: structure.academicSession,
+    class: structure.class,
+    status: "ACTIVE",
+  };
+  if (structure.section) enrollmentQuery.section = structure.section;
+
+  const enrollments = await StudentEnrollment.find(enrollmentQuery)
+    .select("student rollNumber")
+    .sort({ rollNumber: 1 });
+
+  const profiles = await StudentProfile.find({ user: { $in: enrollments.map((e) => e.student) } })
+    .select("_id user rollNumber")
+    .populate("user", "name email");
+  const profileByUser = new Map(profiles.map((p) => [String(p.user?._id || p.user), p]));
+
+  const existingFees = await StudentFee.find({
+    student: { $in: profiles.map((p) => p._id) },
+    academicSession: structure.academicSession,
+  }).select("student feeStructure additionalStructures");
+  const existingByStudent = new Map(existingFees.map((sf) => [String(sf.student), sf]));
+
+  const students = enrollments
+    .map((enrollment) => {
+      const profile = profileByUser.get(String(enrollment.student));
+      if (!profile) return null; // enrollment exists but no StudentProfile — data inconsistency elsewhere
+
+      const existing = existingByStudent.get(String(profile._id));
+
+      return {
+        _id: profile._id,
+        user: profile.user,
+        rollNumber: enrollment.rollNumber || profile.rollNumber,
+        alreadyAssigned: existing ? structureAlreadyApplied(existing, structure._id) : false,
+      };
+    })
+    .filter(Boolean);
+
+  return res.json(new ApiResponse(200, students, "Assignable students fetched successfully"));
+});
+
 // ================= GET ONE STUDENT'S FEE (admin/teacher view) =================
 exports.getStudentFeeById = asyncHandler(async (req, res) => {
   const studentFee = await StudentFee.findById(req.params.id)

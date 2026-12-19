@@ -5,17 +5,11 @@ import { useEffect, useMemo, useState } from "react";
 import StudentAttendanceDownload from "@/components/website/student/StudentAttendanceDownload";
 
 import {
-  Alert,
   Box,
   Button,
-  Card,
-  CardContent,
-  Chip,
   CircularProgress,
-  Divider,
-  FormControl,
   FormControlLabel,
-  Grid,
+  IconButton,
   InputAdornment,
   MenuItem,
   Paper,
@@ -30,18 +24,22 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
 } from "@mui/material";
 
 import {
   Search,
   Download,
-  Person,
+  Refresh,
+  FilterAltOff,
+  Close,
+  Groups,
   CheckCircle,
   Cancel,
   EventBusy,
-  Refresh,
-  FilterAltOff,
+  School,
+  FilterAlt,
 } from "@mui/icons-material";
 
 import * as XLSX from "xlsx";
@@ -56,9 +54,119 @@ import {
   useUpdateAttendance,
 } from "@/hooks/useAttendance";
 
-// ======================================================
-// CONSTANTS
-// ======================================================
+/* =========================================================
+   THEME — baaki ERP pages wali same theme
+========================================================= */
+
+const THEME = {
+  primary: "#6B12B7",
+  primarySoft: "rgba(107, 18, 183, 0.08)",
+  primarySoftHover: "rgba(107, 18, 183, 0.14)",
+  disabledBg: "#b0b3b8",
+  disabledText: "#e0e0e0",
+  divider: "#e5e7eb",
+  zebra: "#fafafa",
+  headerText: "#fff",
+  muted: "#6b7280",
+
+  success: "#1d9e75",
+  successSoft: "#e1f5ee",
+  successBorder: "#a9ddc9",
+  warning: "#854f0b",
+  warningSoft: "#faeeda",
+  warningBorder: "#f0d9a8",
+  danger: "#a32d2d",
+  dangerSoft: "#fcebeb",
+  dangerBorder: "#f0b9b9",
+  info: "#185fa5",
+  infoSoft: "#e6f1fb",
+};
+
+const CONTROL_H = 32;
+
+const BTN_SX = {
+  height: `${CONTROL_H}px`,
+  minHeight: `${CONTROL_H}px`,
+  px: 1.5,
+  fontWeight: 500,
+  fontSize: "12.5px",
+  textTransform: "none",
+  boxShadow: "none",
+  borderRadius: "6px",
+  whiteSpace: "nowrap",
+};
+
+const ICON_SX = { fontSize: "16px", marginRight: "5px" };
+
+const CARD_SX = {
+  border: "1px solid",
+  borderColor: THEME.divider,
+  borderRadius: "8px",
+  overflow: "hidden",
+  bgcolor: "#fff",
+};
+
+const TH_SX = {
+  bgcolor: THEME.primary,
+  color: THEME.headerText,
+  fontWeight: 600,
+  fontSize: "11.5px",
+  letterSpacing: "0.5px",
+  borderBottom: "none",
+  py: 1,
+  px: 1.5,
+  whiteSpace: "nowrap",
+};
+
+const TD_SX = {
+  fontSize: "12.5px",
+  borderBottom: "1px solid",
+  borderColor: THEME.divider,
+  py: 0.75,
+  px: 1.5,
+};
+
+const selectSx = {
+  height: `${CONTROL_H}px`,
+  bgcolor: "#fff",
+  borderRadius: "6px",
+  fontSize: "12.5px",
+
+  "& .MuiOutlinedInput-notchedOutline": { borderColor: THEME.divider },
+  "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: THEME.primary },
+  "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
+    borderColor: THEME.primary,
+    borderWidth: 1,
+  },
+
+  "& .MuiSelect-select": {
+    display: "flex",
+    alignItems: "center",
+    py: 0,
+    px: 1.25,
+    fontSize: "12.5px",
+  },
+};
+
+const inputSx = {
+  "& .MuiOutlinedInput-root": {
+    height: `${CONTROL_H}px`,
+    borderRadius: "6px",
+    bgcolor: "#fff",
+    fontSize: "12.5px",
+    "& input": { fontSize: "12.5px", padding: "6px 8px" },
+    "& .MuiOutlinedInput-notchedOutline": { borderColor: THEME.divider },
+    "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: THEME.primary },
+    "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
+      borderColor: THEME.primary,
+      borderWidth: "1px",
+    },
+  },
+};
+
+/* =========================================================
+   CONSTANTS
+========================================================= */
 
 const STATUS = {
   ALL: "ALL",
@@ -67,9 +175,9 @@ const STATUS = {
   LEAVE: "LEAVE",
 };
 
-// ======================================================
-// HELPERS
-// ======================================================
+/* =========================================================
+   HELPERS
+========================================================= */
 
 const formatDate = (date) => {
   if (!date) return "";
@@ -97,21 +205,17 @@ const getStatusText = (status) => {
   }
 };
 
-// ======================================================
-// MAIN
-// ======================================================
+/* =========================================================
+   MAIN
+========================================================= */
 
 export default function AttendancePage() {
-  // ====================================================
-  // STATE
-  // ====================================================
+  /* ---- STATE ---- */
 
   const [classId, setClassId] = useState("");
   const [sectionId, setSectionId] = useState("");
 
-  const [date, setDate] = useState(
-    new Date().toISOString().split("T")[0]
-  );
+  const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
 
   const [statusMap, setStatusMap] = useState({});
 
@@ -119,28 +223,21 @@ export default function AttendancePage() {
 
   const [statusFilter, setStatusFilter] = useState(STATUS.ALL);
 
-  // ====================================================
-  // CLASSES
-  // ====================================================
+  /* ---- CLASSES ---- */
 
-  const {
-    data: classes = [],
-    isLoading: classesLoading,
-  } = useClasses();
+  const { data: classes = [], isLoading: classesLoading } = useClasses();
 
-  // ====================================================
-  // SELECTED CLASS / SECTIONS
-  // FIX: this page never had a working Section control at all —
-  // item.section (read below in the old dropdown label and in the
-  // Excel export) doesn't exist on Class at all, so it always rendered
-  // as blank. useStudentsByClass(classId) with no section param also
-  // meant a sectioned class's roster pooled every section's students
-  // together instead of letting the admin scope to one.
-  // ====================================================
+  /* ---- SELECTED CLASS / SECTIONS ----
+     FIX: this page never had a working Section control at all —
+     item.section (read below in the old dropdown label and in the
+     Excel export) doesn't exist on Class at all, so it always rendered
+     as blank. useStudentsByClass(classId) with no section param also
+     meant a sectioned class's roster pooled every section's students
+     together instead of letting the admin scope to one. */
 
   const selectedClass = useMemo(
     () => classes.find((item) => item._id === classId),
-    [classes, classId]
+    [classes, classId],
   );
 
   const classHasSections = Boolean(selectedClass?.hasSections);
@@ -160,9 +257,7 @@ export default function AttendancePage() {
 
   const sectionReady = !classHasSections || Boolean(sectionId);
 
-  // ====================================================
-  // STUDENTS
-  // ====================================================
+  /* ---- STUDENTS ---- */
 
   const {
     data: studentsData,
@@ -178,9 +273,7 @@ export default function AttendancePage() {
     ? studentsData.students
     : [];
 
-  // ====================================================
-  // EXISTING ATTENDANCE
-  // ====================================================
+  /* ---- EXISTING ATTENDANCE ---- */
 
   const {
     data: existing,
@@ -189,23 +282,12 @@ export default function AttendancePage() {
     refetch,
   } = useClassAttendance(classId, date, sectionId, Boolean(classId) && sectionReady);
 
-  // ====================================================
-  // MUTATIONS
-  // ====================================================
+  /* ---- MUTATIONS ---- */
 
-  const {
-    mutate: markAttendance,
-    isPending: marking,
-  } = useMarkAttendance();
+  const { mutate: markAttendance, isPending: marking } = useMarkAttendance();
+  const { mutate: updateAttendance, isPending: updating } = useUpdateAttendance();
 
-  const {
-    mutate: updateAttendance,
-    isPending: updating,
-  } = useUpdateAttendance();
-
-  // ====================================================
-  // INITIALIZE STATUS
-  // ====================================================
+  /* ---- INITIALIZE STATUS ---- */
 
   useEffect(() => {
     if (!classStudents.length) {
@@ -225,8 +307,7 @@ export default function AttendancePage() {
 
     if (existing?.records?.length) {
       existing.records.forEach((record) => {
-        const studentId =
-          record?.student?._id || record?.student;
+        const studentId = record?.student?._id || record?.student;
 
         if (studentId) {
           map[studentId] = record.status;
@@ -237,9 +318,7 @@ export default function AttendancePage() {
     setStatusMap(map);
   }, [classStudents, existing]);
 
-  // ====================================================
-  // STATUS CHANGE
-  // ====================================================
+  /* ---- STATUS CHANGE ---- */
 
   const handleStatusChange = (studentId, status) => {
     setStatusMap((previous) => ({
@@ -248,33 +327,20 @@ export default function AttendancePage() {
     }));
   };
 
-  // ====================================================
-  // COUNTS
-  // ====================================================
+  /* ---- COUNTS ---- */
 
   const counts = useMemo(() => {
     const values = Object.values(statusMap);
 
     return {
       total: classStudents.length,
-
-      present: values.filter(
-        (status) => status === STATUS.PRESENT
-      ).length,
-
-      absent: values.filter(
-        (status) => status === STATUS.ABSENT
-      ).length,
-
-      leave: values.filter(
-        (status) => status === STATUS.LEAVE
-      ).length,
+      present: values.filter((status) => status === STATUS.PRESENT).length,
+      absent: values.filter((status) => status === STATUS.ABSENT).length,
+      leave: values.filter((status) => status === STATUS.LEAVE).length,
     };
   }, [statusMap, classStudents]);
 
-  // ====================================================
-  // FILTER
-  // ====================================================
+  /* ---- FILTER ---- */
 
   const filteredStudents = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -286,8 +352,7 @@ export default function AttendancePage() {
       const email = student?.user?.email || "";
       const roll = String(student?.rollNumber || "");
 
-      const currentStatus =
-        statusMap[studentId] || STATUS.PRESENT;
+      const currentStatus = statusMap[studentId] || STATUS.PRESENT;
 
       const searchMatched =
         !query ||
@@ -296,30 +361,20 @@ export default function AttendancePage() {
         roll.toLowerCase().includes(query);
 
       const statusMatched =
-        statusFilter === STATUS.ALL ||
-        currentStatus === statusFilter;
+        statusFilter === STATUS.ALL || currentStatus === statusFilter;
 
       return searchMatched && statusMatched;
     });
-  }, [
-    classStudents,
-    search,
-    statusFilter,
-    statusMap,
-  ]);
+  }, [classStudents, search, statusFilter, statusMap]);
 
-  // ====================================================
-  // RESET
-  // ====================================================
+  /* ---- RESET ---- */
 
   const clearFilters = () => {
     setSearch("");
     setStatusFilter(STATUS.ALL);
   };
 
-  // ====================================================
-  // SUBMIT
-  // ====================================================
+  /* ---- SUBMIT ---- */
 
   const handleSubmit = () => {
     if (!classId || !classStudents.length || !sectionReady) {
@@ -331,8 +386,7 @@ export default function AttendancePage() {
 
       return {
         student: studentId,
-        status:
-          statusMap[studentId] || STATUS.PRESENT,
+        status: statusMap[studentId] || STATUS.PRESENT,
       };
     });
 
@@ -358,9 +412,7 @@ export default function AttendancePage() {
     }
   };
 
-  // ====================================================
-  // EXCEL
-  // ====================================================
+  /* ---- EXCEL ---- */
 
   const downloadClassExcel = () => {
     if (!classStudents.length) return;
@@ -376,9 +428,7 @@ export default function AttendancePage() {
         Class: selectedClass?.className || "",
         Section: selectedSection?.name || "",
         Date: formatDate(date),
-        Status: getStatusText(
-          statusMap[studentId] || STATUS.PRESENT
-        ),
+        Status: getStatusText(statusMap[studentId] || STATUS.PRESENT),
       };
     });
 
@@ -397,19 +447,11 @@ export default function AttendancePage() {
 
     const workbook = XLSX.utils.book_new();
 
-    XLSX.utils.book_append_sheet(
-      workbook,
-      worksheet,
-      "Attendance"
-    );
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Attendance");
 
-    const className =
-      selectedClass?.className || "Class";
+    const className = selectedClass?.className || "Class";
 
-    XLSX.writeFile(
-      workbook,
-      `Attendance_${className}_${date}.xlsx`
-    );
+    XLSX.writeFile(workbook, `Attendance_${className}_${date}.xlsx`);
   };
 
   const downloadFilteredExcel = () => {
@@ -426,9 +468,7 @@ export default function AttendancePage() {
         Class: selectedClass?.className || "",
         Section: selectedSection?.name || "",
         Date: formatDate(date),
-        Status: getStatusText(
-          statusMap[studentId] || STATUS.PRESENT
-        ),
+        Status: getStatusText(statusMap[studentId] || STATUS.PRESENT),
       };
     });
 
@@ -447,1518 +487,792 @@ export default function AttendancePage() {
 
     const workbook = XLSX.utils.book_new();
 
-    XLSX.utils.book_append_sheet(
-      workbook,
-      worksheet,
-      "Filtered Attendance"
-    );
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Filtered Attendance");
 
-    XLSX.writeFile(
-      workbook,
-      `Filtered_Attendance_${date}.xlsx`
-    );
+    XLSX.writeFile(workbook, `Filtered_Attendance_${date}.xlsx`);
   };
 
-  // ====================================================
-  // LOADING
-  // ====================================================
+  /* ---- LOADING ---- */
 
-  const pageLoading =
-    studentsLoading || attendanceLoading;
+  const pageLoading = studentsLoading || attendanceLoading;
 
-  // ====================================================
-  // RENDER
-  // ====================================================
+  const hasFilters = Boolean(search) || statusFilter !== STATUS.ALL;
+
+  /* ---- RENDER ---- */
 
   return (
-    <Box
-      sx={{
-        p: {
-          xs: 1,
-          sm: 1,
-          md: 0.5,
-        },
+    <Box sx={{ width: "100%", px: { xs: 1.5, sm: 2, md: 2.5 }, py: 0 }}>
+      {/* =================================================
+          SUMMARY — cards hi status filter ka kaam karte hain
+      ================================================= */}
 
-        maxWidth: 1600,
-        mx: "auto",
-
-        bgcolor: "#f8fafc",
-        minHeight: "100vh",
-      }}
-    >
-      {/* ==================================================
-          TOP HEADER
-      ================================================== */}
-
-      <Paper
-        elevation={0}
+      <Box
         sx={{
-          px: {
-            xs: 1.25,
-            sm: 1.5,
-            md: 2,
+          display: "grid",
+          gridTemplateColumns: {
+            xs: "repeat(2, minmax(0, 1fr))",
+            md: "repeat(4, minmax(0, 1fr))",
           },
-
-          py: {
-            xs: 1,
-            md: 1.25,
-          },
-
+          gap: 1,
           mb: 1.25,
-
-          borderRadius: 1.5,
-
-          border: "1px solid #e2e8f0",
-
-          bgcolor: "#ffffff",
         }}
       >
+        <StatCard
+          icon={<Groups />}
+          label="Total"
+          value={classId ? counts.total : "--"}
+          color={THEME.info}
+          bg={THEME.infoSoft}
+          active={statusFilter === STATUS.ALL}
+          onClick={() => setStatusFilter(STATUS.ALL)}
+        />
+
+        <StatCard
+          icon={<CheckCircle />}
+          label="Present"
+          value={classId ? counts.present : "--"}
+          color={THEME.success}
+          bg={THEME.successSoft}
+          active={statusFilter === STATUS.PRESENT}
+          onClick={() => setStatusFilter(STATUS.PRESENT)}
+        />
+
+        <StatCard
+          icon={<Cancel />}
+          label="Absent"
+          value={classId ? counts.absent : "--"}
+          color={THEME.danger}
+          bg={THEME.dangerSoft}
+          active={statusFilter === STATUS.ABSENT}
+          onClick={() => setStatusFilter(STATUS.ABSENT)}
+        />
+
+        <StatCard
+          icon={<EventBusy />}
+          label="Leave"
+          value={classId ? counts.leave : "--"}
+          color={THEME.warning}
+          bg={THEME.warningSoft}
+          active={statusFilter === STATUS.LEAVE}
+          onClick={() => setStatusFilter(STATUS.LEAVE)}
+        />
+      </Box>
+
+      {/* =================================================
+          MAIN BOX
+      ================================================= */}
+
+      <Paper elevation={0} sx={{ ...CARD_SX, mb: 2, display: "flex", flexDirection: "column" }}>
+        {/* ROW 1 — actions */}
         <Stack
-          direction={{
-            xs: "column",
-            lg: "row",
-          }}
-          alignItems={{
-            xs: "stretch",
-            lg: "center",
-          }}
-          justifyContent="space-between"
-          spacing={1.25}
-        >
-          {/* TITLE */}
-
-          <Stack
-            direction="row"
-            alignItems="center"
-            spacing={1}
-            flexShrink={0}
-          >
-            <Box
-              sx={{
-                width: 34,
-                height: 34,
-                borderRadius: 1,
-                bgcolor: "#ede9fe",
-                color: "#4f1da5",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <CheckCircle sx={{ fontSize: 19 }} />
-            </Box>
-
-            <Box>
-              <Stack
-                direction="row"
-                alignItems="center"
-                spacing={0.75}
-              >
-                <Typography
-                  sx={{
-                    fontSize: 15,
-                    fontWeight: 800,
-                    color: "#0f172a",
-                  }}
-                >
-                  Attendance
-                </Typography>
-
-                {classId && (
-                  <Chip
-                    size="small"
-                    label={`${counts.total} Students`}
-                    sx={{
-                      height: 21,
-                      fontSize: 10,
-                      fontWeight: 700,
-                      bgcolor: "#f1f5f9",
-                    }}
-                  />
-                )}
-              </Stack>
-
-              <Typography
-                sx={{
-                  fontSize: 10.5,
-                  color: "#64748b",
-                  mt: 0.15,
-                }}
-              >
-                Daily student attendance
-              </Typography>
-            </Box>
-          </Stack>
-
-          {/* ACTIONS */}
-
-          <Stack
-            direction="row"
-            spacing={0.75}
-            justifyContent={{
-              xs: "stretch",
-              lg: "flex-end",
-            }}
-          >
-            <Button
-              size="small"
-              variant="outlined"
-              startIcon={<Download sx={{ fontSize: 16 }} />}
-              onClick={downloadFilteredExcel}
-              disabled={!filteredStudents.length}
-              sx={{
-                height: 34,
-                px: 1.25,
-                borderRadius: 1,
-                textTransform: "none",
-                fontSize: 11,
-                fontWeight: 700,
-                flex: {
-                  xs: 1,
-                  lg: "unset",
-                },
-              }}
-            >
-              Filtered
-            </Button>
-
-            <Button
-              size="small"
-              variant="contained"
-              startIcon={<Download sx={{ fontSize: 16 }} />}
-              onClick={downloadClassExcel}
-              disabled={!classStudents.length}
-              sx={{
-                height: 34,
-                px: 1.25,
-                borderRadius: 1,
-                textTransform: "none",
-                fontSize: 11,
-                fontWeight: 700,
-                boxShadow: "none",
-                flex: {
-                  xs: 1,
-                  lg: "unset",
-                },
-              }}
-            >
-              Excel
-            </Button>
-          </Stack>
-        </Stack>
-      </Paper>
-
-      {/* ==================================================
-          FILTER BAR
-      ================================================== */}
-
-      <Paper
-        elevation={0}
-        sx={{
-          border: "1px solid #e2e8f0",
-          borderRadius: 1.5,
-          bgcolor: "#fff",
-          mb: 1.25,
-          overflow: "hidden",
-        }}
-      >
-        <Box
-          sx={{
-            p: {
-              xs: 1,
-              md: 1.25,
-            },
-          }}
-        >
-          <Box
-            sx={{
-              display: "grid",
-
-              gridTemplateColumns: {
-                xs: "1fr",
-                sm: "1fr 150px",
-                md: "190px 145px minmax(220px, 1fr) auto auto",
-              },
-
-              gap: 0.75,
-
-              alignItems: "center",
-            }}
-          >
-            {/* CLASS */}
-
-            <FormControl
-              fullWidth
-              size="small"
-            >
-              <Select
-                displayEmpty
-                value={classId}
-                onChange={(e) =>
-                  setClassId(e.target.value)
-                }
-                disabled={classesLoading}
-                sx={{
-                  height: 35,
-                  borderRadius: 1,
-                  fontSize: 11,
-                  bgcolor: "#fff",
-                }}
-              >
-                <MenuItem value="" disabled>
-                  Select Class
-                </MenuItem>
-
-                {classes.map((item) => (
-                  <MenuItem
-                    key={item._id}
-                    value={item._id}
-                  >
-                    {item.className}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-
-            {/* SECTION — only for a class that actually has sections */}
-
-            {classHasSections && (
-              <FormControl fullWidth size="small">
-                <Select
-                  displayEmpty
-                  value={sectionId}
-                  onChange={(e) => setSectionId(e.target.value)}
-                  disabled={sectionsLoading}
-                  sx={{
-                    height: 35,
-                    borderRadius: 1,
-                    fontSize: 11,
-                    bgcolor: "#fff",
-                  }}
-                >
-                  <MenuItem value="" disabled>
-                    {sectionsLoading ? "Loading..." : "Select Section"}
-                  </MenuItem>
-
-                  {sections.map((s) => (
-                    <MenuItem key={s._id} value={s._id}>
-                      {s.name}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-            )}
-
-            {/* DATE */}
-
-            <TextField
-              fullWidth
-              size="small"
-              type="date"
-              value={date}
-              onChange={(e) =>
-                setDate(e.target.value)
-              }
-              InputLabelProps={{
-                shrink: true,
-              }}
-              sx={{
-                "& .MuiOutlinedInput-root": {
-                  height: 35,
-                  borderRadius: 1,
-                  fontSize: 11,
-                },
-              }}
-            />
-
-            {/* SEARCH */}
-
-            <TextField
-              fullWidth
-              size="small"
-              value={search}
-              onChange={(e) =>
-                setSearch(e.target.value)
-              }
-              placeholder="Search student, roll no or email..."
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <Search
-                      sx={{
-                        fontSize: 17,
-                        color: "#94a3b8",
-                      }}
-                    />
-                  </InputAdornment>
-                ),
-              }}
-              sx={{
-                "& .MuiOutlinedInput-root": {
-                  height: 35,
-                  borderRadius: 1,
-                  fontSize: 11,
-                },
-              }}
-            />
-
-            {/* STATUS */}
-
-            <Box
-              sx={{
-                display: "flex",
-                gap: 0.5,
-                flexWrap: "nowrap",
-                overflowX: "auto",
-              }}
-            >
-              <StatusFilterChip
-                label={`All ${counts.total}`}
-                active={statusFilter === STATUS.ALL}
-                onClick={() =>
-                  setStatusFilter(STATUS.ALL)
-                }
-              />
-
-              <StatusFilterChip
-                label={`Present ${counts.present}`}
-                active={
-                  statusFilter === STATUS.PRESENT
-                }
-                type="success"
-                onClick={() =>
-                  setStatusFilter(STATUS.PRESENT)
-                }
-              />
-
-              <StatusFilterChip
-                label={`Absent ${counts.absent}`}
-                active={
-                  statusFilter === STATUS.ABSENT
-                }
-                type="error"
-                onClick={() =>
-                  setStatusFilter(STATUS.ABSENT)
-                }
-              />
-
-              <StatusFilterChip
-                label={`Leave ${counts.leave}`}
-                active={
-                  statusFilter === STATUS.LEAVE
-                }
-                type="warning"
-                onClick={() =>
-                  setStatusFilter(STATUS.LEAVE)
-                }
-              />
-            </Box>
-
-            {/* CLEAR */}
-
-            <Button
-              size="small"
-              variant="text"
-              startIcon={
-                <FilterAltOff sx={{ fontSize: 15 }} />
-              }
-              onClick={clearFilters}
-              disabled={
-                !search &&
-                statusFilter === STATUS.ALL
-              }
-              sx={{
-                height: 35,
-                px: 1,
-                borderRadius: 1,
-                textTransform: "none",
-                fontSize: 10.5,
-                whiteSpace: "nowrap",
-              }}
-            >
-              Clear
-            </Button>
-          </Box>
-        </Box>
-      </Paper>
-
-      {/* ==================================================
-          SUMMARY
-      ================================================== */}
-
-   {/*    {classId && (
-        <Grid
-          container
+          direction="row"
+          justifyContent="flex-end"
+          alignItems="center"
           spacing={0.75}
-          sx={{ mb: 1.25 }}
-        >
-          <Grid item xs={6} sm={3}>
-            <SummaryCard
-              title="Total"
-              value={counts.total}
-              icon={<Person />}
-            />
-          </Grid>
-
-          <Grid item xs={6} sm={3}>
-            <SummaryCard
-              title="Present"
-              value={counts.present}
-              icon={<CheckCircle />}
-              type="success"
-            />
-          </Grid>
-
-          <Grid item xs={6} sm={3}>
-            <SummaryCard
-              title="Absent"
-              value={counts.absent}
-              icon={<Cancel />}
-              type="error"
-            />
-          </Grid>
-
-          <Grid item xs={6} sm={3}>
-            <SummaryCard
-              title="Leave"
-              value={counts.leave}
-              icon={<EventBusy />}
-              type="warning"
-            />
-          </Grid>
-        </Grid>
-      )} */}
-
-      {/* ==================================================
-          NO CLASS
-      ================================================== */}
-
-      {!classId && (
-        <Alert
-          severity="info"
+          flexWrap="wrap"
+          rowGap={0.75}
           sx={{
-            borderRadius: 1.5,
-            py: 0.25,
-            fontSize: 12,
+            px: 2,
+            py: 1,
+            borderBottom: "1px solid",
+            borderColor: THEME.divider,
+            bgcolor: "#fcfcfd",
           }}
         >
-          Select a class to start managing attendance.
-        </Alert>
-      )}
-
-      {/* ==================================================
-          LOADING
-      ================================================== */}
-
-      {classId && pageLoading && (
-        <Paper
-          elevation={0}
-          sx={{
-            p: 5,
-            textAlign: "center",
-            border: "1px solid #e2e8f0",
-            borderRadius: 1.5,
-            bgcolor: "#fff",
-          }}
-        >
-          <CircularProgress size={28} />
-
-          <Typography
+          <Button
+            size="small"
+            variant="outlined"
+            color="inherit"
+            onClick={clearFilters}
+            disabled={!hasFilters}
             sx={{
-              mt: 1.5,
-              fontSize: 12,
-            }}
-            color="text.secondary"
-          >
-            Loading students and attendance...
-          </Typography>
-        </Paper>
-      )}
-
-      {/* ==================================================
-          TABLE
-      ================================================== */}
-
-      {classId && !pageLoading && (
-        <Paper
-          elevation={0}
-          sx={{
-            border: "1px solid #e2e8f0",
-            borderRadius: 1.5,
-            overflow: "hidden",
-            bgcolor: "#fff",
-          }}
-        >
-          {/* TABLE TOP BAR */}
-
-          <Box
-            sx={{
-              px: {
-                xs: 1,
-                md: 1.5,
+              ...BTN_SX,
+              minWidth: 96,
+              color: THEME.muted,
+              borderColor: THEME.divider,
+              bgcolor: "#fff",
+              "&:hover": {
+                borderColor: THEME.primary,
+                backgroundColor: THEME.primarySoft,
+                color: THEME.primary,
               },
-
-              py: 0.85,
-
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-
-              gap: 1,
-
-              borderBottom: "1px solid #e2e8f0",
+              "&.Mui-disabled": {
+                borderColor: THEME.divider,
+                color: THEME.disabledBg,
+                bgcolor: "#fff",
+              },
             }}
           >
-            <Box
-              sx={{
-                minWidth: 0,
-              }}
+            <FilterAltOff sx={ICON_SX} />
+            Clear
+          </Button>
+
+          <Button
+            size="small"
+            variant="outlined"
+            color="inherit"
+            onClick={downloadFilteredExcel}
+            disabled={!filteredStudents.length}
+            sx={{
+              ...BTN_SX,
+              minWidth: 128,
+              color: THEME.muted,
+              borderColor: THEME.divider,
+              bgcolor: "#fff",
+              "&:hover": {
+                borderColor: THEME.primary,
+                backgroundColor: THEME.primarySoft,
+                color: THEME.primary,
+              },
+              "&.Mui-disabled": {
+                borderColor: THEME.divider,
+                color: THEME.disabledBg,
+                bgcolor: "#fff",
+              },
+            }}
+          >
+            <Download sx={ICON_SX} />
+            Filtered ({filteredStudents.length})
+          </Button>
+
+          <Button
+            size="small"
+            variant="outlined"
+            color="inherit"
+            onClick={downloadClassExcel}
+            disabled={!classStudents.length}
+            sx={{
+              ...BTN_SX,
+              minWidth: 128,
+              color: THEME.success,
+              borderColor: THEME.successBorder,
+              bgcolor: THEME.successSoft,
+              "&:hover": {
+                borderColor: THEME.success,
+                backgroundColor: "#d2eee4",
+                color: THEME.success,
+              },
+              "&.Mui-disabled": {
+                borderColor: THEME.divider,
+                color: THEME.disabledBg,
+                bgcolor: "#fff",
+              },
+            }}
+          >
+            <Download sx={ICON_SX} />
+            Export Excel
+          </Button>
+        </Stack>
+
+        {/* ROW 2 — title + filters */}
+        <Stack
+          direction={{ xs: "column", lg: "row" }}
+          justifyContent="space-between"
+          alignItems={{ xs: "stretch", lg: "center" }}
+          spacing={1}
+          sx={{
+            px: 2,
+            py: 1.25,
+            borderBottom: "1px solid",
+            borderColor: THEME.divider,
+            bgcolor: "#fff",
+          }}
+        >
+          <Box sx={{ minWidth: 0 }}>
+            <Typography
+              noWrap
+              sx={{ fontSize: "15px", fontWeight: 600, color: "#111", lineHeight: 1.3 }}
             >
-          {/*     <Typography
-                sx={{
-                  fontSize: 13,
-                  fontWeight: 800,
-                  color: "#0f172a",
-                }}
-              >
-                Student Attendance
+              Attendance
+            </Typography>
+
+            <Stack direction="row" alignItems="center" spacing={0.75} sx={{ mt: 0.25 }}>
+              <Typography noWrap sx={{ fontSize: "11.5px", color: THEME.muted }}>
+                {classId
+                  ? `${selectedClass?.className || "Class"}${
+                      selectedSection?.name ? ` / ${selectedSection.name}` : ""
+                    }`
+                  : "No class selected"}
               </Typography>
- */}
-              <Typography
-                sx={{
-                  fontSize: 10.5,
-                  color: "#64748b",
-                  mt: 0.1,
-                  whiteSpace: "nowrap",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                }}
-              >
-                {selectedClass?.className || "Class"}
-                {selectedSection?.name
-                  ? ` - ${selectedSection.name}`
-                  : ""}
-                {" • "}
+
+              <Dot />
+
+              <Typography noWrap sx={{ fontSize: "11.5px", color: THEME.muted }}>
                 {formatDate(date)}
               </Typography>
-            </Box>
 
-            <Stack
-              direction="row"
-              spacing={0.5}
-              alignItems="center"
-            >
-              <Chip
-                size="small"
-                label={`${filteredStudents.length} shown`}
-                sx={{
-                  height: 25,
-                  fontSize: 9.5,
-                  fontWeight: 700,
-                  bgcolor: "#f1f5f9",
-                }}
-              />
+              {classId && sectionReady && (
+                <>
+                  <Dot />
+                  <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
+                    {filteredStudents.length} shown
+                  </Typography>
+                </>
+              )}
 
-              <Button
-                size="small"
-                variant="outlined"
-                startIcon={
-                  <Refresh sx={{ fontSize: 15 }} />
-                }
-                onClick={() => refetch()}
-                disabled={
-                  attendanceFetching ||
-                  studentsFetching
-                }
-                sx={{
-                  height: 29,
-                  minWidth: 0,
-                  px: 1,
-                  borderRadius: 1,
-                  textTransform: "none",
-                  fontSize: 10,
-                }}
-              >
-                Refresh
-              </Button>
+              {existing && (
+                <>
+                  <Dot />
+                  <Typography sx={{ fontSize: "11.5px", color: THEME.success, fontWeight: 500 }}>
+                    already marked
+                  </Typography>
+                </>
+              )}
             </Stack>
           </Box>
 
-          {/* EMPTY */}
+          {/* FILTERS */}
+          <Stack
+            direction={{ xs: "column", sm: "row" }}
+            alignItems={{ xs: "stretch", sm: "center" }}
+            spacing={0.75}
+            sx={{ flexShrink: 0 }}
+          >
+            <FilterAlt
+              sx={{ fontSize: "16px", color: THEME.muted, display: { xs: "none", sm: "block" } }}
+            />
 
-          {!sectionReady ? (
-            <Box
-              sx={{
-                py: 5,
-                textAlign: "center",
-              }}
+            {/* CLASS */}
+            <Select
+              displayEmpty
+              size="small"
+              value={classId}
+              onChange={(e) => setClassId(e.target.value)}
+              disabled={classesLoading}
+              renderValue={(v) =>
+                v ? classes.find((c) => c._id === v)?.className : "Select class"
+              }
+              sx={{ ...selectSx, width: { xs: "100%", sm: 136 }, flexShrink: 0 }}
             >
-              <Typography
-                sx={{
-                  fontSize: 13,
-                  fontWeight: 700,
-                }}
-              >
-                Select a section
-              </Typography>
+              <MenuItem value="" disabled sx={{ fontSize: "13px" }}>
+                Select class
+              </MenuItem>
 
-              <Typography
-                sx={{
-                  fontSize: 11,
-                  color: "#64748b",
-                  mt: 0.5,
-                }}
-              >
-                This class has sections — pick one above to load its students.
-              </Typography>
-            </Box>
-          ) : !filteredStudents.length ? (
-            <Box
-              sx={{
-                py: 5,
-                textAlign: "center",
-              }}
-            >
-              <Typography
-                sx={{
-                  fontSize: 13,
-                  fontWeight: 700,
-                }}
-              >
-                No students found
-              </Typography>
+              {classes.map((item) => (
+                <MenuItem key={item._id} value={item._id} sx={{ fontSize: "13px" }}>
+                  {item.className}
+                </MenuItem>
+              ))}
+            </Select>
 
-              <Typography
-                sx={{
-                  fontSize: 11,
-                  color: "#64748b",
-                  mt: 0.5,
-                }}
-              >
-                Try changing the search or status filter.
-              </Typography>
-            </Box>
-          ) : (
-            <TableContainer
-              sx={{
-                maxHeight: {
-                  xs: "calc(100vh - 390px)",
-                  md: "calc(100vh - 350px)",
-                },
-
-                overflowX: "auto",
-              }}
-            >
-              <Table
-                stickyHeader
+            {/* SECTION — only for a class that actually has sections */}
+            {classHasSections && (
+              <Select
+                displayEmpty
                 size="small"
-                sx={{
-                  minWidth: 900,
-
-                  "& .MuiTableCell-root": {
-                    borderBottom:
-                      "1px solid #eef2f7",
-                  },
-                }}
+                value={sectionId}
+                onChange={(e) => setSectionId(e.target.value)}
+                disabled={sectionsLoading}
+                renderValue={(v) =>
+                  v
+                    ? sections.find((s) => s._id === v)?.name
+                    : sectionsLoading
+                      ? "Loading..."
+                      : "Select section"
+                }
+                sx={{ ...selectSx, width: { xs: "100%", sm: 128 }, flexShrink: 0 }}
               >
-                {/* ==================================================
-                    TABLE HEADER
-                ================================================== */}
+                <MenuItem value="" disabled sx={{ fontSize: "13px" }}>
+                  {sectionsLoading ? "Loading..." : "Select section"}
+                </MenuItem>
 
-                <TableHead>
-                  <TableRow
+                {sections.map((s) => (
+                  <MenuItem key={s._id} value={s._id} sx={{ fontSize: "13px" }}>
+                    {s.name}
+                  </MenuItem>
+                ))}
+              </Select>
+            )}
+
+            {/* DATE */}
+            <TextField
+              size="small"
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              InputLabelProps={{ shrink: true }}
+              sx={{ ...inputSx, width: { xs: "100%", sm: 142 }, flexShrink: 0 }}
+            />
+
+            {/* SEARCH */}
+            <TextField
+              size="small"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name, roll or email..."
+              sx={{ ...inputSx, width: { xs: "100%", sm: 220 }, flexShrink: 0 }}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start" sx={{ mr: 0.5 }}>
+                    <Search sx={{ fontSize: "16px", color: THEME.muted }} />
+                  </InputAdornment>
+                ),
+                endAdornment: search ? (
+                  <InputAdornment position="end">
+                    <IconButton size="small" onClick={() => setSearch("")} sx={{ p: 0.25 }}>
+                      <Close sx={{ fontSize: "15px" }} />
+                    </IconButton>
+                  </InputAdornment>
+                ) : null,
+              }}
+            />
+
+            <Tooltip title="Refresh">
+              <span>
+                <IconButton
+                  onClick={() => refetch()}
+                  disabled={!classId || attendanceFetching || studentsFetching}
+                  sx={{
+                    width: CONTROL_H,
+                    height: CONTROL_H,
+                    flexShrink: 0,
+                    border: "1px solid",
+                    borderColor: THEME.divider,
+                    borderRadius: "6px",
+                    color: THEME.muted,
+                    bgcolor: "#fff",
+                    "&:hover": {
+                      color: THEME.primary,
+                      bgcolor: THEME.primarySoft,
+                      borderColor: THEME.primary,
+                    },
+                    "&.Mui-disabled": { borderColor: THEME.divider, color: THEME.disabledBg },
+                  }}
+                >
+                  {attendanceFetching || studentsFetching ? (
+                    <CircularProgress size={15} sx={{ color: THEME.primary }} />
+                  ) : (
+                    <Refresh sx={{ fontSize: "17px" }} />
+                  )}
+                </IconButton>
+              </span>
+            </Tooltip>
+          </Stack>
+        </Stack>
+
+        {/* STATES */}
+
+        {!classId && (
+          <StatePanel
+            icon={<School />}
+            title="Select a class to get started"
+            description="Choose a class (and section, if it has any) to load the student roster."
+          />
+        )}
+
+        {classId && pageLoading && (
+          <Stack alignItems="center" sx={{ py: 6 }}>
+            <CircularProgress size={26} sx={{ color: THEME.primary }} />
+          </Stack>
+        )}
+
+        {classId && !pageLoading && !sectionReady && (
+          <StatePanel
+            icon={<FilterAlt />}
+            title="Select a section"
+            description="This class has sections — pick one above to load its students."
+          />
+        )}
+
+        {classId && !pageLoading && sectionReady && !filteredStudents.length && (
+          <StatePanel
+            icon={<Groups />}
+            title="No students found"
+            description={
+              hasFilters
+                ? "Try changing the search or status filter."
+                : "There are no students in this class or section."
+            }
+          />
+        )}
+
+        {/* TABLE */}
+        {classId && !pageLoading && sectionReady && filteredStudents.length > 0 && (
+          <TableContainer
+            sx={{
+              width: "100%",
+              overflowX: "auto",
+              maxHeight: {
+                xs: "calc(100vh - 320px)",
+                md: "calc(100vh - 272px)",
+              },
+              minHeight: 260,
+              "&::-webkit-scrollbar": { width: 6, height: 6 },
+              "&::-webkit-scrollbar-thumb": { bgcolor: THEME.divider, borderRadius: 10 },
+            }}
+          >
+            <Table
+              stickyHeader
+              size="small"
+              sx={{ width: "100%", minWidth: 860, tableLayout: "auto" }}
+            >
+              <TableHead>
+                <TableRow>
+                  <TableCell align="center" sx={{ ...TH_SX, width: 56 }}>
+                    S.NO.
+                  </TableCell>
+                  <TableCell sx={{ ...TH_SX, width: 96 }}>ROLL NO</TableCell>
+                  <TableCell sx={{ ...TH_SX, minWidth: 170 }}>STUDENT</TableCell>
+                  <TableCell sx={{ ...TH_SX, minWidth: 190 }}>EMAIL</TableCell>
+                  <TableCell sx={{ ...TH_SX, width: 258 }}>ATTENDANCE</TableCell>
+                  <TableCell
+                    align="center"
                     sx={{
-                      "& th": {
-                        backgroundColor:
-                          "#4f1da5 !important",
-
-                        color:
-                          "#ffffff !important",
-
-                        height: 38,
-
-                        px: 1.25,
-                        py: 0.5,
-
-                        verticalAlign: "middle",
-
-                        borderBottom: "none",
-
-                        fontSize: 10,
-
-                        fontWeight: 800,
-
-                        textTransform:
-                          "uppercase",
-
-                        letterSpacing:
-                          "0.035em",
-
-                        whiteSpace:
-                          "nowrap",
-                      },
-
-                      "& th:first-of-type": {
-                        borderTopLeftRadius: 8,
-                      },
-
-                      "& th:last-of-type": {
-                        borderTopRightRadius: 8,
-                      },
+                      ...TH_SX,
+                      width: 84,
+                      position: "sticky",
+                      right: 0,
+                      zIndex: 4,
                     }}
                   >
-                    <TableCell
+                    ACTION
+                  </TableCell>
+                </TableRow>
+              </TableHead>
+
+              <TableBody>
+                {filteredStudents.map((student, index) => {
+                  const studentId = student?.user?._id;
+
+                  const currentStatus = statusMap[studentId] || STATUS.PRESENT;
+
+                  const rowBg = index % 2 === 1 ? THEME.zebra : "#fff";
+
+                  return (
+                    <TableRow
+                      key={studentId}
                       sx={{
-                        width: 55,
+                        bgcolor: rowBg,
+                        "&:hover": { bgcolor: THEME.primarySoft },
+                        "&:hover .sticky-action": { bgcolor: THEME.primarySoftHover },
+                        "&:last-child td": { borderBottom: 0 },
                       }}
                     >
-                      S.No
-                    </TableCell>
+                      <TableCell align="center" sx={{ ...TD_SX, color: THEME.muted }}>
+                        {index + 1}
+                      </TableCell>
 
-                    <TableCell
-                      sx={{
-                        width: 90,
-                      }}
-                    >
-                      Roll No
-                    </TableCell>
+                      <TableCell sx={{ ...TD_SX, color: THEME.muted }}>
+                        {student?.rollNumber || "--"}
+                      </TableCell>
 
-                    <TableCell
-                      sx={{
-                        width: 190,
-                      }}
-                    >
-                      Student
-                    </TableCell>
-
-                    <TableCell
-                      sx={{
-                        width: 220,
-                      }}
-                    >
-                      Email
-                    </TableCell>
-
-                    <TableCell
-                      sx={{
-                        width: 310,
-                      }}
-                    >
-                      Attendance
-                    </TableCell>
-
-                    <TableCell
-                      align="center"
-                      sx={{
-                        width: 90,
-
-                        position: "sticky",
-                        right: 0,
-
-                        zIndex: 4,
-
-                        backgroundColor:
-                          "#4f1da5 !important",
-                      }}
-                    >
-                      Action
-                    </TableCell>
-                  </TableRow>
-                </TableHead>
-
-                {/* ==================================================
-                    TABLE BODY
-                ================================================== */}
-
-                <TableBody>
-                  {filteredStudents.map(
-                    (student, index) => {
-                      const studentId =
-                        student?.user?._id;
-
-                      const currentStatus =
-                        statusMap[studentId] ||
-                        STATUS.PRESENT;
-
-                      return (
-                        <TableRow
-                          key={studentId}
-                          hover
-                          sx={{
-                            height: 47,
-
-                            "&:hover": {
-                              bgcolor:
-                                "#f8fafc",
-                            },
-                          }}
+                      <TableCell sx={TD_SX}>
+                        <Typography
+                          noWrap
+                          sx={{ fontSize: "13px", fontWeight: 500, color: "#111" }}
                         >
-                          {/* S.NO */}
+                          {student?.user?.name || "--"}
+                        </Typography>
+                      </TableCell>
 
-                          <TableCell
-                            sx={{
-                              px: 1.25,
-                              py: 0.5,
-                              fontSize: 11,
-                              color: "#64748b",
-                            }}
-                          >
-                            {index + 1}
-                          </TableCell>
+                      <TableCell sx={TD_SX}>
+                        <Typography noWrap sx={{ fontSize: "12.5px", color: THEME.muted }}>
+                          {student?.user?.email || "--"}
+                        </Typography>
+                      </TableCell>
 
-                          {/* ROLL */}
+                      <TableCell sx={TD_SX}>
+                        <RadioGroup
+                          row
+                          value={currentStatus}
+                          onChange={(e) => handleStatusChange(studentId, e.target.value)}
+                          sx={{ flexWrap: "nowrap", gap: 0.5 }}
+                        >
+                          <AttendanceRadio
+                            value={STATUS.PRESENT}
+                            label="Present"
+                            tone="success"
+                            selected={currentStatus === STATUS.PRESENT}
+                          />
 
-                          <TableCell
-                            sx={{
-                              px: 1.25,
-                              py: 0.5,
-                            }}
-                          >
-                            <Typography
-                              sx={{
-                                fontSize: 11,
-                                fontWeight: 700,
-                                color: "#334155",
-                              }}
-                            >
-                              {student?.rollNumber ||
-                                "-"}
-                            </Typography>
-                          </TableCell>
+                          <AttendanceRadio
+                            value={STATUS.ABSENT}
+                            label="Absent"
+                            tone="danger"
+                            selected={currentStatus === STATUS.ABSENT}
+                          />
 
-                          {/* STUDENT */}
+                          <AttendanceRadio
+                            value={STATUS.LEAVE}
+                            label="Leave"
+                            tone="warning"
+                            selected={currentStatus === STATUS.LEAVE}
+                          />
+                        </RadioGroup>
+                      </TableCell>
 
-                          <TableCell
-                            sx={{
-                              px: 1.25,
-                              py: 0.5,
-                            }}
-                          >
-                            <Stack
-                              direction="row"
-                              alignItems="center"
-                              spacing={0.75}
-                              sx={{
-                                minWidth: 0,
-                              }}
-                            >
-                              <Box
-                                sx={{
-                                  width: 28,
-                                  height: 28,
-                                  borderRadius:
-                                    "50%",
-                                  bgcolor:
-                                    "#ede9fe",
-                                  color:
-                                    "#4f1da5",
-                                  display:
-                                    "flex",
-                                  alignItems:
-                                    "center",
-                                  justifyContent:
-                                    "center",
-                                  fontSize: 10,
-                                  fontWeight: 800,
-                                  flexShrink: 0,
-                                }}
-                              >
-                                {(
-                                  student?.user
-                                    ?.name ||
-                                  "S"
-                                )
-                                  .charAt(0)
-                                  .toUpperCase()}
-                              </Box>
+                      <TableCell
+                        align="center"
+                        className="sticky-action"
+                        sx={{
+                          ...TD_SX,
+                          position: "sticky",
+                          right: 0,
+                          backgroundColor: rowBg,
+                          zIndex: 2,
+                          borderLeft: "1px solid",
+                          borderLeftColor: THEME.divider,
+                        }}
+                      >
+                        <StudentAttendanceDownload student={student} classId={classId} />
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
 
-                              <Typography
-                                sx={{
-                                  fontSize: 11,
-                                  fontWeight: 700,
-                                  color:
-                                    "#0f172a",
+        {/* SAVE BAR */}
+        {classId && !pageLoading && sectionReady && classStudents.length > 0 && (
+          <Stack
+            direction="row"
+            alignItems="center"
+            justifyContent="space-between"
+            spacing={1}
+            flexWrap="wrap"
+            rowGap={0.75}
+            sx={{
+              px: 2,
+              py: 1,
+              borderTop: "1px solid",
+              borderColor: THEME.divider,
+              bgcolor: "#fcfcfd",
+              position: "sticky",
+              bottom: 0,
+              zIndex: 5,
+            }}
+          >
+            <Stack direction="row" spacing={0.5} alignItems="center">
+              <Tag
+                label={`Present ${counts.present}`}
+                bg={THEME.successSoft}
+                color={THEME.success}
+              />
+              <Tag
+                label={`Absent ${counts.absent}`}
+                bg={THEME.dangerSoft}
+                color={THEME.danger}
+              />
+              <Tag
+                label={`Leave ${counts.leave}`}
+                bg={THEME.warningSoft}
+                color={THEME.warning}
+              />
+            </Stack>
 
-                                  overflow:
-                                    "hidden",
-
-                                  textOverflow:
-                                    "ellipsis",
-
-                                  whiteSpace:
-                                    "nowrap",
-                                }}
-                              >
-                                {student?.user
-                                  ?.name || "-"}
-                              </Typography>
-                            </Stack>
-                          </TableCell>
-
-                          {/* EMAIL */}
-
-                          <TableCell
-                            sx={{
-                              px: 1.25,
-                              py: 0.5,
-                            }}
-                          >
-                            <Typography
-                              sx={{
-                                fontSize: 10.5,
-                                color: "#64748b",
-
-                                overflow:
-                                  "hidden",
-
-                                textOverflow:
-                                  "ellipsis",
-
-                                whiteSpace:
-                                  "nowrap",
-                              }}
-                            >
-                              {student?.user
-                                ?.email || "-"}
-                            </Typography>
-                          </TableCell>
-
-                          {/* ATTENDANCE */}
-
-                          <TableCell
-                            sx={{
-                              px: 1,
-                              py: 0.5,
-                            }}
-                          >
-                            <RadioGroup
-                              row
-                              value={
-                                currentStatus
-                              }
-                              onChange={(e) =>
-                                handleStatusChange(
-                                  studentId,
-                                  e.target.value
-                                )
-                              }
-                              sx={{
-                                flexWrap:
-                                  "nowrap",
-                                gap: 0.25,
-                              }}
-                            >
-                              <AttendanceRadio
-                                value={
-                                  STATUS.PRESENT
-                                }
-                                label="Present"
-                                color="success"
-                                selected={
-                                  currentStatus ===
-                                  STATUS.PRESENT
-                                }
-                              />
-
-                              <AttendanceRadio
-                                value={
-                                  STATUS.ABSENT
-                                }
-                                label="Absent"
-                                color="error"
-                                selected={
-                                  currentStatus ===
-                                  STATUS.ABSENT
-                                }
-                              />
-
-                              <AttendanceRadio
-                                value={
-                                  STATUS.LEAVE
-                                }
-                                label="Leave"
-                                color="warning"
-                                selected={
-                                  currentStatus ===
-                                  STATUS.LEAVE
-                                }
-                              />
-                            </RadioGroup>
-                          </TableCell>
-
-                          {/* ACTION */}
-
-                          <TableCell
-                            align="center"
-                            sx={{
-                              px: 0.75,
-                              py: 0.5,
-
-                              position: "sticky",
-                              right: 0,
-
-                              backgroundColor:
-                                "#ffffff",
-
-                              zIndex: 2,
-
-                              boxShadow:
-                                "-3px 0 6px rgba(15,23,42,0.04)",
-                            }}
-                          >
-                            <StudentAttendanceDownload
-                              student={student}
-                              classId={classId}
-                            />
-                          </TableCell>
-                        </TableRow>
-                      );
-                    }
-                  )}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          )}
-
-          {/* ==================================================
-              SAVE BAR
-          ================================================== */}
-
-          {classStudents.length > 0 && (
-            <Box
+            <Button
+              variant="contained"
+              color="inherit"
+              onClick={handleSubmit}
+              disabled={marking || updating || !sectionReady}
               sx={{
-                px: {
-                  xs: 1,
-                  md: 1.5,
+                ...BTN_SX,
+                minWidth: 168,
+                background: `${THEME.primary} !important`,
+                color: "#fff",
+                "&:hover": { background: `${THEME.primary} !important` },
+                "&.Mui-disabled": {
+                  background: `${THEME.disabledBg} !important`,
+                  color: THEME.disabledText,
                 },
-
-                py: 0.75,
-
-                borderTop:
-                  "1px solid #e2e8f0",
-
-                display: "flex",
-
-                alignItems: "center",
-
-                justifyContent:
-                  "space-between",
-
-                gap: 1,
-
-                backgroundColor:
-                  "#ffffff",
-
-                position: "sticky",
-                bottom: 0,
-
-                zIndex: 5,
               }}
             >
-              {/* STATUS INFO */}
-
-              <Stack
-                direction="row"
-                spacing={0.5}
-                alignItems="center"
-              >
-                <Chip
-                  size="small"
-                  label={`P ${counts.present}`}
-                  sx={{
-                    height: 24,
-                    fontSize: 9.5,
-                    fontWeight: 800,
-                    color: "#15803d",
-                    bgcolor: "#f0fdf4",
-                  }}
-                />
-
-                <Chip
-                  size="small"
-                  label={`A ${counts.absent}`}
-                  sx={{
-                    height: 24,
-                    fontSize: 9.5,
-                    fontWeight: 800,
-                    color: "#dc2626",
-                    bgcolor: "#fef2f2",
-                  }}
-                />
-
-                <Chip
-                  size="small"
-                  label={`L ${counts.leave}`}
-                  sx={{
-                    height: 24,
-                    fontSize: 9.5,
-                    fontWeight: 800,
-                    color: "#d97706",
-                    bgcolor: "#fffbeb",
-                  }}
-                />
-              </Stack>
-
-              {/* SAVE */}
-
-              <Button
-                variant="contained"
-                size="small"
-                onClick={handleSubmit}
-                disabled={marking || updating || !sectionReady}
-                sx={{
-                  height: 32,
-                  minWidth: {
-                    xs: 135,
-                    sm: 160,
-                  },
-
-                  px: 1.5,
-
-                  borderRadius: 1,
-
-                  textTransform: "none",
-
-                  fontSize: 11,
-
-                  fontWeight: 800,
-
-                  boxShadow: "none",
-                }}
-              >
-                {marking || updating ? (
-                  <Stack
-                    direction="row"
-                    spacing={0.75}
-                    alignItems="center"
-                  >
-                    <CircularProgress
-                      size={15}
-                      color="inherit"
-                    />
-
-                    <span>Saving...</span>
-                  </Stack>
-                ) : existing ? (
-                  "Update Attendance"
-                ) : (
-                  "Mark Attendance"
-                )}
-              </Button>
-            </Box>
-          )}
-        </Paper>
-      )}
+              {marking || updating ? (
+                <>
+                  <CircularProgress size={14} color="inherit" sx={{ mr: 0.75 }} />
+                  Saving...
+                </>
+              ) : existing ? (
+                "Update Attendance"
+              ) : (
+                "Mark Attendance"
+              )}
+            </Button>
+          </Stack>
+        )}
+      </Paper>
     </Box>
   );
 }
 
-// ======================================================
-// STATUS FILTER CHIP
-// ======================================================
+/* =========================================================
+   SMALL UI PIECES
+========================================================= */
 
-function StatusFilterChip({
-  label,
-  active,
-  type,
-  onClick,
-}) {
-  const colors = {
-    success: {
-      bg: "#f0fdf4",
-      color: "#15803d",
-    },
-
-    error: {
-      bg: "#fef2f2",
-      color: "#dc2626",
-    },
-
-    warning: {
-      bg: "#fffbeb",
-      color: "#d97706",
-    },
-
-    default: {
-      bg: "#f1f5f9",
-      color: "#475569",
-    },
-  };
-
-  const selected =
-    type && active
-      ? colors[type]
-      : active
-        ? {
-            bg: "#ede9fe",
-            color: "#4f1da5",
-          }
-        : colors.default;
-
+function Dot() {
   return (
-    <Chip
-      clickable
-      size="small"
-      label={label}
-      onClick={onClick}
-      sx={{
-        height: 32,
-
-        borderRadius: 1,
-
-        fontSize: 9.5,
-
-        fontWeight: 800,
-
-        bgcolor: selected.bg,
-
-        color: selected.color,
-
-        border: active
-          ? `1px solid ${selected.color}30`
-          : "1px solid transparent",
-
-        whiteSpace: "nowrap",
-
-        "&:hover": {
-          bgcolor: selected.bg,
-        },
-      }}
+    <Box
+      sx={{ width: 3, height: 3, borderRadius: "50%", bgcolor: THEME.muted, flexShrink: 0 }}
     />
   );
 }
 
-// ======================================================
-// ATTENDANCE RADIO
-// ======================================================
+function Tag({ label, bg, color }) {
+  return (
+    <Box
+      component="span"
+      sx={{
+        display: "inline-flex",
+        alignItems: "center",
+        height: "21px",
+        px: 1,
+        borderRadius: "10px",
+        bgcolor: bg,
+        color,
+        fontSize: "11px",
+        fontWeight: 600,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {label}
+    </Box>
+  );
+}
 
-function AttendanceRadio({
-  value,
-  label,
-  color,
-  selected,
-}) {
+/* Stat card = status filter bhi. Active card purple border pe aa jata hai. */
+
+function StatCard({ icon, label, value, color, bg, active, onClick }) {
+  return (
+    <Paper
+      elevation={0}
+      onClick={onClick}
+      sx={{
+        ...CARD_SX,
+        px: 1.25,
+        py: 1,
+        cursor: "pointer",
+        borderColor: active ? THEME.primary : THEME.divider,
+        bgcolor: active ? THEME.primarySoft : "#fff",
+        transition: "border-color .15s ease, background-color .15s ease",
+        "&:hover": { borderColor: THEME.primary },
+      }}
+    >
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ minWidth: 0 }}>
+        <Box
+          sx={{
+            width: 30,
+            height: 30,
+            flexShrink: 0,
+            borderRadius: "6px",
+            bgcolor: bg,
+            color,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            "& svg": { fontSize: 17 },
+          }}
+        >
+          {icon}
+        </Box>
+
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography
+            noWrap
+            sx={{
+              fontSize: "10.5px",
+              fontWeight: 600,
+              color: active ? THEME.primary : THEME.muted,
+              letterSpacing: "0.4px",
+              textTransform: "uppercase",
+              lineHeight: 1.3,
+            }}
+          >
+            {label}
+          </Typography>
+
+          <Typography
+            sx={{
+              fontSize: "18px",
+              lineHeight: 1.2,
+              fontWeight: 600,
+              color: value === "--" ? THEME.muted : "#111",
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {value}
+          </Typography>
+        </Box>
+      </Stack>
+    </Paper>
+  );
+}
+
+function StatePanel({ icon, title, description }) {
+  return (
+    <Stack alignItems="center" justifyContent="center" spacing={0.75} sx={{ py: 5, px: 2 }}>
+      <Box
+        sx={{
+          width: 44,
+          height: 44,
+          mb: 0.5,
+          borderRadius: "8px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          bgcolor: THEME.primarySoft,
+          color: THEME.primary,
+          "& svg": { fontSize: 22 },
+        }}
+      >
+        {icon}
+      </Box>
+
+      <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "#111" }}>{title}</Typography>
+
+      <Typography
+        sx={{ fontSize: "11.5px", color: THEME.muted, textAlign: "center", maxWidth: 420 }}
+      >
+        {description}
+      </Typography>
+    </Stack>
+  );
+}
+
+/* =========================================================
+   ATTENDANCE RADIO
+========================================================= */
+
+function AttendanceRadio({ value, label, tone, selected }) {
   const styles = {
-    success: {
-      bg: "#f0fdf4",
-      border: "#bbf7d0",
-      text: "#15803d",
-    },
-
-    error: {
-      bg: "#fef2f2",
-      border: "#fecaca",
-      text: "#dc2626",
-    },
-
-    warning: {
-      bg: "#fffbeb",
-      border: "#fde68a",
-      text: "#d97706",
-    },
+    success: { bg: THEME.successSoft, border: THEME.successBorder, text: THEME.success },
+    danger: { bg: THEME.dangerSoft, border: THEME.dangerBorder, text: THEME.danger },
+    warning: { bg: THEME.warningSoft, border: THEME.warningBorder, text: THEME.warning },
   };
 
-  const style = styles[color];
+  const style = styles[tone];
 
   return (
     <FormControlLabel
       value={value}
-      control={
-        <Radio
-          size="small"
-          color={color}
-          sx={{
-            p: 0.35,
-            display: "none",
-          }}
-        />
-      }
+      control={<Radio size="small" sx={{ p: 0.35, display: "none" }} />}
       label={
         <Box
           sx={{
-            height: 29,
-
+            height: 26,
+            minWidth: 70,
             px: 1,
-
             display: "flex",
-
             alignItems: "center",
-
             justifyContent: "center",
-
-            borderRadius: 1,
-
-            border: `1px solid ${
-              selected
-                ? style.border
-                : "#e2e8f0"
-            }`,
-
-            bgcolor: selected
-              ? style.bg
-              : "#ffffff",
-
-            color: selected
-              ? style.text
-              : "#64748b",
-
-            fontSize: 10,
-
-            fontWeight: selected
-              ? 800
-              : 600,
-
+            borderRadius: "6px",
+            border: "1px solid",
+            borderColor: selected ? style.border : THEME.divider,
+            bgcolor: selected ? style.bg : "#fff",
+            color: selected ? style.text : THEME.muted,
+            fontSize: "11.5px",
+            fontWeight: selected ? 600 : 500,
             cursor: "pointer",
-
-            transition:
-              "all .15s ease",
-
+            transition: "all .15s ease",
             whiteSpace: "nowrap",
-
-            "&:hover": {
-              bgcolor: style.bg,
-              borderColor:
-                style.border,
-            },
+            "&:hover": { bgcolor: style.bg, borderColor: style.border },
           }}
         >
           {label}
         </Box>
       }
-      sx={{
-        m: 0,
-
-        "& .MuiFormControlLabel-label":
-          {
-            lineHeight: 1,
-          },
-      }}
+      sx={{ m: 0, "& .MuiFormControlLabel-label": { lineHeight: 1 } }}
     />
-  );
-}
-
-// ======================================================
-// SUMMARY CARD
-// ======================================================
-
-function SummaryCard({
-  title,
-  value,
-  icon,
-  type,
-}) {
-  const styles = {
-    success: {
-      bg: "#f0fdf4",
-      color: "#16a34a",
-    },
-
-    error: {
-      bg: "#fef2f2",
-      color: "#dc2626",
-    },
-
-    warning: {
-      bg: "#fffbeb",
-      color: "#d97706",
-    },
-
-    default: {
-      bg: "#f8fafc",
-      color: "#4f1da5",
-    },
-  };
-
-  const style =
-    styles[type || "default"];
-
-  return (
-    <Card
-      elevation={0}
-      sx={{
-        border:
-          "1px solid #e2e8f0",
-
-        borderRadius: 1.5,
-
-        height: "100%",
-
-        bgcolor: "#ffffff",
-      }}
-    >
-      <CardContent
-        sx={{
-          p: {
-            xs: 1,
-            md: 1.15,
-          },
-
-          "&:last-child": {
-            pb: {
-              xs: 1,
-              md: 1.15,
-            },
-          },
-        }}
-      >
-        <Stack
-          direction="row"
-          alignItems="center"
-          justifyContent="space-between"
-          spacing={1}
-        >
-          <Box>
-            <Typography
-              sx={{
-                fontSize: 10,
-                color: "#64748b",
-                fontWeight: 600,
-              }}
-            >
-              {title}
-            </Typography>
-
-            <Typography
-              sx={{
-                fontSize: 18,
-                lineHeight: 1.1,
-                mt: 0.35,
-                fontWeight: 800,
-                color: "#0f172a",
-              }}
-            >
-              {value}
-            </Typography>
-          </Box>
-
-          <Box
-            sx={{
-              width: 32,
-              height: 32,
-
-              borderRadius: 1,
-
-              display: "flex",
-
-              alignItems: "center",
-
-              justifyContent: "center",
-
-              color: style.color,
-
-              bgcolor: style.bg,
-
-              flexShrink: 0,
-
-              "& svg": {
-                fontSize: 17,
-              },
-            }}
-          >
-            {icon}
-          </Box>
-        </Stack>
-      </CardContent>
-    </Card>
   );
 }

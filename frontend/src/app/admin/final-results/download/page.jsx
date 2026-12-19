@@ -1,20 +1,16 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 
 import {
   Alert,
-  Avatar,
   Box,
   Button,
-  Card,
-  CardContent,
-  Chip,
   CircularProgress,
   Divider,
-  FormControl,
-  InputLabel,
+  IconButton,
   MenuItem,
+  Paper,
   Select,
   Stack,
   Table,
@@ -23,6 +19,7 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  Tooltip,
   Typography,
 } from "@mui/material";
 
@@ -33,6 +30,11 @@ import {
   Refresh,
   AutoAwesome,
   TableChart,
+  FilterAlt,
+  CheckCircle,
+  Cancel,
+  PendingActions,
+  Groups,
 } from "@mui/icons-material";
 
 import jsPDF from "jspdf";
@@ -42,11 +44,178 @@ import ExcelJS from "exceljs";
 import PortalGuard from "@/components/PortalGuard";
 
 import { useClasses } from "@/hooks/useClasses";
+import { useAcademicSessions } from "@/hooks/useAcademicSessions";
 
 import {
   useClassFinalResults,
   useGenerateSchoolFinalResult,
 } from "@/hooks/useFinalResult";
+
+/* =========================================================
+   THEME — baaki ERP pages wali same theme
+========================================================= */
+
+const THEME = {
+  primary: "#6B12B7",
+  primarySoft: "rgba(107, 18, 183, 0.08)",
+  divider: "#e5e7eb",
+  zebra: "#fafafa",
+  headerText: "#fff",
+  muted: "#6b7280",
+  disabledBg: "#b0b3b8",
+  disabledText: "#e0e0e0",
+
+  success: "#1d9e75",
+  successSoft: "#e1f5ee",
+  warning: "#854f0b",
+  warningSoft: "#faeeda",
+  danger: "#a32d2d",
+  dangerSoft: "#fcebeb",
+  info: "#185fa5",
+  infoSoft: "#e6f1fb",
+};
+
+const CONTROL_H = 32;
+
+const BTN_SX = {
+  height: `${CONTROL_H}px`,
+  minHeight: `${CONTROL_H}px`,
+  px: 1.5,
+  fontWeight: 500,
+  fontSize: "12.5px",
+  textTransform: "none",
+  boxShadow: "none",
+  borderRadius: "6px",
+  whiteSpace: "nowrap",
+};
+
+const ICON_SX = { fontSize: "16px", marginRight: "5px" };
+
+const CARD_SX = {
+  border: "1px solid",
+  borderColor: THEME.divider,
+  borderRadius: "8px",
+  overflow: "hidden",
+  bgcolor: "#fff",
+};
+
+const selectSx = {
+  height: `${CONTROL_H}px`,
+  bgcolor: "#fff",
+  borderRadius: "6px",
+  fontSize: "12.5px",
+
+  "& .MuiOutlinedInput-notchedOutline": { borderColor: THEME.divider },
+  "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: THEME.primary },
+  "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
+    borderColor: THEME.primary,
+    borderWidth: 1,
+  },
+
+  "& .MuiSelect-select": {
+    display: "flex",
+    alignItems: "center",
+    py: 0,
+    px: 1.25,
+    fontSize: "12.5px",
+  },
+};
+
+/* =========================================================
+   SMALL UI PIECES
+========================================================= */
+
+function Dot() {
+  return (
+    <Box
+      sx={{ width: 3, height: 3, borderRadius: "50%", bgcolor: THEME.muted, flexShrink: 0 }}
+    />
+  );
+}
+
+function SummaryCard({ icon, label, value, color, bg }) {
+  return (
+    <Paper elevation={0} sx={{ ...CARD_SX, px: 1.25, py: 1 }}>
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ minWidth: 0 }}>
+        <Box
+          sx={{
+            width: 30,
+            height: 30,
+            flexShrink: 0,
+            borderRadius: "6px",
+            bgcolor: bg,
+            color,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            "& svg": { fontSize: 17 },
+          }}
+        >
+          {icon}
+        </Box>
+
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography
+            noWrap
+            sx={{
+              fontSize: "10.5px",
+              fontWeight: 600,
+              color: THEME.muted,
+              letterSpacing: "0.4px",
+              textTransform: "uppercase",
+              lineHeight: 1.3,
+            }}
+          >
+            {label}
+          </Typography>
+
+          <Typography
+            sx={{
+              fontSize: "18px",
+              lineHeight: 1.2,
+              fontWeight: 600,
+              color: value === "--" ? THEME.muted : "#111",
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {value}
+          </Typography>
+        </Box>
+      </Stack>
+    </Paper>
+  );
+}
+
+function StatePanel({ icon, title, description }) {
+  return (
+    <Stack alignItems="center" justifyContent="center" spacing={0.75} sx={{ py: 5, px: 2 }}>
+      <Box
+        sx={{
+          width: 44,
+          height: 44,
+          mb: 0.5,
+          borderRadius: "8px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          bgcolor: THEME.primarySoft,
+          color: THEME.primary,
+          "& svg": { fontSize: 22 },
+        }}
+      >
+        {icon}
+      </Box>
+
+      <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "#111" }}>{title}</Typography>
+
+      <Typography
+        sx={{ fontSize: "11.5px", color: THEME.muted, textAlign: "center", maxWidth: 420 }}
+      >
+        {description}
+      </Typography>
+    </Stack>
+  );
+}
 
 export default function FinalResultDownloadPage() {
   // =====================================================
@@ -273,15 +442,20 @@ const getSubjectName = (subject) =>
   }, [results]);
 
   // =====================================================
-  // ACADEMIC YEARS
+  // ACADEMIC YEARS — ab hardcoded list nahi, jo academic sessions
+  // real mein bane hain unhi se aate hain; jo abhi ACTIVE hai wahi
+  // default select hota hai (admin/exams page jaisa pattern).
   // =====================================================
 
-  const academicYears = [
-    "2024-2025",
-    "2025-2026",
-    "2026-2027",
-    "2027-2028",
-  ];
+  const { data: academicSessions = [] } = useAcademicSessions();
+
+  const activeSession = academicSessions.find((s) => s.isActive);
+
+  useEffect(() => {
+    if (!academicYear && activeSession?.code) {
+      setAcademicYear(activeSession.code);
+    }
+  }, [activeSession, academicYear]);
 
   // =====================================================
   // SELECTED CLASS
@@ -831,258 +1005,381 @@ const getSubjectName = (subject) =>
 
   return (
     <PortalGuard>
-      <Box
-        sx={{
-          p: { xs: 1.5, sm: 2, md: 3 },
-          minHeight: "100vh",
-          backgroundColor: "#f5f6fa",
-        }}
-      >
+      <Box sx={{ width: "100%", px: { xs: 1.5, sm: 2, md: 2.5 }, py: 0 }}>
         {/* =================================================
-            HEADER
+            SUMMARY — sabse upar
         ================================================= */}
 
-        <Stack
-          direction={{ xs: "column", sm: "row" }}
-          justifyContent="space-between"
-          alignItems={{ xs: "stretch", sm: "center" }}
-          spacing={2}
+        <Box
           className="no-print"
+          sx={{
+            display: "grid",
+            gridTemplateColumns: {
+              xs: "repeat(2, minmax(0, 1fr))",
+              md: "repeat(4, minmax(0, 1fr))",
+            },
+            gap: 1,
+            mb: 1.25,
+          }}
         >
-          <Stack direction="row" spacing={1.5} alignItems="center">
-            <Avatar sx={{ bgcolor: "#6B12B7" }}>
-              <School />
-            </Avatar>
+          <SummaryCard
+            icon={<Groups />}
+            label="Students"
+            value={results.length ? results.length : "--"}
+            color={THEME.info}
+            bg={THEME.infoSoft}
+          />
 
-            <Box>
-              <Typography variant="h5" fontWeight={700}>
+          <SummaryCard
+            icon={<CheckCircle />}
+            label="Passed"
+            value={results.length ? passCount : "--"}
+            color={THEME.success}
+            bg={THEME.successSoft}
+          />
+
+          <SummaryCard
+            icon={<PendingActions />}
+            label="Compartment"
+            value={results.length ? compartmentCount : "--"}
+            color={THEME.warning}
+            bg={THEME.warningSoft}
+          />
+
+          <SummaryCard
+            icon={<Cancel />}
+            label="Failed"
+            value={results.length ? failCount : "--"}
+            color={THEME.danger}
+            bg={THEME.dangerSoft}
+          />
+        </Box>
+
+        {/* =================================================
+            CONTROL BOX — actions + filters
+        ================================================= */}
+
+        <Paper elevation={0} className="no-print" sx={{ ...CARD_SX, mb: 1.5 }}>
+          {/* ROW 1 — actions */}
+          <Stack
+            direction="row"
+            justifyContent="flex-end"
+            alignItems="center"
+            spacing={0.75}
+            flexWrap="wrap"
+            rowGap={0.75}
+            sx={{
+              px: 2,
+              py: 1,
+              borderBottom: "1px solid",
+              borderColor: THEME.divider,
+              bgcolor: "#fcfcfd",
+            }}
+          >
+            <Button
+              size="small"
+              variant="outlined"
+              color="inherit"
+              onClick={handlePrint}
+              disabled={!results.length}
+              sx={{
+                ...BTN_SX,
+                minWidth: 96,
+                color: THEME.muted,
+                borderColor: THEME.divider,
+                bgcolor: "#fff",
+                "&:hover": {
+                  borderColor: THEME.primary,
+                  backgroundColor: THEME.primarySoft,
+                  color: THEME.primary,
+                },
+                "&.Mui-disabled": {
+                  borderColor: THEME.divider,
+                  color: THEME.disabledBg,
+                  bgcolor: "#fff",
+                },
+              }}
+            >
+              <Print sx={ICON_SX} />
+              Print
+            </Button>
+
+            <Button
+              size="small"
+              variant="outlined"
+              color="inherit"
+              onClick={handleDownloadExcel}
+              disabled={isDownloadingExcel || !results.length}
+              sx={{
+                ...BTN_SX,
+                minWidth: 136,
+                color: THEME.success,
+                borderColor: "#a9ddc9",
+                bgcolor: THEME.successSoft,
+                "&:hover": {
+                  borderColor: THEME.success,
+                  backgroundColor: "#d2eee4",
+                  color: THEME.success,
+                },
+                "&.Mui-disabled": {
+                  borderColor: THEME.divider,
+                  color: THEME.disabledBg,
+                  bgcolor: "#fff",
+                },
+              }}
+            >
+              {isDownloadingExcel ? (
+                <CircularProgress size={14} sx={{ color: THEME.success, mr: 0.75 }} />
+              ) : (
+                <TableChart sx={ICON_SX} />
+              )}
+              {isDownloadingExcel ? "Preparing..." : "Export Excel"}
+            </Button>
+
+            <Button
+              size="small"
+              variant="outlined"
+              color="inherit"
+              onClick={handleDownload}
+              disabled={isDownloadingPdf || !results.length}
+              sx={{
+                ...BTN_SX,
+                minWidth: 124,
+                color: THEME.warning,
+                borderColor: "#f0d9a8",
+                bgcolor: THEME.warningSoft,
+                "&:hover": {
+                  borderColor: THEME.warning,
+                  backgroundColor: "#f5e2bf",
+                  color: THEME.warning,
+                },
+                "&.Mui-disabled": {
+                  borderColor: THEME.divider,
+                  color: THEME.disabledBg,
+                  bgcolor: "#fff",
+                },
+              }}
+            >
+              {isDownloadingPdf ? (
+                <CircularProgress size={14} sx={{ color: THEME.warning, mr: 0.75 }} />
+              ) : (
+                <Download sx={ICON_SX} />
+              )}
+              {isDownloadingPdf ? "Preparing..." : "Export PDF"}
+            </Button>
+
+            <Button
+              size="small"
+              variant="contained"
+              color="inherit"
+              onClick={handleGenerate}
+              disabled={!classId || !academicYear || isGenerating}
+              sx={{
+                ...BTN_SX,
+                minWidth: 150,
+                background: `${THEME.primary} !important`,
+                color: "#fff",
+                "&:hover": { background: `${THEME.primary} !important` },
+                "&.Mui-disabled": {
+                  background: `${THEME.disabledBg} !important`,
+                  color: THEME.disabledText,
+                },
+              }}
+            >
+              {isGenerating ? (
+                <CircularProgress size={14} color="inherit" sx={{ mr: 0.75 }} />
+              ) : (
+                <AutoAwesome sx={ICON_SX} />
+              )}
+              {isGenerating ? "Generating..." : "Generate Result"}
+            </Button>
+          </Stack>
+
+          {/* ROW 2 — title + filters */}
+          <Stack
+            direction={{ xs: "column", md: "row" }}
+            justifyContent="space-between"
+            alignItems={{ xs: "stretch", md: "center" }}
+            spacing={1}
+            sx={{ px: 2, py: 1.25, bgcolor: "#fff" }}
+          >
+            <Box sx={{ minWidth: 0 }}>
+              <Typography
+                noWrap
+                sx={{ fontSize: "15px", fontWeight: 600, color: "#111", lineHeight: 1.3 }}
+              >
                 Final Result Download
               </Typography>
 
-              <Typography variant="body2" color="text.secondary">
-                Final Result
-              </Typography>
+              <Stack direction="row" alignItems="center" spacing={0.75} sx={{ mt: 0.25 }}>
+                <Typography noWrap sx={{ fontSize: "11.5px", color: THEME.muted }}>
+                  {classId
+                    ? selectedClass?.className || "Selected class"
+                    : "No class selected"}
+                </Typography>
+
+                {academicYear && (
+                  <>
+                    <Dot />
+                    <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
+                      {academicYear}
+                    </Typography>
+                  </>
+                )}
+
+                {combinedExamNames && (
+                  <>
+                    <Dot />
+                    <Typography noWrap sx={{ fontSize: "11.5px", color: THEME.muted }}>
+                      {combinedExamNames}
+                    </Typography>
+                  </>
+                )}
+
+                {isFetching && !isLoading && (
+                  <>
+                    <Dot />
+                    <Typography sx={{ fontSize: "11.5px", color: THEME.primary }}>
+                      refreshing
+                    </Typography>
+                  </>
+                )}
+              </Stack>
             </Box>
-          </Stack>
 
-          <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
-            {classId && academicYear && (
-              <Button
-                variant="outlined"
-                startIcon={
-                  isFetching ? <CircularProgress size={18} /> : <Refresh />
-                }
-                onClick={handleRefresh}
-                disabled={isFetching}
-              >
-                Refresh
-              </Button>
-            )}
-
-            {results.length > 0 && (
-              <Button
-                variant="outlined"
-                startIcon={
-                  isDownloadingExcel ? (
-                    <CircularProgress size={18} />
-                  ) : (
-                    <TableChart />
-                  )
-                }
-                onClick={handleDownloadExcel}
-                disabled={isDownloadingExcel}
-                sx={{ color: "#1e7e34", borderColor: "#1e7e34" }}
-              >
-                {isDownloadingExcel ? "Preparing Excel..." : "Download Excel"}
-              </Button>
-            )}
-
-            {results.length > 0 && (
-              <Button
-                variant="contained"
-                startIcon={
-                  isDownloadingPdf ? (
-                    <CircularProgress size={18} color="inherit" />
-                  ) : (
-                    <Download />
-                  )
-                }
-                onClick={handleDownload}
-                disabled={isDownloadingPdf}
-                sx={{ bgcolor: "#6B12B7", "&:hover": { bgcolor: "#551099" } }}
-              >
-                {isDownloadingPdf ? "Preparing PDF..." : "Download PDF"}
-              </Button>
-            )}
-          </Stack>
-        </Stack>
-
-        {/* =================================================
-            FILTER CARD
-        ================================================= */}
-
-        <Card className="no-print" sx={{ mt: 3, borderRadius: 3 }}>
-          <CardContent>
-            <Typography variant="h6" fontWeight={700} mb={2}>
-              Select Result
-            </Typography>
-
-            <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
-              <FormControl fullWidth>
-                <InputLabel>Class</InputLabel>
-
-                <Select
-                  value={classId}
-                  label="Class"
-                  onChange={handleClassChange}
-                  disabled={classesLoading}
-                >
-                  <MenuItem value="">Select Class</MenuItem>
-
-                  {classes.map((item) => (
-                    <MenuItem key={item._id} value={item._id}>
-                      {item.className}
-                      {item.section ? ` - ${item.section}` : ""}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-
-              <FormControl fullWidth>
-                <InputLabel>Academic Year</InputLabel>
-
-                <Select
-                  value={academicYear}
-                  label="Academic Year"
-                  onChange={handleAcademicYearChange}
-                >
-                  <MenuItem value="">Select Academic Year</MenuItem>
-
-                  {academicYears.map((year) => (
-                    <MenuItem key={year} value={year}>
-                      {year}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-            </Stack>
-
+            {/* FILTERS */}
             <Stack
               direction={{ xs: "column", sm: "row" }}
-              spacing={2}
-              mt={3}
+              alignItems={{ xs: "stretch", sm: "center" }}
+              spacing={0.75}
+              sx={{ flexShrink: 0 }}
             >
-              <Button
-                variant="contained"
-                startIcon={
-                  isGenerating ? (
-                    <CircularProgress size={18} color="inherit" />
-                  ) : (
-                    <AutoAwesome />
-                  )
-                }
-                disabled={!classId || !academicYear || isGenerating}
-                onClick={handleGenerate}
-                sx={{ bgcolor: "#6B12B7", "&:hover": { bgcolor: "#551099" } }}
+              <FilterAlt
+                sx={{
+                  fontSize: "16px",
+                  color: THEME.muted,
+                  display: { xs: "none", sm: "block" },
+                }}
+              />
+
+              <Select
+                displayEmpty
+                size="small"
+                value={classId}
+                onChange={handleClassChange}
+                disabled={classesLoading}
+                sx={{ ...selectSx, width: { xs: "100%", sm: 160 }, flexShrink: 0 }}
               >
-                {isGenerating ? "Generating..." : "Generate Final Result"}
-              </Button>
+                <MenuItem value="" disabled sx={{ fontSize: "13px" }}>
+                  {classesLoading ? "Loading classes..." : "Select class"}
+                </MenuItem>
 
-              {results.length > 0 && (
-                <Button
-                  variant="outlined"
-                  startIcon={<Print />}
-                  onClick={handlePrint}
-                >
-                  Print Result
-                </Button>
-              )}
+                {classes.map((item) => (
+                  <MenuItem key={item._id} value={item._id} sx={{ fontSize: "13px" }}>
+                    {item.className}
+                    {item.section ? ` - ${item.section}` : ""}
+                  </MenuItem>
+                ))}
+              </Select>
+
+              <Select
+                displayEmpty
+                size="small"
+                value={academicYear}
+                onChange={handleAcademicYearChange}
+                sx={{ ...selectSx, width: { xs: "100%", sm: 170 }, flexShrink: 0 }}
+              >
+                <MenuItem value="" disabled sx={{ fontSize: "13px" }}>
+                  Select academic year
+                </MenuItem>
+
+                {academicSessions.map((session) => (
+                  <MenuItem key={session._id} value={session.code} sx={{ fontSize: "13px" }}>
+                    {session.displayName || session.code}
+                    {session.isActive ? " (Active)" : ""}
+                  </MenuItem>
+                ))}
+              </Select>
+
+              <Tooltip title="Refresh">
+                <span>
+                  <IconButton
+                    onClick={handleRefresh}
+                    disabled={!classId || !academicYear || isFetching}
+                    sx={{
+                      width: CONTROL_H,
+                      height: CONTROL_H,
+                      flexShrink: 0,
+                      border: "1px solid",
+                      borderColor: THEME.divider,
+                      borderRadius: "6px",
+                      color: THEME.muted,
+                      bgcolor: "#fff",
+                      "&:hover": {
+                        color: THEME.primary,
+                        bgcolor: THEME.primarySoft,
+                        borderColor: THEME.primary,
+                      },
+                      "&.Mui-disabled": {
+                        borderColor: THEME.divider,
+                        color: THEME.disabledBg,
+                      },
+                    }}
+                  >
+                    {isFetching ? (
+                      <CircularProgress size={15} sx={{ color: THEME.primary }} />
+                    ) : (
+                      <Refresh sx={{ fontSize: "17px" }} />
+                    )}
+                  </IconButton>
+                </span>
+              </Tooltip>
             </Stack>
+          </Stack>
 
-            {classId && academicYear && (
-              <Alert severity="info" sx={{ mt: 3 }}>
-                Showing final result for{" "}
-                <b>{selectedClass?.className || "Selected Class"}</b>{" "}
-                — Academic Year <b>{academicYear}</b>
+          {/* STATES — isi box ke andar */}
+
+          {isError && !isLoading && (
+            <Box sx={{ p: 2, borderTop: "1px solid", borderColor: THEME.divider }}>
+              <Alert severity="error" sx={{ borderRadius: "6px", fontSize: "12.5px" }}>
+                {error?.response?.data?.message ||
+                  error?.message ||
+                  "Failed to load final results"}
               </Alert>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* =================================================
-            LOADING
-        ================================================= */}
-
-        {isLoading && (
-          <Box
-            sx={{
-              display: "flex",
-              justifyContent: "center",
-              alignItems: "center",
-              py: 8,
-            }}
-            className="no-print"
-          >
-            <Stack spacing={2} alignItems="center">
-              <CircularProgress />
-              <Typography color="text.secondary">
-                Loading final results...
-              </Typography>
-            </Stack>
-          </Box>
-        )}
-
-        {!isLoading && isFetching && results.length > 0 && (
-          <Alert severity="info" sx={{ mt: 3 }} className="no-print">
-            Refreshing final results...
-          </Alert>
-        )}
-
-        {isError && !isLoading && (
-          <Alert severity="error" sx={{ mt: 3 }} className="no-print">
-            {error?.response?.data?.message ||
-              error?.message ||
-              "Failed to load final results"}
-          </Alert>
-        )}
-
-        {!classId || !academicYear ? (
-          <Card className="no-print" sx={{ mt: 3, borderRadius: 3 }}>
-            <CardContent>
-              <Stack alignItems="center" spacing={1} py={5}>
-                <School sx={{ fontSize: 55, color: "#6B12B7" }} />
-                <Typography variant="h6" fontWeight={700}>
-                  Select Class & Academic Year
-                </Typography>
-                <Typography color="text.secondary" textAlign="center">
-                  Select both options above to view the final results.
-                </Typography>
-              </Stack>
-            </CardContent>
-          </Card>
-        ) : null}
-
-        {!isLoading &&
-          !isError &&
-          classId &&
-          academicYear &&
-          results.length === 0 && (
-            <Card className="no-print" sx={{ mt: 3, borderRadius: 3 }}>
-              <CardContent>
-                <Alert severity="warning">
-                  No final results found for{" "}
-                  <b>{selectedClass?.className || "selected class"}</b> in
-                  academic year <b>{academicYear}</b>.
-                </Alert>
-
-                <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-                  First click <b>Generate Final Result</b>. The system will
-                  automatically combine all exams configured to contribute to
-                  the final result for this class and year.
-                </Typography>
-              </CardContent>
-            </Card>
+            </Box>
           )}
+
+          {(!classId || !academicYear) && (
+            <Box sx={{ borderTop: "1px solid", borderColor: THEME.divider }}>
+              <StatePanel
+                icon={<School />}
+                title="Select class & academic year"
+                description="Select both options above to view and download the final result sheet."
+              />
+            </Box>
+          )}
+
+          {isLoading && (
+            <Stack
+              alignItems="center"
+              sx={{ py: 6, borderTop: "1px solid", borderColor: THEME.divider }}
+            >
+              <CircularProgress size={26} sx={{ color: THEME.primary }} />
+            </Stack>
+          )}
+
+          {!isLoading && !isError && classId && academicYear && results.length === 0 && (
+            <Box sx={{ borderTop: "1px solid", borderColor: THEME.divider }}>
+              <StatePanel
+                icon={<AutoAwesome />}
+                title="No final results found"
+                description={`Nothing generated for ${
+                  selectedClass?.className || "this class"
+                } in ${academicYear}. Click Generate Result — the system combines every exam configured to contribute to the final result.`}
+              />
+            </Box>
+          )}
+        </Paper>
 
         {/* =================================================
             RESULT — subject-wise mark-sheet layout
@@ -1092,78 +1389,44 @@ const getSubjectName = (subject) =>
           <Box
             id="final-result-print"
             sx={{
-              mt: 3,
+              mb: 2,
               backgroundColor: "#fff",
-              p: { xs: 2, md: 4 },
-              borderRadius: 3,
-              boxShadow: {
-                xs: "none",
-                md: "0 4px 20px rgba(0,0,0,0.06)",
-              },
+              p: { xs: 2, md: 3 },
+              border: "1px solid",
+              borderColor: THEME.divider,
+              borderRadius: "8px",
             }}
           >
             {/* =================================================
                 REPORT HEADER
             ================================================= */}
 
-            <Box textAlign="center" mb={3}>
+            <Box textAlign="center" mb={2}>
               <Typography
-                variant="h4"
-                fontWeight={800}
-                sx={{
-                  fontSize: { xs: "1.5rem", md: "2rem" },
-                }}
+                sx={{ fontSize: { xs: "18px", md: "22px" }, fontWeight: 600, color: "#111" }}
               >
                 {SCHOOL_NAME}
               </Typography>
 
-              <Typography variant="h6" fontWeight={600} mt={1}>
+              <Typography
+                sx={{
+                  mt: 0.5,
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  letterSpacing: "0.6px",
+                  color: THEME.primary,
+                }}
+              >
                 FINAL RESULT REPORT
               </Typography>
 
-              <Typography variant="subtitle1" fontWeight={600} mt={0.5}>
-                {selectedClass?.className || "Class"}
+              <Typography sx={{ mt: 0.75, fontSize: "12.5px", color: THEME.muted }}>
+                {selectedClass?.className || "Class"} · Academic Year {academicYear}
+                {combinedExamNames ? ` · ${combinedExamNames}` : ""}
               </Typography>
-
-              <Typography variant="body2" color="text.secondary">
-                Academic Year: <b>{academicYear}</b>
-              </Typography>
-
-              {combinedExamNames && (
-                <Typography variant="body2" color="text.secondary" mt={0.5}>
-                  Examinations: {combinedExamNames}
-                </Typography>
-              )}
             </Box>
 
-            <Divider sx={{ mb: 3 }} />
-
-            {/* =================================================
-                SUMMARY
-            ================================================= */}
-
-            <Stack
-              direction={{ xs: "column", sm: "row" }}
-              spacing={2}
-              mb={3}
-              className="no-print"
-            >
-              <Chip
-                label={`Total Students: ${results.length}`}
-                color="primary"
-                variant="outlined"
-              />
-
-              <Chip label={`Passed: ${passCount}`} color="success" variant="outlined" />
-
-              <Chip label={`Failed: ${failCount}`} color="error" variant="outlined" />
-
-              <Chip
-                label={`Compartment: ${compartmentCount}`}
-                color="warning"
-                variant="outlined"
-              />
-            </Stack>
+            <Divider sx={{ mb: 2, borderColor: THEME.divider }} />
 
             {/* =================================================
                 MARK-SHEET TABLE — Sr.No / Name / Father, then one
@@ -1197,21 +1460,21 @@ const getSubjectName = (subject) =>
                     <TableCell
                       rowSpan={3}
                       align="center"
-                      sx={{ fontWeight: 800, width: 18, backgroundColor: "#f3f4f6" }}
+                      sx={{ fontWeight: 800, width: 18, backgroundColor: "#f1f2f4" }}
                     >
                       Sr.
                     </TableCell>
 
                     <TableCell
                       rowSpan={3}
-                      sx={{ fontWeight: 800, width: 50, backgroundColor: "#f3f4f6" }}
+                      sx={{ fontWeight: 800, width: 50, backgroundColor: "#f1f2f4" }}
                     >
                       Student Name
                     </TableCell>
 
                     <TableCell
                       rowSpan={3}
-                      sx={{ fontWeight: 800, width: 66, backgroundColor: "#f3f4f6" }}
+                      sx={{ fontWeight: 800, width: 66, backgroundColor: "#f1f2f4" }}
                     >
                       Father Name
                     </TableCell>
@@ -1223,7 +1486,7 @@ const getSubjectName = (subject) =>
                         colSpan={examColumns.length + 1}
                         sx={{
                           fontWeight: 800,
-                          backgroundColor: "#ede9fe",
+                          backgroundColor: "#ece3f7",
                           borderLeft: "2px solid #6B12B7",
                           whiteSpace: "nowrap",
                         }}
@@ -1235,7 +1498,7 @@ const getSubjectName = (subject) =>
                     <TableCell
                       rowSpan={3}
                       align="center"
-                      sx={{ fontWeight: 800, width: 36, backgroundColor: "#dcfce7" }}
+                      sx={{ fontWeight: 800, width: 36, backgroundColor: "#e1f5ee" }}
                     >
                       Total
                     </TableCell>
@@ -1243,7 +1506,7 @@ const getSubjectName = (subject) =>
                     <TableCell
                       rowSpan={3}
                       align="center"
-                      sx={{ fontWeight: 800, width: 28, backgroundColor: "#dcfce7" }}
+                      sx={{ fontWeight: 800, width: 28, backgroundColor: "#e1f5ee" }}
                     >
                       %
                     </TableCell>
@@ -1251,7 +1514,7 @@ const getSubjectName = (subject) =>
                     <TableCell
                       rowSpan={3}
                       align="center"
-                      sx={{ fontWeight: 800, width: 26, backgroundColor: "#dcfce7" }}
+                      sx={{ fontWeight: 800, width: 26, backgroundColor: "#e1f5ee" }}
                     >
                       Grade
                     </TableCell>
@@ -1259,7 +1522,7 @@ const getSubjectName = (subject) =>
                     <TableCell
                       rowSpan={3}
                       align="center"
-                      sx={{ fontWeight: 800, width: 38, backgroundColor: "#dcfce7" }}
+                      sx={{ fontWeight: 800, width: 38, backgroundColor: "#e1f5ee" }}
                     >
                       Status
                     </TableCell>
@@ -1278,7 +1541,7 @@ const getSubjectName = (subject) =>
                             align="center"
                             sx={{
                               fontWeight: 700,
-                              backgroundColor: "#f5f3ff",
+                              backgroundColor: "#f6f1fc",
                               width: 12,
                               whiteSpace: "nowrap",
                               fontSize: "0.5rem",
@@ -1291,7 +1554,7 @@ const getSubjectName = (subject) =>
                         <TableCell
                           key={`${subject.name}-total-label`}
                           align="center"
-                          sx={{ fontWeight: 700, backgroundColor: "#ede9fe", width: 20, fontSize: "0.5rem" }}
+                          sx={{ fontWeight: 700, backgroundColor: "#ece3f7", width: 20, fontSize: "0.5rem" }}
                         >
                           Total
                         </TableCell>
@@ -1312,7 +1575,7 @@ const getSubjectName = (subject) =>
                             align="center"
                             sx={{
                               fontWeight: 600,
-                              backgroundColor: "#f5f3ff",
+                              backgroundColor: "#f6f1fc",
                               width: 12,
                               color: "text.secondary",
                               fontSize: "0.5rem",
@@ -1327,7 +1590,7 @@ const getSubjectName = (subject) =>
                           align="center"
                           sx={{
                             fontWeight: 700,
-                            backgroundColor: "#ede9fe",
+                            backgroundColor: "#ece3f7",
                             width: 20,
                             fontSize: "0.5rem",
                             color: "text.secondary",
@@ -1387,7 +1650,7 @@ const getSubjectName = (subject) =>
                               <TableCell
                                 key={`${resultKey}-${subject.name}-total`}
                                 align="center"
-                                sx={{ fontWeight: 700, backgroundColor: "#faf5ff", width: 20, fontSize: "0.55rem" }}
+                                sx={{ fontWeight: 700, backgroundColor: "#f8f4fd", width: 20, fontSize: "0.55rem" }}
                               >
                                 {obtainedTotal}
                               </TableCell>
@@ -1395,15 +1658,15 @@ const getSubjectName = (subject) =>
                           );
                         })}
 
-                        <TableCell align="center" sx={{ backgroundColor: "#f0fdf4", fontWeight: 800 }}>
+                        <TableCell align="center" sx={{ backgroundColor: "#eef7f3", fontWeight: 800 }}>
                           {result.totalObtained ?? 0}/{result.totalMax ?? 0}
                         </TableCell>
 
-                        <TableCell align="center" sx={{ backgroundColor: "#f0fdf4", fontWeight: 800 }}>
+                        <TableCell align="center" sx={{ backgroundColor: "#eef7f3", fontWeight: 800 }}>
                           {Number(result.percentage || 0).toFixed(1)}%
                         </TableCell>
 
-                        <TableCell align="center" sx={{ backgroundColor: "#f0fdf4", fontWeight: 800 }}>
+                        <TableCell align="center" sx={{ backgroundColor: "#eef7f3", fontWeight: 800 }}>
                           {result.overallGrade || "—"}
                         </TableCell>
 
@@ -1434,30 +1697,30 @@ const getSubjectName = (subject) =>
                 REPORT FOOTER
             ================================================= */}
 
-            <Divider sx={{ mt: 3, mb: 2 }} />
+            <Divider sx={{ mt: 2, mb: 1.25, borderColor: THEME.divider }} />
 
             <Stack
               direction={{ xs: "column", sm: "row" }}
               justifyContent="space-between"
-              spacing={1}
+              spacing={0.5}
             >
-              <Typography variant="body2">
-                Total Students: <b>{results.length}</b>
+              <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
+                Total students: <b>{results.length}</b>
               </Typography>
 
-              <Typography variant="body2">
+              <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
                 Passed: <b>{passCount}</b>
               </Typography>
 
-              <Typography variant="body2">
-                Failed: <b>{failCount}</b>
-              </Typography>
-
-              <Typography variant="body2">
+              <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
                 Compartment: <b>{compartmentCount}</b>
               </Typography>
 
-              <Typography variant="body2">
+              <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
+                Failed: <b>{failCount}</b>
+              </Typography>
+
+              <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
                 Generated on: <b>{new Date().toLocaleDateString("en-IN")}</b>
               </Typography>
             </Stack>

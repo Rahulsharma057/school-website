@@ -8,6 +8,7 @@ const {
   getWeekendDayIndexes,
   getHolidayDateSet,
   countWorkingDaysInRange,
+  countLeaveDaysInRange,
 } = require("../utils/attendanceHelpers");
 
 // ================= SET / UPDATE SALARY STRUCTURE =================
@@ -154,10 +155,20 @@ exports.generateMonthlySalary = asyncHandler(async (req, res) => {
   let unpaidLeaveDays = 0;
 
   approvedLeaves.forEach((leave) => {
-    // overlap ke din count karo is month ke andar
-    const start = new Date(Math.max(new Date(leave.fromDate), monthStart));
-    const end = new Date(Math.min(new Date(leave.toDate), monthEnd));
-    const days = Math.ceil((end - start) / (1000 * 60 * 60 * 24)) + 1;
+    // Overlap ke din count karo is month ke andar — sirf actual working
+    // days (weekend/holiday jo leave span ke andar aaye wo paid na unpaid,
+    // koi bhi leave count mein nahi aate, taaki workingDays denominator se
+    // match rahe aur ek weekend/holiday se sata hua leave na toh extra pay
+    // kare na extra LOP maare).
+    const workingLeaveDays = countLeaveDaysInRange(
+      leave.fromDate,
+      leave.toDate,
+      monthStart,
+      monthEnd,
+      holidayDateSet,
+      weekendDayIndexes,
+    );
+    const days = leave.isHalfDay ? Math.min(workingLeaveDays, 0.5) : workingLeaveDays;
 
     if (leave.leaveType === "PAID") paidLeaveDays += days;
     else unpaidLeaveDays += days;
@@ -190,6 +201,7 @@ exports.generateMonthlySalary = asyncHandler(async (req, res) => {
       paidLeaveDays,
       unpaidLeaveDays,
       holidayDays,
+      weekendDays,
       calculatedSalary,
       totalDeductions,
       totalBonus,

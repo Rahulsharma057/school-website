@@ -3,12 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 
 import {
-  Avatar,
   Box,
   Button,
-  Card,
   Checkbox,
-  Chip,
   CircularProgress,
   Dialog,
   DialogActions,
@@ -20,14 +17,16 @@ import {
   FormHelperText,
   IconButton,
   InputAdornment,
-  InputLabel,
   MenuItem,
+  Paper,
   Select,
   Stack,
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
+  TablePagination,
   TableRow,
   TextField,
   Tooltip,
@@ -39,15 +38,13 @@ import {
 import {
   Add,
   AssignmentTurnedInOutlined,
-  CalendarMonth,
   CheckCircleOutline,
-  ClassOutlined,
   Close,
   DeleteOutline,
   EditOutlined,
-  PersonOutline,
   Search,
   SubjectOutlined,
+  FilterAlt,
 } from "@mui/icons-material";
 
 import { useClasses } from "@/hooks/useClasses";
@@ -65,6 +62,163 @@ import {
 import { useAllTeachers } from "@/hooks/useTeacher";
 import { useSubjects } from "@/hooks/useSubject";
 
+/* =========================================================
+   THEME — baaki ERP pages wali same theme
+========================================================= */
+
+const THEME = {
+  primary: "#6B12B7",
+  primarySoft: "rgba(107, 18, 183, 0.08)",
+  primarySoftHover: "rgba(107, 18, 183, 0.14)",
+  disabledBg: "#b0b3b8",
+  disabledText: "#e0e0e0",
+  divider: "#e5e7eb",
+  zebra: "#fafafa",
+  headerText: "#fff",
+  muted: "#6b7280",
+
+  success: "#1d9e75",
+  successSoft: "#e1f5ee",
+  successBorder: "#a9ddc9",
+  warning: "#854f0b",
+  warningSoft: "#faeeda",
+  warningBorder: "#f0d9a8",
+  danger: "#a32d2d",
+  dangerSoft: "#fcebeb",
+  dangerBorder: "#f0b9b9",
+  info: "#185fa5",
+  infoSoft: "#e6f1fb",
+};
+
+const CONTROL_H = 32;
+
+const BTN_SX = {
+  height: `${CONTROL_H}px`,
+  minHeight: `${CONTROL_H}px`,
+  px: 1.5,
+  fontWeight: 500,
+  fontSize: "12.5px",
+  textTransform: "none",
+  boxShadow: "none",
+  borderRadius: "6px",
+  whiteSpace: "nowrap",
+};
+
+const ICON_SX = { fontSize: "16px", marginRight: "5px" };
+
+const CARD_SX = {
+  border: "1px solid",
+  borderColor: THEME.divider,
+  borderRadius: "8px",
+  overflow: "hidden",
+  bgcolor: "#fff",
+};
+
+const STRIP_SX = {
+  px: 2,
+  py: 1.25,
+  borderBottom: "1px solid",
+  borderColor: THEME.divider,
+  bgcolor: "#fcfcfd",
+};
+
+const TH_SX = {
+  bgcolor: THEME.primary,
+  color: THEME.headerText,
+  fontWeight: 600,
+  fontSize: "11.5px",
+  letterSpacing: "0.5px",
+  borderBottom: "none",
+  py: 1,
+  px: 1.5,
+  whiteSpace: "nowrap",
+};
+
+const TD_SX = {
+  fontSize: "12.5px",
+  borderBottom: "1px solid",
+  borderColor: THEME.divider,
+  py: 0.85,
+  px: 1.5,
+};
+
+const selectSx = {
+  height: `${CONTROL_H}px`,
+  bgcolor: "#fff",
+  borderRadius: "6px",
+  fontSize: "12.5px",
+
+  "& .MuiOutlinedInput-notchedOutline": { borderColor: THEME.divider },
+  "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: THEME.primary },
+  "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
+    borderColor: THEME.primary,
+    borderWidth: 1,
+  },
+
+  "& .MuiSelect-select": {
+    display: "flex",
+    alignItems: "center",
+    py: 0,
+    px: 1.25,
+    fontSize: "12.5px",
+  },
+};
+
+const inputSx = {
+  "& .MuiOutlinedInput-root": {
+    height: `${CONTROL_H}px`,
+    borderRadius: "6px",
+    bgcolor: "#fff",
+    fontSize: "12.5px",
+    "& input": { fontSize: "12.5px", padding: "6px 8px" },
+    "& .MuiOutlinedInput-notchedOutline": { borderColor: THEME.divider },
+    "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: THEME.primary },
+    "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
+      borderColor: THEME.primary,
+      borderWidth: "1px",
+    },
+  },
+};
+
+const FIELD_SX = {
+  "& .MuiInputBase-input": { fontSize: "13.5px" },
+  "& .MuiInputLabel-root": { fontSize: "13.5px" },
+  "& .MuiFormHelperText-root": { fontSize: "11.5px", marginLeft: "2px" },
+  "& label.Mui-focused": { color: THEME.primary },
+  "& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline": {
+    borderColor: THEME.primary,
+  },
+};
+
+const PRIMARY_BTN_SX = {
+  ...BTN_SX,
+  background: `${THEME.primary} !important`,
+  color: "#fff",
+  "&:hover": { background: `${THEME.primary} !important` },
+  "&.Mui-disabled": {
+    background: `${THEME.disabledBg} !important`,
+    color: THEME.disabledText,
+  },
+};
+
+const GHOST_BTN_SX = {
+  ...BTN_SX,
+  color: THEME.muted,
+  borderColor: THEME.divider,
+  bgcolor: "#fff",
+  "&:hover": {
+    borderColor: THEME.primary,
+    backgroundColor: THEME.primarySoft,
+    color: THEME.primary,
+  },
+  "&.Mui-disabled": {
+    borderColor: THEME.divider,
+    color: THEME.disabledBg,
+    bgcolor: "#fff",
+  },
+};
+
+
 // A shared, stable empty array — using a fresh `[]` as a destructuring
 // default creates a NEW reference every render, which is dangerous
 // anywhere that value then feeds a useEffect/useMemo dependency array
@@ -72,13 +226,13 @@ import { useSubjects } from "@/hooks/useSubject";
 // academicSessions below feeds exactly that kind of effect.
 const EMPTY_ARRAY = [];
 
+const PAGE_SIZE_OPTIONS = [25, 50, 100];
+
 export default function TeacherAssignmentsPage() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
 
-  /* =====================================================
-     DATA
-  ===================================================== */
+  /* ---- DATA ---- */
 
   const { data: teacherResponse = [], isLoading: teachersLoading } = useAllTeachers();
   const { data: classes = [], isLoading: classesLoading } = useClasses();
@@ -88,21 +242,22 @@ export default function TeacherAssignmentsPage() {
   // NEW — academic sessions. Backend requires academicSessionId on
   // every assignment (school AND college), so this was a hard
   // dependency that was previously missing entirely from this page.
-  const { data: academicSessions = EMPTY_ARRAY, isLoading: sessionsLoading } = useAcademicSessions();
+  const { data: academicSessions = EMPTY_ARRAY, isLoading: sessionsLoading } =
+    useAcademicSessions();
 
-  const { data: assignments = [], isLoading: assignmentsLoading, isFetching: assignmentsFetching } = useAllAssignments();
+  const {
+    data: assignments = [],
+    isLoading: assignmentsLoading,
+    isFetching: assignmentsFetching,
+  } = useAllAssignments();
 
-  /* =====================================================
-     MUTATIONS
-  ===================================================== */
+  /* ---- MUTATIONS ---- */
 
   const { mutate: assignTeacher, isPending: isAssigning } = useAssignTeacher();
   const { mutate: updateAssignment, isPending: isUpdating } = useUpdateAssignment();
   const { mutate: removeAssignment, isPending: isRemoving } = useRemoveAssignment();
 
-  /* =====================================================
-     TEACHERS NORMALIZATION
-  ===================================================== */
+  /* ---- TEACHERS NORMALIZATION ---- */
 
   const teachers = useMemo(() => {
     if (Array.isArray(teacherResponse)) return teacherResponse;
@@ -112,11 +267,9 @@ export default function TeacherAssignmentsPage() {
     return [];
   }, [teacherResponse]);
 
-  /* =====================================================
-     FORM
+  /* ---- FORM ----
      NEW fields: sectionId, academicSessionId — both required by
-     the backend but previously absent from this form entirely.
-  ===================================================== */
+     the backend but previously absent from this form entirely. */
 
   const emptyForm = {
     teacherId: "",
@@ -133,28 +286,22 @@ export default function TeacherAssignmentsPage() {
   const [form, setForm] = useState(emptyForm);
   const [errors, setErrors] = useState({});
 
-  /* =====================================================
-     DIALOG
-  ===================================================== */
+  /* ---- DIALOG ---- */
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingAssignment, setEditingAssignment] = useState(null);
 
-  /* =====================================================
-     SEARCH / FILTER
-  ===================================================== */
+  /* ---- SEARCH / FILTER ---- */
 
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("ALL");
 
-  /* =====================================================
-     SELECTED CLASS — drives whether the Section field shows
-  ===================================================== */
+  /* ---- SELECTED CLASS — drives whether the Section field shows ---- */
 
   const selectedClass = useMemo(
     () => classes.find((item) => item._id === form.classId) || null,
-    [classes, form.classId]
+    [classes, form.classId],
   );
 
   const classHasSections = Boolean(selectedClass?.hasSections);
@@ -163,7 +310,7 @@ export default function TeacherAssignmentsPage() {
   // when that class uses sections at all — avoids a pointless request
   // for non-sectioned classes.
   const { data: classSections = [], isLoading: sectionsLoading } = useSectionsByClass(
-    classHasSections ? form.classId : undefined
+    classHasSections ? form.classId : undefined,
   );
 
   // Default the academic session to the currently-active one the
@@ -179,11 +326,10 @@ export default function TeacherAssignmentsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dialogOpen, academicSessions]);
 
-  /* =====================================================
-     HELPERS
-  ===================================================== */
+  /* ---- HELPERS ---- */
 
-  const getTeacherName = (teacher) => teacher?.name || teacher?.user?.name || "Unknown Teacher";
+  const getTeacherName = (teacher) =>
+    teacher?.name || teacher?.user?.name || "Unknown Teacher";
   const getTeacherEmail = (teacher) => teacher?.email || teacher?.user?.email || "";
   const getTeacherId = (teacher) => teacher?.user?._id || teacher?._id || "";
 
@@ -200,20 +346,17 @@ export default function TeacherAssignmentsPage() {
   const getAssignmentTargetLabel = (assignment) => {
     if (assignment.class) {
       const className = getClassName(assignment.class);
-      return assignment.section?.name
-        ? `${className} - ${assignment.section.name}`
-        : className;
+      return assignment.section?.name ? `${className} - ${assignment.section.name}` : className;
     }
-    if (assignment.program) return `${assignment.program.name} — Sem ${assignment.semester || "-"}`;
+    if (assignment.program)
+      return `${assignment.program.name} — Sem ${assignment.semester || "-"}`;
     return "Unknown";
   };
 
   const getSessionLabel = (session) =>
     session?.displayName || session?.code || session?.name || "Untitled Session";
 
-  /* =====================================================
-     OPEN CREATE / EDIT
-  ===================================================== */
+  /* ---- OPEN CREATE / EDIT ---- */
 
   const handleOpenCreate = () => {
     setEditingAssignment(null);
@@ -251,9 +394,7 @@ export default function TeacherAssignmentsPage() {
     setErrors({});
   };
 
-  /* =====================================================
-     CHANGE
-  ===================================================== */
+  /* ---- CHANGE ---- */
 
   const handleChange = (field) => (event) => {
     const value = field === "isClassTeacher" ? event.target.checked : event.target.value;
@@ -284,9 +425,7 @@ export default function TeacherAssignmentsPage() {
     }
   };
 
-  /* =====================================================
-     VALIDATION
-  ===================================================== */
+  /* ---- VALIDATION ---- */
 
   const validateForm = () => {
     const newErrors = {};
@@ -295,7 +434,8 @@ export default function TeacherAssignmentsPage() {
 
     // NEW — academicSessionId required for both institution types,
     // matching the backend's mandatory check on both paths.
-    if (!form.academicSessionId) newErrors.academicSessionId = "Please select an academic session";
+    if (!form.academicSessionId)
+      newErrors.academicSessionId = "Please select an academic session";
 
     if (form.institutionType === "SCHOOL") {
       if (!form.classId) newErrors.classId = "Please select a class";
@@ -306,7 +446,8 @@ export default function TeacherAssignmentsPage() {
         newErrors.sectionId = "Please select a section";
       }
 
-      if (!form.isClassTeacher && !form.subject.trim()) newErrors.subject = "Subject is required";
+      if (!form.isClassTeacher && !form.subject.trim())
+        newErrors.subject = "Subject is required";
     } else {
       if (!form.programId) newErrors.programId = "Please select a program";
       if (!form.semester) newErrors.semester = "Please select a semester";
@@ -317,9 +458,7 @@ export default function TeacherAssignmentsPage() {
     return Object.keys(newErrors).length === 0;
   };
 
-  /* =====================================================
-     SUBMIT
-  ===================================================== */
+  /* ---- SUBMIT ---- */
 
   const handleSubmit = () => {
     if (!validateForm()) return;
@@ -348,7 +487,7 @@ export default function TeacherAssignmentsPage() {
     if (editingAssignment) {
       updateAssignment(
         { id: editingAssignment._id, data: payload },
-        { onSuccess: () => handleCloseDialog() }
+        { onSuccess: () => handleCloseDialog() },
       );
       return;
     }
@@ -356,20 +495,18 @@ export default function TeacherAssignmentsPage() {
     assignTeacher(payload, { onSuccess: () => handleCloseDialog() });
   };
 
-  /* =====================================================
-     REMOVE
-  ===================================================== */
+  /* ---- REMOVE ---- */
 
   const handleRemove = (id) => {
     if (!id || isRemoving) return;
-    const confirmed = window.confirm("Are you sure you want to remove this teacher assignment?");
+    const confirmed = window.confirm(
+      "Are you sure you want to remove this teacher assignment?",
+    );
     if (!confirmed) return;
     removeAssignment(id);
   };
 
-  /* =====================================================
-     FILTERED ASSIGNMENTS
-  ===================================================== */
+  /* ---- FILTERED ASSIGNMENTS ---- */
 
   const filteredAssignments = useMemo(() => {
     const searchValue = search.trim().toLowerCase();
@@ -405,351 +542,404 @@ export default function TeacherAssignmentsPage() {
     });
   }, [assignments, search, classFilter, typeFilter]);
 
-  /* =====================================================
-     COUNTS
-  ===================================================== */
+  /* ---- COUNTS + PAGINATION ---- */
 
   const classTeacherCount = assignments.filter((item) => item.isClassTeacher).length;
   const subjectTeacherCount = assignments.length - classTeacherCount;
 
   const pageLoading = teachersLoading || classesLoading || programsLoading || sessionsLoading;
 
-  /* =====================================================
-     UI
-  ===================================================== */
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(25);
+
+  useEffect(() => {
+    setPage(0);
+  }, [search, classFilter, typeFilter, assignments.length]);
+
+  const pagedAssignments = useMemo(() => {
+    const start = page * rowsPerPage;
+    return filteredAssignments.slice(start, start + rowsPerPage);
+  }, [filteredAssignments, page, rowsPerPage]);
+
+  const hasFilters = Boolean(search) || Boolean(classFilter) || typeFilter !== "ALL";
+
+  /* ---- UI ---- */
 
   return (
-    <Box sx={{ minHeight: "100vh", bgcolor: "#f8fafc", p: { xs: 1.5, sm: 2.5, md: 3, lg: 4 } }}>
-      {/* HEADER */}
-      <Card elevation={0} sx={{ mb: 2.5, border: "1px solid #e5e7eb", borderRadius: 2.5, overflow: "hidden" }}>
-        <Box sx={{ p: { xs: 2, sm: 2.5, md: 3 } }}>
-          <Stack
-            direction={{ xs: "column", sm: "row" }}
-            spacing={2}
-            alignItems={{ xs: "stretch", sm: "center" }}
-            justifyContent="space-between"
-          >
-            <Stack direction="row" spacing={1.5} alignItems="center">
-              <Avatar sx={{ width: 46, height: 46, bgcolor: "#7c3aed" }}>
-                <AssignmentTurnedInOutlined />
-              </Avatar>
-              <Box>
-                <Typography variant={isMobile ? "h6" : "h5"} fontWeight={800} color="#172033">
-                  Teacher Assignments
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  Manage teacher, class/program and subject assignments.
-                </Typography>
-              </Box>
-            </Stack>
+    <Box sx={{ width: "100%", px: { xs: 1.5, sm: 2, md: 2.5 }, py: 0 }}>
+      {/* SUMMARY */}
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: { xs: "repeat(3, minmax(0, 1fr))" },
+          gap: 1,
+          mb: 1.25,
+        }}
+      >
+        <SummaryCard
+          icon={<AssignmentTurnedInOutlined />}
+          label="Assignments"
+          value={assignments.length}
+          color={THEME.info}
+          bg={THEME.infoSoft}
+        />
 
-            <Button
-              variant="contained"
-              startIcon={<Add />}
-              onClick={handleOpenCreate}
-              sx={{
-                minHeight: 42,
-                px: 2.2,
-                borderRadius: 1.8,
-                bgcolor: "#7c3aed",
-                textTransform: "none",
-                fontWeight: 700,
-                boxShadow: "none",
-                "&:hover": { bgcolor: "#6d28d9", boxShadow: "none" },
-              }}
-            >
-              Assign Teacher
-            </Button>
-          </Stack>
-        </Box>
-      </Card>
+        <SummaryCard
+          icon={<CheckCircleOutline />}
+          label="Class teachers"
+          value={classTeacherCount}
+          color={THEME.success}
+          bg={THEME.successSoft}
+        />
 
-      {/* STAT CARDS */}
-      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(3, 1fr)" }, gap: 1.5, mb: 2.5 }}>
-        <StatCard title="Total Assignments" value={assignments.length} icon={<AssignmentTurnedInOutlined />} />
-        <StatCard title="Class Teachers" value={classTeacherCount} icon={<CheckCircleOutline />} />
-        <StatCard title="Subject Teachers" value={subjectTeacherCount} icon={<SubjectOutlined />} />
+        <SummaryCard
+          icon={<SubjectOutlined />}
+          label="Subject teachers"
+          value={subjectTeacherCount}
+          color={THEME.primary}
+          bg={THEME.primarySoft}
+        />
       </Box>
 
-      {/* TABLE CARD */}
-      <Card elevation={0} sx={{ border: "1px solid #e5e7eb", borderRadius: 2.5, bgcolor: "#fff", overflow: "hidden" }}>
-        <Box sx={{ p: { xs: 2, sm: 2.5 } }}>
+      {/* MAIN BOX */}
+      <Paper elevation={0} sx={{ ...CARD_SX, mb: 2 }}>
+        {/* HEADER — title + filters + Assign button, sab ek line me */}
+        <Stack
+          direction={{ xs: "column", lg: "row" }}
+          justifyContent="space-between"
+          alignItems={{ xs: "stretch", lg: "center" }}
+          spacing={1}
+          sx={STRIP_SX}
+        >
+          <Box sx={{ minWidth: 0 }}>
+            <Typography
+              noWrap
+              sx={{ fontSize: "15px", fontWeight: 600, color: "#111", lineHeight: 1.3 }}
+            >
+              Teacher Assignments
+            </Typography>
+
+            <Stack direction="row" alignItems="center" spacing={0.75} sx={{ mt: 0.25 }}>
+              <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
+                {filteredAssignments.length} of {assignments.length} records
+              </Typography>
+
+              {hasFilters && (
+                <>
+                  <Dot />
+                  <Typography sx={{ fontSize: "11.5px", color: THEME.primary, fontWeight: 500 }}>
+                    filtered
+                  </Typography>
+                </>
+              )}
+
+              {assignmentsFetching && !assignmentsLoading && (
+                <>
+                  <Dot />
+                  <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
+                    updating
+                  </Typography>
+                </>
+              )}
+            </Stack>
+          </Box>
+
           <Stack
-            direction={{ xs: "column", md: "row" }}
-            spacing={1.5}
-            alignItems={{ xs: "stretch", md: "center" }}
-            justifyContent="space-between"
+            direction={{ xs: "column", sm: "row" }}
+            alignItems={{ xs: "stretch", sm: "center" }}
+            spacing={0.75}
+            sx={{ flexShrink: 0 }}
           >
-            <Box>
-              <Typography variant="h6" fontWeight={750} sx={{ fontSize: { xs: 16, sm: 18 } }}>
-                Assigned Teachers
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                {filteredAssignments.length} assignment{filteredAssignments.length !== 1 ? "s" : ""} found
-              </Typography>
-            </Box>
-
-            <Chip
-              label={`${assignments.length} Active`}
-              size="small"
-              sx={{ width: "fit-content", bgcolor: "#f3e8ff", color: "#6d28d9", fontWeight: 700 }}
+            <FilterAlt
+              sx={{ fontSize: "16px", color: THEME.muted, display: { xs: "none", sm: "block" } }}
             />
-          </Stack>
-        </Box>
 
-        <Divider />
-
-        {/* FILTERS */}
-        <Box sx={{ p: { xs: 1.5, sm: 2 }, bgcolor: "#fafafa" }}>
-          <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1.5fr 1fr 1fr" }, gap: 1.5 }}>
             <TextField
               size="small"
-              fullWidth
-              placeholder="Search teacher, class, program or subject..."
+              placeholder="Search teacher, class or subject..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              sx={{ ...inputSx, width: { xs: "100%", sm: 240 }, flexShrink: 0 }}
               InputProps={{
                 startAdornment: (
-                  <InputAdornment position="start">
-                    <Search fontSize="small" color="action" />
+                  <InputAdornment position="start" sx={{ mr: 0.5 }}>
+                    <Search sx={{ fontSize: "16px", color: THEME.muted }} />
                   </InputAdornment>
                 ),
+                endAdornment: search ? (
+                  <InputAdornment position="end">
+                    <IconButton size="small" onClick={() => setSearch("")} sx={{ p: 0.25 }}>
+                      <Close sx={{ fontSize: "15px" }} />
+                    </IconButton>
+                  </InputAdornment>
+                ) : null,
               }}
             />
 
-            <FormControl size="small" fullWidth>
-              <InputLabel>Class</InputLabel>
-              <Select value={classFilter} label="Class" onChange={(e) => setClassFilter(e.target.value)}>
-                <MenuItem value="">All Classes</MenuItem>
-                {classes.map((item) => (
-                  <MenuItem key={item._id} value={item._id}>
-                    {getClassName(item)}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-
-            <FormControl size="small" fullWidth>
-              <InputLabel>Assignment Type</InputLabel>
-              <Select value={typeFilter} label="Assignment Type" onChange={(e) => setTypeFilter(e.target.value)}>
-                <MenuItem value="ALL">All Types</MenuItem>
-                <MenuItem value="CLASS_TEACHER">Class Teachers</MenuItem>
-                <MenuItem value="SUBJECT_TEACHER">Subject Teachers</MenuItem>
-              </Select>
-            </FormControl>
-          </Box>
-        </Box>
-
-        <Divider />
-
-        {assignmentsLoading ? (
-          <Box sx={{ minHeight: 320, display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <CircularProgress sx={{ color: "#7c3aed" }} />
-          </Box>
-        ) : filteredAssignments.length === 0 ? (
-          <Box sx={{ py: 8, px: 2, textAlign: "center" }}>
-            <Avatar sx={{ width: 58, height: 58, mx: "auto", mb: 1.5, bgcolor: "#f3e8ff", color: "#7c3aed" }}>
-              <AssignmentTurnedInOutlined />
-            </Avatar>
-            <Typography fontWeight={750}>No assignments found</Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-              Try changing your filters or assign a new teacher.
-            </Typography>
-            <Button
-              variant="outlined"
-              startIcon={<Add />}
-              onClick={handleOpenCreate}
-              sx={{ mt: 2, textTransform: "none", borderColor: "#7c3aed", color: "#7c3aed" }}
+            <Select
+              displayEmpty
+              size="small"
+              value={classFilter}
+              onChange={(e) => setClassFilter(e.target.value)}
+              renderValue={(v) =>
+                v ? getClassName(classes.find((c) => c._id === v)) : "All classes"
+              }
+              sx={{ ...selectSx, width: { xs: "100%", sm: 142 }, flexShrink: 0 }}
             >
+              <MenuItem value="" sx={{ fontSize: "13px" }}>
+                All classes
+              </MenuItem>
+
+              {classes.map((item) => (
+                <MenuItem key={item._id} value={item._id} sx={{ fontSize: "13px" }}>
+                  {getClassName(item)}
+                </MenuItem>
+              ))}
+            </Select>
+
+            <Select
+              size="small"
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+              sx={{ ...selectSx, width: { xs: "100%", sm: 160 }, flexShrink: 0 }}
+            >
+              <MenuItem value="ALL" sx={{ fontSize: "13px" }}>
+                All types
+              </MenuItem>
+              <MenuItem value="CLASS_TEACHER" sx={{ fontSize: "13px" }}>
+                Class teachers
+              </MenuItem>
+              <MenuItem value="SUBJECT_TEACHER" sx={{ fontSize: "13px" }}>
+                Subject teachers
+              </MenuItem>
+            </Select>
+
+            <Button
+              size="small"
+              variant="contained"
+              color="inherit"
+              onClick={handleOpenCreate}
+              sx={{ ...PRIMARY_BTN_SX, minWidth: 148, flexShrink: 0 }}
+            >
+              <Add sx={ICON_SX} />
               Assign Teacher
             </Button>
-          </Box>
-        ) : isMobile ? (
-          <Box sx={{ p: 1.5 }}>
-            <Stack spacing={1.5}>
-              {filteredAssignments.map((assignment) => {
-                const teacherName = assignment.teacher?.name || "Unknown Teacher";
-                const teacherEmail = assignment.teacher?.email || "";
+          </Stack>
+        </Stack>
 
-                return (
-                  <Box key={assignment._id} sx={{ border: "1px solid #e5e7eb", borderRadius: 2, p: 1.75 }}>
-                    <Stack direction="row" spacing={1.25} alignItems="center" justifyContent="space-between">
-                      <Stack direction="row" spacing={1.25} alignItems="center" minWidth={0}>
-                        <Avatar sx={{ width: 42, height: 42, bgcolor: "#ede9fe", color: "#7c3aed", fontWeight: 700 }}>
-                          {teacherName.charAt(0).toUpperCase()}
-                        </Avatar>
-                        <Box minWidth={0}>
-                          <Typography variant="body2" fontWeight={750} noWrap>
-                            {teacherName}
-                          </Typography>
-                          {teacherEmail && (
-                            <Typography variant="caption" color="text.secondary" noWrap display="block">
-                              {teacherEmail}
-                            </Typography>
-                          )}
-                        </Box>
-                      </Stack>
+        {/* STATES */}
 
-                      <Stack direction="row" spacing={0.5}>
-                        <IconButton
-                          size="small"
-                          onClick={() => handleOpenEdit(assignment)}
-                          sx={{ color: "#7c3aed", bgcolor: "#faf5ff" }}
-                        >
-                          <EditOutlined fontSize="small" />
-                        </IconButton>
-                        <IconButton
-                          size="small"
-                          color="error"
-                          disabled={isRemoving}
-                          onClick={() => handleRemove(assignment._id)}
-                          sx={{ bgcolor: "#fef2f2" }}
-                        >
-                          <DeleteOutline fontSize="small" />
-                        </IconButton>
-                      </Stack>
-                    </Stack>
+        {assignmentsLoading && (
+          <Stack alignItems="center" sx={{ py: 6 }}>
+            <CircularProgress size={26} sx={{ color: THEME.primary }} />
+          </Stack>
+        )}
 
-                    <Divider sx={{ my: 1.5 }} />
+        {!assignmentsLoading && filteredAssignments.length === 0 && (
+          <StatePanel
+            icon={<AssignmentTurnedInOutlined />}
+            title="No assignments found"
+            description="Try changing your filters, or assign a new teacher."
+            action={
+              <Button
+                size="small"
+                variant="outlined"
+                color="inherit"
+                onClick={handleOpenCreate}
+                sx={{ ...GHOST_BTN_SX, mt: 1, minWidth: 148 }}
+              >
+                <Add sx={ICON_SX} />
+                Assign Teacher
+              </Button>
+            }
+          />
+        )}
 
-                    <Stack spacing={1}>
-                      <DetailRow label="Class/Program" value={getAssignmentTargetLabel(assignment)} />
-                      <DetailRow label="Session" value={getSessionLabel(assignment.academicSession)} />
-                      <DetailRow label="Subject" value={assignment.subject || "—"} />
-                      <DetailRow
-                        label="Type"
-                        value={assignment.isClassTeacher ? "Class Teacher" : "Subject Teacher"}
-                        chip
-                        success={assignment.isClassTeacher}
-                      />
-                    </Stack>
-                  </Box>
-                );
-              })}
-            </Stack>
-          </Box>
-        ) : (
-          <Box sx={{ width: "100%", overflowX: "auto" }}>
-            <Table sx={{ minWidth: 860 }}>
-              <TableHead>
-                <TableRow sx={{ bgcolor: "#fafafa" }}>
-                  <TableCell sx={{ fontWeight: 750, color: "#475569" }}>Teacher</TableCell>
-                  <TableCell sx={{ fontWeight: 750, color: "#475569" }}>Class / Program</TableCell>
-                  <TableCell sx={{ fontWeight: 750, color: "#475569" }}>Session</TableCell>
-                  <TableCell sx={{ fontWeight: 750, color: "#475569" }}>Subject</TableCell>
-                  <TableCell sx={{ fontWeight: 750, color: "#475569" }}>Type</TableCell>
-                  <TableCell align="right" sx={{ fontWeight: 750, color: "#475569" }}>
-                    Actions
-                  </TableCell>
-                </TableRow>
-              </TableHead>
+        {/* TABLE */}
+        {!assignmentsLoading && filteredAssignments.length > 0 && (
+          <>
+            <TableContainer
+              sx={{
+                width: "100%",
+                overflowX: "auto",
+                "&::-webkit-scrollbar": { width: 6, height: 6 },
+                "&::-webkit-scrollbar-thumb": { bgcolor: THEME.divider, borderRadius: 10 },
+              }}
+            >
+              <Table size="small" sx={{ width: "100%", minWidth: 880 }}>
+                <TableHead>
+                  <TableRow>
+                    <TableCell sx={{ ...TH_SX, minWidth: 200 }}>TEACHER</TableCell>
+                    <TableCell sx={{ ...TH_SX, minWidth: 150 }}>CLASS / PROGRAM</TableCell>
+                    <TableCell sx={{ ...TH_SX, minWidth: 140 }}>SESSION</TableCell>
+                    <TableCell sx={{ ...TH_SX, minWidth: 120 }}>SUBJECT</TableCell>
+                    <TableCell align="center" sx={{ ...TH_SX, width: 140 }}>
+                      TYPE
+                    </TableCell>
+                    <TableCell align="center" sx={{ ...TH_SX, width: 100 }}>
+                      ACTION
+                    </TableCell>
+                  </TableRow>
+                </TableHead>
 
-              <TableBody>
-                {filteredAssignments.map((assignment) => {
-                  const teacherName = assignment.teacher?.name || "Unknown Teacher";
-                  const teacherEmail = assignment.teacher?.email || "";
+                <TableBody>
+                  {pagedAssignments.map((assignment, index) => {
+                    const teacherName = assignment.teacher?.name || "Unknown Teacher";
+                    const teacherEmail = assignment.teacher?.email || "";
 
-                  return (
-                    <TableRow key={assignment._id} hover>
-                      <TableCell sx={{ py: 1.5 }}>
-                        <Stack direction="row" spacing={1.25} alignItems="center">
-                          <Avatar sx={{ width: 38, height: 38, bgcolor: "#ede9fe", color: "#7c3aed", fontSize: 14, fontWeight: 700 }}>
-                            {teacherName.charAt(0).toUpperCase()}
-                          </Avatar>
-                          <Box>
-                            <Typography variant="body2" fontWeight={700}>
-                              {teacherName}
-                            </Typography>
-                            {teacherEmail && (
-                              <Typography variant="caption" color="text.secondary">
-                                {teacherEmail}
-                              </Typography>
-                            )}
-                          </Box>
-                        </Stack>
-                      </TableCell>
-
-                      <TableCell>
-                        <Typography variant="body2" fontWeight={600}>
-                          {getAssignmentTargetLabel(assignment)}
-                        </Typography>
-                      </TableCell>
-
-                      <TableCell>
-                        <Typography variant="body2" color="text.secondary">
-                          {getSessionLabel(assignment.academicSession)}
-                        </Typography>
-                      </TableCell>
-
-                      <TableCell>
-                        <Typography variant="body2" color={assignment.subject ? "text.primary" : "text.secondary"}>
-                          {assignment.subject || "—"}
-                        </Typography>
-                      </TableCell>
-
-                      <TableCell>
-                        <Chip
-                          size="small"
-                          label={assignment.isClassTeacher ? "Class Teacher" : "Subject Teacher"}
-                          color={assignment.isClassTeacher ? "success" : "default"}
-                          variant={assignment.isClassTeacher ? "filled" : "outlined"}
-                          sx={{ fontWeight: 650 }}
-                        />
-                      </TableCell>
-
-                      <TableCell align="right">
-                        <Stack direction="row" spacing={0.5} justifyContent="flex-end">
-                          <Tooltip title="Edit Assignment">
-                            <IconButton
-                              size="small"
-                              onClick={() => handleOpenEdit(assignment)}
+                    return (
+                      <TableRow
+                        key={assignment._id}
+                        sx={{
+                          bgcolor: index % 2 === 1 ? THEME.zebra : "#fff",
+                          "&:hover": { bgcolor: THEME.primarySoft },
+                          "&:last-child td": { borderBottom: 0 },
+                        }}
+                      >
+                        <TableCell sx={TD_SX}>
+                          <Stack direction="row" spacing={1} alignItems="center">
+                            <Box
                               sx={{
-                                color: "#7c3aed",
-                                border: "1px solid #ddd6fe",
-                                bgcolor: "#fff",
-                                "&:hover": { bgcolor: "#faf5ff" },
+                                width: 26,
+                                height: 26,
+                                flexShrink: 0,
+                                borderRadius: "50%",
+                                bgcolor: THEME.primarySoft,
+                                color: THEME.primary,
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                fontSize: "11px",
+                                fontWeight: 600,
                               }}
                             >
-                              <EditOutlined fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
+                              {teacherName.charAt(0).toUpperCase()}
+                            </Box>
 
-                          <Tooltip title="Remove Assignment">
-                            <span>
-                              <IconButton
-                                size="small"
-                                color="error"
-                                disabled={isRemoving}
-                                onClick={() => handleRemove(assignment._id)}
+                            <Box sx={{ minWidth: 0 }}>
+                              <Typography
+                                noWrap
                                 sx={{
-                                  border: "1px solid #fecaca",
-                                  bgcolor: "#fff",
-                                  "&:hover": { bgcolor: "#fef2f2" },
+                                  fontSize: "13px",
+                                  fontWeight: 500,
+                                  color: "#111",
+                                  lineHeight: 1.3,
                                 }}
                               >
-                                <DeleteOutline fontSize="small" />
-                              </IconButton>
-                            </span>
-                          </Tooltip>
-                        </Stack>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </Box>
-        )}
+                                {teacherName}
+                              </Typography>
 
-        {assignmentsFetching && !assignmentsLoading && (
-          <Box sx={{ borderTop: "1px solid #f1f5f9", py: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <CircularProgress size={15} sx={{ color: "#7c3aed" }} />
-            <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>
-              Updating assignments...
-            </Typography>
-          </Box>
+                              {teacherEmail && (
+                                <Typography
+                                  noWrap
+                                  sx={{ fontSize: "11px", color: THEME.muted, lineHeight: 1.3 }}
+                                >
+                                  {teacherEmail}
+                                </Typography>
+                              )}
+                            </Box>
+                          </Stack>
+                        </TableCell>
+
+                        <TableCell sx={{ ...TD_SX, fontWeight: 500 }}>
+                          {getAssignmentTargetLabel(assignment)}
+                        </TableCell>
+
+                        <TableCell sx={{ ...TD_SX, color: THEME.muted }}>
+                          {getSessionLabel(assignment.academicSession)}
+                        </TableCell>
+
+                        <TableCell
+                          sx={{
+                            ...TD_SX,
+                            color: assignment.subject ? "#111" : THEME.muted,
+                          }}
+                        >
+                          {assignment.subject || "--"}
+                        </TableCell>
+
+                        <TableCell align="center" sx={TD_SX}>
+                          <Tag
+                            label={assignment.isClassTeacher ? "Class teacher" : "Subject"}
+                            bg={assignment.isClassTeacher ? THEME.successSoft : "#f1f2f4"}
+                            color={assignment.isClassTeacher ? THEME.success : "#4b5563"}
+                          />
+                        </TableCell>
+
+                        <TableCell align="center" sx={TD_SX}>
+                          <Stack direction="row" spacing={0.5} justifyContent="center">
+                            <Tooltip title="Edit assignment">
+                              <span>
+                                <IconButton
+                                  size="small"
+                                  onClick={() => handleOpenEdit(assignment)}
+                                  sx={{
+                                    color: THEME.primary,
+                                    "&:hover": { bgcolor: THEME.primarySoft },
+                                  }}
+                                >
+                                  <EditOutlined sx={{ fontSize: "17px" }} />
+                                </IconButton>
+                              </span>
+                            </Tooltip>
+
+                            <Tooltip title="Remove assignment">
+                              <span>
+                                <IconButton
+                                  size="small"
+                                  disabled={isRemoving}
+                                  onClick={() => handleRemove(assignment._id)}
+                                  sx={{
+                                    color: "error.main",
+                                    "&:hover": { bgcolor: "rgba(230,62,57,0.08)" },
+                                  }}
+                                >
+                                  <DeleteOutline sx={{ fontSize: "17px" }} />
+                                </IconButton>
+                              </span>
+                            </Tooltip>
+                          </Stack>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </TableContainer>
+
+            <TablePagination
+              component="div"
+              count={filteredAssignments.length}
+              page={page}
+              onPageChange={(e, newPage) => setPage(newPage)}
+              rowsPerPage={rowsPerPage}
+              onRowsPerPageChange={(e) => {
+                setRowsPerPage(Number(e.target.value));
+                setPage(0);
+              }}
+              rowsPerPageOptions={PAGE_SIZE_OPTIONS}
+              labelRowsPerPage="Rows:"
+              labelDisplayedRows={({ from, to, count }) => `${from}-${to} of ${count}`}
+              sx={{
+                borderTop: "1px solid",
+                borderColor: THEME.divider,
+                minHeight: "42px",
+                "& .MuiTablePagination-toolbar": { minHeight: "42px", px: 1.75 },
+                "& .MuiTablePagination-selectLabel, & .MuiTablePagination-displayedRows": {
+                  fontSize: "12.5px",
+                  color: THEME.muted,
+                },
+                "& .MuiTablePagination-select": { fontSize: "12.5px" },
+                "& .MuiTablePagination-actions .MuiIconButton-root": {
+                  color: THEME.muted,
+                  "&:hover": { backgroundColor: THEME.primarySoft, color: THEME.primary },
+                  "&.Mui-disabled": { color: THEME.disabledBg },
+                },
+              }}
+            />
+          </>
         )}
-      </Card>
+      </Paper>
 
       {/* ASSIGN / EDIT DIALOG */}
       <Dialog
@@ -758,130 +948,166 @@ export default function TeacherAssignmentsPage() {
         fullWidth
         maxWidth="sm"
         fullScreen={isMobile}
-        PaperProps={{ sx: { borderRadius: isMobile ? 0 : 3, overflow: "hidden" } }}
+        PaperProps={{ sx: { borderRadius: isMobile ? 0 : "8px" } }}
       >
-        <DialogTitle sx={{ p: 0 }}>
-          <Box sx={{ px: 2.5, py: 2, bgcolor: "#faf5ff", borderBottom: "1px solid #ede9fe" }}>
-            <Stack direction="row" alignItems="center" justifyContent="space-between">
-              <Stack direction="row" spacing={1.25} alignItems="center">
-                <Avatar sx={{ width: 40, height: 40, bgcolor: "#7c3aed" }}>
-                  {editingAssignment ? <EditOutlined /> : <AssignmentTurnedInOutlined />}
-                </Avatar>
-                <Box>
-                  <Typography fontWeight={800} fontSize={17}>
-                    {editingAssignment ? "Edit Assignment" : "Assign Teacher"}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {editingAssignment ? "Update teacher assignment details" : "Create a new teacher assignment"}
-                  </Typography>
-                </Box>
-              </Stack>
+        <DialogTitle sx={{ pb: 1, pt: 2 }}>
+          <Stack direction="row" alignItems="flex-start" spacing={1}>
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <Typography sx={{ fontSize: "16px", fontWeight: 600, color: "#111" }}>
+                {editingAssignment ? "Edit Assignment" : "Assign Teacher"}
+              </Typography>
 
-              <IconButton onClick={handleCloseDialog} disabled={isAssigning || isUpdating}>
-                <Close />
-              </IconButton>
-            </Stack>
-          </Box>
+              <Typography sx={{ fontSize: "12.5px", color: THEME.muted }}>
+                {editingAssignment
+                  ? "Update teacher assignment details"
+                  : "Create a new teacher assignment"}
+              </Typography>
+            </Box>
+
+            <IconButton
+              size="small"
+              onClick={handleCloseDialog}
+              disabled={isAssigning || isUpdating}
+              sx={{ mt: -0.5 }}
+            >
+              <Close sx={{ fontSize: "18px" }} />
+            </IconButton>
+          </Stack>
         </DialogTitle>
 
-        <DialogContent sx={{ p: { xs: 2, sm: 2.5 } }}>
+        <Divider sx={{ borderColor: THEME.divider }} />
+
+        <DialogContent sx={{ pt: 2.5 }}>
           {pageLoading ? (
-            <Box sx={{ py: 6, display: "flex", justifyContent: "center" }}>
-              <CircularProgress sx={{ color: "#7c3aed" }} />
-            </Box>
+            <Stack alignItems="center" sx={{ py: 5 }}>
+              <CircularProgress size={26} sx={{ color: THEME.primary }} />
+            </Stack>
           ) : (
-            <Stack spacing={2.2} sx={{ mt: 1 }}>
+            <Stack spacing={2}>
               {/* TEACHER */}
               <FormControl fullWidth size="small" error={Boolean(errors.teacherId)}>
-                <InputLabel>Teacher</InputLabel>
+                <Typography sx={{ fontSize: "12.5px", fontWeight: 600, mb: 0.5, color: "#111" }}>
+                  Teacher
+                </Typography>
+
                 <Select
+                  displayEmpty
                   value={form.teacherId}
-                  label="Teacher"
                   onChange={handleChange("teacherId")}
-                  startAdornment={<PersonOutline sx={{ color: "#7c3aed", mr: 1, fontSize: 20 }} />}
                   MenuProps={{ PaperProps: { sx: { maxHeight: 320 } } }}
+                  sx={{ fontSize: "13.5px" }}
                 >
-                  <MenuItem value="">
-                    <em>Select Teacher</em>
+                  <MenuItem value="" disabled sx={{ fontSize: "13px" }}>
+                    Select teacher
                   </MenuItem>
+
                   {teachers.map((teacher) => {
                     const teacherId = getTeacherId(teacher);
                     if (!teacherId) return null;
                     const name = getTeacherName(teacher);
                     const email = getTeacherEmail(teacher);
+
                     return (
-                      <MenuItem key={teacherId} value={teacherId}>
-                        <Box>
-                          <Typography variant="body2" fontWeight={600}>
-                            {name}
-                          </Typography>
-                          {email && (
-                            <Typography variant="caption" color="text.secondary">
-                              {email}
-                            </Typography>
-                          )}
-                        </Box>
+                      <MenuItem key={teacherId} value={teacherId} sx={{ fontSize: "13px" }}>
+                        {name}
+                        {email ? ` · ${email}` : ""}
                       </MenuItem>
                     );
                   })}
                 </Select>
-                {errors.teacherId && <FormHelperText>{errors.teacherId}</FormHelperText>}
+
+                {errors.teacherId && (
+                  <FormHelperText sx={{ fontSize: "11.5px", ml: 0 }}>
+                    {errors.teacherId}
+                  </FormHelperText>
+                )}
               </FormControl>
 
               {/* NEW — ACADEMIC SESSION, required for both SCHOOL and
                   COLLEGE assignments by the backend. */}
               <FormControl fullWidth size="small" error={Boolean(errors.academicSessionId)}>
-                <InputLabel>Academic Session</InputLabel>
+                <Typography sx={{ fontSize: "12.5px", fontWeight: 600, mb: 0.5, color: "#111" }}>
+                  Academic session
+                </Typography>
+
                 <Select
+                  displayEmpty
                   value={form.academicSessionId}
-                  label="Academic Session"
                   onChange={handleChange("academicSessionId")}
-                  startAdornment={<CalendarMonth sx={{ color: "#7c3aed", mr: 1, fontSize: 20 }} />}
+                  sx={{ fontSize: "13.5px" }}
                 >
-                  <MenuItem value="">
-                    <em>Select Academic Session</em>
+                  <MenuItem value="" disabled sx={{ fontSize: "13px" }}>
+                    Select academic session
                   </MenuItem>
+
                   {academicSessions.map((session) => (
-                    <MenuItem key={session._id} value={session._id}>
+                    <MenuItem key={session._id} value={session._id} sx={{ fontSize: "13px" }}>
                       {getSessionLabel(session)}
                       {session.isActive ? " (Active)" : ""}
                     </MenuItem>
                   ))}
                 </Select>
-                {errors.academicSessionId && <FormHelperText>{errors.academicSessionId}</FormHelperText>}
+
+                {errors.academicSessionId && (
+                  <FormHelperText sx={{ fontSize: "11.5px", ml: 0 }}>
+                    {errors.academicSessionId}
+                  </FormHelperText>
+                )}
               </FormControl>
 
-              {/* INSTITUTION TYPE TOGGLE */}
+              {/* INSTITUTION TYPE */}
               <FormControl fullWidth size="small">
-                <InputLabel>Institution Type</InputLabel>
-                <Select value={form.institutionType} label="Institution Type" onChange={handleChange("institutionType")}>
-                  <MenuItem value="SCHOOL">School</MenuItem>
-                  <MenuItem value="COLLEGE">College</MenuItem>
+                <Typography sx={{ fontSize: "12.5px", fontWeight: 600, mb: 0.5, color: "#111" }}>
+                  Institution type
+                </Typography>
+
+                <Select
+                  value={form.institutionType}
+                  onChange={handleChange("institutionType")}
+                  sx={{ fontSize: "13.5px" }}
+                >
+                  <MenuItem value="SCHOOL" sx={{ fontSize: "13px" }}>
+                    School
+                  </MenuItem>
+                  <MenuItem value="COLLEGE" sx={{ fontSize: "13px" }}>
+                    College
+                  </MenuItem>
                 </Select>
               </FormControl>
 
               {/* SCHOOL: CLASS + SECTION */}
               {form.institutionType === "SCHOOL" && (
-                <>
+                <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
                   <FormControl fullWidth size="small" error={Boolean(errors.classId)}>
-                    <InputLabel>Class</InputLabel>
-                    <Select
-                      value={form.classId}
-                      label="Class"
-                      onChange={handleChange("classId")}
-                      startAdornment={<ClassOutlined sx={{ color: "#7c3aed", mr: 1, fontSize: 20 }} />}
+                    <Typography
+                      sx={{ fontSize: "12.5px", fontWeight: 600, mb: 0.5, color: "#111" }}
                     >
-                      <MenuItem value="">
-                        <em>Select Class</em>
+                      Class
+                    </Typography>
+
+                    <Select
+                      displayEmpty
+                      value={form.classId}
+                      onChange={handleChange("classId")}
+                      sx={{ fontSize: "13.5px" }}
+                    >
+                      <MenuItem value="" disabled sx={{ fontSize: "13px" }}>
+                        Select class
                       </MenuItem>
+
                       {classes.map((item) => (
-                        <MenuItem key={item._id} value={item._id}>
+                        <MenuItem key={item._id} value={item._id} sx={{ fontSize: "13px" }}>
                           {getClassName(item)}
                           {item.hasSections ? " (has sections)" : ""}
                         </MenuItem>
                       ))}
                     </Select>
-                    {errors.classId && <FormHelperText>{errors.classId}</FormHelperText>}
+
+                    {errors.classId && (
+                      <FormHelperText sx={{ fontSize: "11.5px", ml: 0 }}>
+                        {errors.classId}
+                      </FormHelperText>
+                    )}
                   </FormControl>
 
                   {/* NEW — SECTION, only shown/required when the
@@ -890,75 +1116,122 @@ export default function TeacherAssignmentsPage() {
                       matching the backend's rule exactly. */}
                   {form.classId && classHasSections && (
                     <FormControl fullWidth size="small" error={Boolean(errors.sectionId)}>
-                      <InputLabel>Section</InputLabel>
+                      <Typography
+                        sx={{ fontSize: "12.5px", fontWeight: 600, mb: 0.5, color: "#111" }}
+                      >
+                        Section
+                      </Typography>
+
                       <Select
+                        displayEmpty
                         value={form.sectionId}
-                        label="Section"
                         onChange={handleChange("sectionId")}
                         disabled={sectionsLoading}
+                        sx={{ fontSize: "13.5px" }}
                       >
-                        <MenuItem value="">
-                          <em>{sectionsLoading ? "Loading sections..." : "Select Section"}</em>
+                        <MenuItem value="" disabled sx={{ fontSize: "13px" }}>
+                          {sectionsLoading ? "Loading sections..." : "Select section"}
                         </MenuItem>
+
                         {classSections.map((section) => (
-                          <MenuItem key={section._id} value={section._id}>
+                          <MenuItem
+                            key={section._id}
+                            value={section._id}
+                            sx={{ fontSize: "13px" }}
+                          >
                             {section.name}
                           </MenuItem>
                         ))}
                       </Select>
-                      {errors.sectionId && <FormHelperText>{errors.sectionId}</FormHelperText>}
+
+                      {errors.sectionId && (
+                        <FormHelperText sx={{ fontSize: "11.5px", ml: 0 }}>
+                          {errors.sectionId}
+                        </FormHelperText>
+                      )}
                     </FormControl>
                   )}
+                </Stack>
+              )}
 
-                  {form.classId && !classHasSections && (
-                    <Typography variant="caption" color="text.secondary" sx={{ mt: -1 }}>
-                      This class doesn't use sections — the assignment applies to the whole class.
-                    </Typography>
-                  )}
-                </>
+              {form.institutionType === "SCHOOL" && form.classId && !classHasSections && (
+                <Typography sx={{ fontSize: "11.5px", color: THEME.muted, mt: -1 }}>
+                  This class doesn&apos;t use sections — the assignment applies to the whole
+                  class.
+                </Typography>
               )}
 
               {/* COLLEGE: PROGRAM + SEMESTER */}
               {form.institutionType === "COLLEGE" && (
-                <>
+                <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
                   <FormControl fullWidth size="small" error={Boolean(errors.programId)}>
-                    <InputLabel>Program</InputLabel>
-                    <Select
-                      value={form.programId}
-                      label="Program"
-                      onChange={handleChange("programId")}
-                      startAdornment={<ClassOutlined sx={{ color: "#7c3aed", mr: 1, fontSize: 20 }} />}
+                    <Typography
+                      sx={{ fontSize: "12.5px", fontWeight: 600, mb: 0.5, color: "#111" }}
                     >
-                      <MenuItem value="">
-                        <em>Select Program</em>
+                      Program
+                    </Typography>
+
+                    <Select
+                      displayEmpty
+                      value={form.programId}
+                      onChange={handleChange("programId")}
+                      sx={{ fontSize: "13.5px" }}
+                    >
+                      <MenuItem value="" disabled sx={{ fontSize: "13px" }}>
+                        Select program
                       </MenuItem>
+
                       {programs.map((program) => (
-                        <MenuItem key={program._id} value={program._id}>
+                        <MenuItem key={program._id} value={program._id} sx={{ fontSize: "13px" }}>
                           {program.name} {program.code ? `(${program.code})` : ""}
                         </MenuItem>
                       ))}
                     </Select>
-                    {errors.programId && <FormHelperText>{errors.programId}</FormHelperText>}
+
+                    {errors.programId && (
+                      <FormHelperText sx={{ fontSize: "11.5px", ml: 0 }}>
+                        {errors.programId}
+                      </FormHelperText>
+                    )}
                   </FormControl>
 
                   <FormControl fullWidth size="small" error={Boolean(errors.semester)}>
-                    <InputLabel>Semester</InputLabel>
-                    <Select value={form.semester} label="Semester" onChange={handleChange("semester")}>
-                      <MenuItem value="">
-                        <em>Select Semester</em>
+                    <Typography
+                      sx={{ fontSize: "12.5px", fontWeight: 600, mb: 0.5, color: "#111" }}
+                    >
+                      Semester
+                    </Typography>
+
+                    <Select
+                      displayEmpty
+                      value={form.semester}
+                      onChange={handleChange("semester")}
+                      sx={{ fontSize: "13.5px" }}
+                    >
+                      <MenuItem value="" disabled sx={{ fontSize: "13px" }}>
+                        Select semester
                       </MenuItem>
+
                       {Array.from(
-                        { length: programs.find((p) => p._id === form.programId)?.totalSemesters || 8 },
-                        (_, i) => i + 1
+                        {
+                          length:
+                            programs.find((p) => p._id === form.programId)?.totalSemesters || 8,
+                        },
+                        (_, i) => i + 1,
                       ).map((sem) => (
-                        <MenuItem key={sem} value={sem}>
+                        <MenuItem key={sem} value={sem} sx={{ fontSize: "13px" }}>
                           Semester {sem}
                         </MenuItem>
                       ))}
                     </Select>
-                    {errors.semester && <FormHelperText>{errors.semester}</FormHelperText>}
+
+                    {errors.semester && (
+                      <FormHelperText sx={{ fontSize: "11.5px", ml: 0 }}>
+                        {errors.semester}
+                      </FormHelperText>
+                    )}
                   </FormControl>
-                </>
+                </Stack>
               )}
 
               {/* SUBJECT */}
@@ -970,27 +1243,32 @@ export default function TeacherAssignmentsPage() {
                   to that same catalog now, same as Timetable's subject
                   field. */}
               <FormControl fullWidth size="small" error={Boolean(errors.subject)}>
-                <InputLabel>Subject</InputLabel>
+                <Typography sx={{ fontSize: "12.5px", fontWeight: 600, mb: 0.5, color: "#111" }}>
+                  Subject
+                </Typography>
+
                 <Select
-                  label="Subject"
+                  displayEmpty
                   value={form.subject}
                   onChange={handleChange("subject")}
-                  startAdornment={
-                    <InputAdornment position="start">
-                      <SubjectOutlined sx={{ color: "#7c3aed", fontSize: 20 }} />
-                    </InputAdornment>
-                  }
+                  sx={{ fontSize: "13.5px" }}
                 >
-                  <MenuItem value="">
-                    <em>Select Subject</em>
+                  <MenuItem value="" disabled sx={{ fontSize: "13px" }}>
+                    Select subject
                   </MenuItem>
+
                   {subjects.map((s) => (
-                    <MenuItem key={s._id} value={s.name}>{s.name}</MenuItem>
+                    <MenuItem key={s._id} value={s.name} sx={{ fontSize: "13px" }}>
+                      {s.name}
+                    </MenuItem>
                   ))}
                 </Select>
-                <FormHelperText>
+
+                <FormHelperText sx={{ fontSize: "11.5px", ml: 0 }}>
                   {errors.subject ||
-                    (form.institutionType === "SCHOOL" && form.isClassTeacher ? "Optional for class teacher" : "Required")}
+                    (form.institutionType === "SCHOOL" && form.isClassTeacher
+                      ? "Optional for class teacher"
+                      : "Required")}
                 </FormHelperText>
               </FormControl>
 
@@ -998,27 +1276,35 @@ export default function TeacherAssignmentsPage() {
               {form.institutionType === "SCHOOL" && (
                 <Box
                   sx={{
-                    border: "1px solid #e5e7eb",
-                    borderRadius: 2,
-                    p: 1.5,
-                    bgcolor: form.isClassTeacher ? "#faf5ff" : "#fff",
+                    border: "1px solid",
+                    borderColor: form.isClassTeacher ? THEME.primary : THEME.divider,
+                    borderRadius: "6px",
+                    px: 1.5,
+                    py: 0.75,
+                    bgcolor: form.isClassTeacher ? THEME.primarySoft : "#fff",
                   }}
                 >
                   <FormControlLabel
                     sx={{ m: 0, alignItems: "flex-start" }}
                     control={
                       <Checkbox
+                        size="small"
                         checked={form.isClassTeacher}
                         onChange={handleChange("isClassTeacher")}
-                        sx={{ color: "#7c3aed", "&.Mui-checked": { color: "#7c3aed" } }}
+                        sx={{
+                          p: 0.5,
+                          color: THEME.muted,
+                          "&.Mui-checked": { color: THEME.primary },
+                        }}
                       />
                     }
                     label={
-                      <Box sx={{ pt: 0.4 }}>
-                        <Typography variant="body2" fontWeight={700}>
-                          Make Class Teacher
+                      <Box sx={{ pt: 0.3 }}>
+                        <Typography sx={{ fontSize: "12.5px", fontWeight: 600, color: "#111" }}>
+                          Make class teacher
                         </Typography>
-                        <Typography variant="caption" color="text.secondary">
+
+                        <Typography sx={{ fontSize: "11px", color: THEME.muted }}>
                           {classHasSections
                             ? "This teacher will become the in-charge of this section."
                             : "This teacher will become the in-charge of this class."}
@@ -1032,35 +1318,38 @@ export default function TeacherAssignmentsPage() {
           )}
         </DialogContent>
 
-        <DialogActions sx={{ px: { xs: 2, sm: 2.5 }, py: 1.75, borderTop: "1px solid #e5e7eb" }}>
-          <Button onClick={handleCloseDialog} disabled={isAssigning || isUpdating} sx={{ textTransform: "none", color: "#475569" }}>
+        <Divider sx={{ borderColor: THEME.divider }} />
+
+        <DialogActions sx={{ px: 2.5, py: 1.5 }}>
+          <Button
+            onClick={handleCloseDialog}
+            disabled={isAssigning || isUpdating}
+            sx={{ ...BTN_SX, color: THEME.muted }}
+          >
             Cancel
           </Button>
 
           <Button
             variant="contained"
+            color="inherit"
             onClick={handleSubmit}
             disabled={isAssigning || isUpdating || pageLoading}
-            startIcon={
-              isAssigning || isUpdating ? (
-                <CircularProgress size={17} color="inherit" />
-              ) : editingAssignment ? (
-                <CheckCircleOutline />
-              ) : (
-                <AssignmentTurnedInOutlined />
-              )
-            }
-            sx={{
-              minWidth: 150,
-              minHeight: 40,
-              bgcolor: "#7c3aed",
-              textTransform: "none",
-              fontWeight: 700,
-              boxShadow: "none",
-              "&:hover": { bgcolor: "#6d28d9", boxShadow: "none" },
-            }}
+            sx={{ ...PRIMARY_BTN_SX, minWidth: 160 }}
           >
-            {isAssigning ? "Assigning..." : isUpdating ? "Updating..." : editingAssignment ? "Update Assignment" : "Assign Teacher"}
+            {isAssigning || isUpdating ? (
+              <CircularProgress size={14} color="inherit" sx={{ mr: 0.75 }} />
+            ) : editingAssignment ? (
+              <CheckCircleOutline sx={ICON_SX} />
+            ) : (
+              <AssignmentTurnedInOutlined sx={ICON_SX} />
+            )}
+            {isAssigning
+              ? "Assigning..."
+              : isUpdating
+                ? "Updating..."
+                : editingAssignment
+                  ? "Update Assignment"
+                  : "Assign Teacher"}
           </Button>
         </DialogActions>
       </Dialog>
@@ -1068,37 +1357,139 @@ export default function TeacherAssignmentsPage() {
   );
 }
 
-function StatCard({ title, value, icon }) {
+/* =========================================================
+   SMALL UI PIECES
+========================================================= */
+
+function Dot() {
   return (
-    <Card elevation={0} sx={{ border: "1px solid #e5e7eb", borderRadius: 2 }}>
-      <Box sx={{ p: 2, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <Box>
-          <Typography variant="caption" color="text.secondary" fontWeight={600}>
-            {title}
-          </Typography>
-          <Typography variant="h5" fontWeight={800} sx={{ mt: 0.25 }}>
-            {value}
-          </Typography>
-        </Box>
-        <Avatar sx={{ width: 40, height: 40, bgcolor: "#f3e8ff", color: "#7c3aed" }}>{icon}</Avatar>
-      </Box>
-    </Card>
+    <Box
+      sx={{ width: 3, height: 3, borderRadius: "50%", bgcolor: THEME.muted, flexShrink: 0 }}
+    />
   );
 }
 
-function DetailRow({ label, value, chip = false, success = false }) {
+function Tag({ icon, label, bg, color }) {
   return (
-    <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={2}>
-      <Typography variant="caption" color="text.secondary">
-        {label}
+    <Box
+      component="span"
+      sx={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "4px",
+        height: "21px",
+        px: 1,
+        borderRadius: "10px",
+        bgcolor: bg,
+        color,
+        fontSize: "11px",
+        fontWeight: 600,
+        letterSpacing: "0.2px",
+        whiteSpace: "nowrap",
+        "& svg": { fontSize: "13px" },
+      }}
+    >
+      {icon}
+      {label}
+    </Box>
+  );
+}
+
+function SummaryCard({ icon, label, value, color, bg, active, onClick }) {
+  return (
+    <Paper
+      elevation={0}
+      onClick={onClick}
+      sx={{
+        ...CARD_SX,
+        px: 1.25,
+        py: 1,
+        ...(onClick && { cursor: "pointer" }),
+        borderColor: active ? THEME.primary : THEME.divider,
+        bgcolor: active ? THEME.primarySoft : "#fff",
+        transition: "border-color .15s ease, background-color .15s ease",
+        ...(onClick && { "&:hover": { borderColor: THEME.primary } }),
+      }}
+    >
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ minWidth: 0 }}>
+        <Box
+          sx={{
+            width: 30,
+            height: 30,
+            flexShrink: 0,
+            borderRadius: "6px",
+            bgcolor: bg,
+            color,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            "& svg": { fontSize: 17 },
+          }}
+        >
+          {icon}
+        </Box>
+
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography
+            noWrap
+            sx={{
+              fontSize: "10.5px",
+              fontWeight: 600,
+              color: active ? THEME.primary : THEME.muted,
+              letterSpacing: "0.4px",
+              textTransform: "uppercase",
+              lineHeight: 1.3,
+            }}
+          >
+            {label}
+          </Typography>
+
+          <Typography
+            sx={{
+              fontSize: "18px",
+              lineHeight: 1.2,
+              fontWeight: 600,
+              color: value === "--" ? THEME.muted : "#111",
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {value}
+          </Typography>
+        </Box>
+      </Stack>
+    </Paper>
+  );
+}
+
+function StatePanel({ icon, title, description, action }) {
+  return (
+    <Stack alignItems="center" justifyContent="center" spacing={0.75} sx={{ py: 5, px: 2 }}>
+      <Box
+        sx={{
+          width: 44,
+          height: 44,
+          mb: 0.5,
+          borderRadius: "8px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          bgcolor: THEME.primarySoft,
+          color: THEME.primary,
+          "& svg": { fontSize: 22 },
+        }}
+      >
+        {icon}
+      </Box>
+
+      <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "#111" }}>{title}</Typography>
+
+      <Typography
+        sx={{ fontSize: "11.5px", color: THEME.muted, textAlign: "center", maxWidth: 420 }}
+      >
+        {description}
       </Typography>
-      {chip ? (
-        <Chip size="small" label={value} color={success ? "success" : "default"} variant={success ? "filled" : "outlined"} sx={{ fontWeight: 650 }} />
-      ) : (
-        <Typography variant="body2" fontWeight={650} textAlign="right">
-          {value}
-        </Typography>
-      )}
+
+      {action}
     </Stack>
   );
 }

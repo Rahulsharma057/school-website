@@ -6,6 +6,7 @@ import { toast } from "react-toastify";
 import {
   assignFeeToStudent,
   bulkAssignFeeToClass,
+  getAssignableStudents,
   getStudentFee,
   getMyFee,
   updateStudentFeeComponent,
@@ -40,6 +41,7 @@ export const useAssignFee = () => {
       queryClient.invalidateQueries({ queryKey: ["class-fee-summary"] });
       queryClient.invalidateQueries({ queryKey: ["due-list"] });
       queryClient.invalidateQueries({ queryKey: ["fee-dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["assignable-students"] });
     },
     onError: (err) => toast.error(err?.response?.data?.message || "Could not assign fee"),
   });
@@ -54,10 +56,18 @@ export const useBulkAssignFee = () => {
       queryClient.invalidateQueries({ queryKey: ["class-fee-summary"] });
       queryClient.invalidateQueries({ queryKey: ["due-list"] });
       queryClient.invalidateQueries({ queryKey: ["fee-dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["assignable-students"] });
     },
     onError: (err) => toast.error(err?.response?.data?.message || "Bulk assign failed"),
   });
 };
+
+export const useAssignableStudents = (feeStructureId) =>
+  useQuery({
+    queryKey: ["assignable-students", feeStructureId],
+    queryFn: async () => (await getAssignableStudents(feeStructureId)).data?.data,
+    enabled: Boolean(feeStructureId),
+  });
 
 export const useCollectPayment = (studentFeeId) => {
   const queryClient = useQueryClient();

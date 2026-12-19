@@ -4,6 +4,7 @@ const router = express.Router();
 const {
   assignFeeToStudent,
   bulkAssignFeeToClass,
+  getAssignableStudents,
   getStudentFeeById,
   getMyFee,
   updateStudentFeeComponent,
@@ -46,6 +47,12 @@ router.get(
   authMiddleware,
   allowRoles("SUPER_ADMIN", "ADMIN", "ACCOUNTANT"),
   getFeeDashboard,
+);
+router.get(
+  "/assignable-students",
+  authMiddleware,
+  allowRoles("SUPER_ADMIN", "ADMIN", "ACCOUNTANT"),
+  getAssignableStudents,
 );
 
 router.post(

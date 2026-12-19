@@ -1,13 +1,13 @@
 "use client";
 
-import { Box, Typography } from "@mui/material";
+import { Box } from "@mui/material";
+
 import PaymentsTable from "@/components/admin/fees/PaymentTable";
 
 export default function PaymentsPage() {
+  // title + filters + cards sab PaymentsTable ke andar hain — yahan sirf page padding
   return (
-    <Box>
-      <Typography variant="h5" fontWeight={700} sx={{ color: "#18181b", mb: 0.5 }}>All Payments</Typography>
-      <Typography sx={{ fontSize: 13, color: "#71717a", mb: 3 }}>Audit trail — every payment collected, by whom, when.</Typography>
+    <Box sx={{ width: "100%", px: { xs: 1.5, sm: 2, md: 2.5 }, py: 0 }}>
       <PaymentsTable />
     </Box>
   );

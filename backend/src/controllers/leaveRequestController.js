@@ -3,20 +3,34 @@ const LeaveQuota = require("../models/LeaveQuota");
 const TeacherAttendance = require("../models/TeacherAttendance");
 const asyncHandler = require("../helpers/asyncHandler");
 const ApiResponse = require("../helpers/ApiResponse");
-const { findHolidayOnDate } = require("../utils/attendanceHelpers");
+const {
+  findHolidayOnDate,
+  getWeekendDayIndexes,
+  getHolidayDateSet,
+  countLeaveDaysInRange,
+} = require("../utils/attendanceHelpers");
 const normalizeDate = require("../utils/normalizeDate");
 
 // ================= APPLY LEAVE (Teacher) =================
 // Access: TEACHER
 
 exports.applyLeave = asyncHandler(async (req, res) => {
-  const { fromDate, toDate, reason } = req.body;
+  const { fromDate, toDate, reason, isHalfDay } = req.body;
+
+  // Half day only makes sense for a single calendar day — otherwise
+  // "half day" across a multi-day range is ambiguous (half of which day?).
+  if (isHalfDay && normalizeDate(fromDate).getTime() !== normalizeDate(toDate).getTime()) {
+    return res.status(400).json(
+      new ApiResponse(400, null, "Half day leave must have the same From Date and To Date"),
+    );
+  }
 
   const leave = await LeaveRequest.create({
     teacher: req.user._id,
     fromDate,
     toDate,
     reason,
+    isHalfDay: Boolean(isHalfDay),
   });
 
   res.status(201).json(new ApiResponse(201, leave, "Leave request submitted"));
@@ -69,16 +83,31 @@ exports.reviewLeaveRequest = asyncHandler(async (req, res) => {
   leave.reviewNote = reviewNote || "";
   await leave.save();
 
-  // agar PAID approve hui, quota mein count badhao
+  // agar PAID approve hui, quota mein count badhao — sirf actual working
+  // days (weekend/holiday jo leave span ke andar aaye wo count nahi hote,
+  // taaki ek weekend se sata hua leave quota zyada na khaye).
   if (status === "APPROVED" && leaveType === "PAID") {
-    const days = Math.ceil((new Date(leave.toDate) - new Date(leave.fromDate)) / (1000 * 60 * 60 * 24)) + 1;
     const year = new Date(leave.fromDate).getFullYear();
 
-    await LeaveQuota.findOneAndUpdate(
-      { teacher: leave.teacher, year },
-      { $inc: { usedPaidLeaves: days } },
-      { upsert: true, setDefaultsOnInsert: { totalPaidLeaves: 12 } }
+    const weekendDayIndexes = await getWeekendDayIndexes();
+    const holidayDateSet = await getHolidayDateSet(leave.fromDate, leave.toDate);
+    const workingLeaveDays = countLeaveDaysInRange(
+      leave.fromDate,
+      leave.toDate,
+      leave.fromDate,
+      leave.toDate,
+      holidayDateSet,
+      weekendDayIndexes,
     );
+    const days = leave.isHalfDay ? Math.min(workingLeaveDays, 0.5) : workingLeaveDays;
+
+    if (days > 0) {
+      await LeaveQuota.findOneAndUpdate(
+        { teacher: leave.teacher, year },
+        { $inc: { usedPaidLeaves: days } },
+        { upsert: true, setDefaultsOnInsert: { totalPaidLeaves: 12 } }
+      );
+    }
   }
 
   // FIX: approving a leave used to only touch LeaveQuota — the teacher's

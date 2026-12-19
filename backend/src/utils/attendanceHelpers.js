@@ -78,6 +78,22 @@ function countWorkingDaysInRange(start, end, holidayDateSet, weekendDayIndexes) 
   return count;
 }
 
+// Leave requests store their own fromDate/toDate, which can run past the
+// reporting window being computed for (a salary month, a quota year).
+// This clips the leave to [clipFrom, clipEnd] first, then counts only the
+// actual working days inside that clipped span — so a leave that crosses
+// a weekly-off or a Holiday never has those off-days counted as leave,
+// paid or unpaid (that's the "no sandwich rule" requirement: an off-day
+// next to/inside a leave block isn't consumed leave, it was already off).
+function countLeaveDaysInRange(leaveFrom, leaveTo, clipFrom, clipEnd, holidayDateSet, weekendDayIndexes) {
+  const start = new Date(Math.max(new Date(leaveFrom), new Date(clipFrom)));
+  const end = new Date(Math.min(new Date(leaveTo), new Date(clipEnd)));
+
+  if (start > end) return 0;
+
+  return countWorkingDaysInRange(start, end, holidayDateSet, weekendDayIndexes);
+}
+
 module.exports = {
   toDateKey,
   getWeekendDayIndexes,
@@ -86,4 +102,5 @@ module.exports = {
   findHolidayOnDate,
   isNonWorkingDay,
   countWorkingDaysInRange,
+  countLeaveDaysInRange,
 };

@@ -4,17 +4,20 @@ import { useEffect, useMemo, useState, useCallback } from "react";
 
 import {
   Alert,
-  Avatar,
   Box,
   Button,
-  Chip,
   CircularProgress,
-  Divider,
-  Grid,
+  IconButton,
   InputAdornment,
   Paper,
   Skeleton,
   Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
@@ -25,82 +28,229 @@ import {
 import {
   CheckCircle,
   EventBusy,
-  FactCheck,
   HourglassBottom,
   PersonOff,
   Refresh,
   Save,
   Search,
   RestartAlt,
+  Close,
+  Groups,
 } from "@mui/icons-material";
 
 import { useAllTeachers } from "@/hooks/useTeacher";
-import { useMarkTeacherAttendance, useTeacherAttendanceForDate } from "@/hooks/useTeacherAttendance";
+import {
+  useMarkTeacherAttendance,
+  useTeacherAttendanceForDate,
+} from "@/hooks/useTeacherAttendance";
 
-// =====================================================
-// CONSTANTS — single source of truth (no duplication)
-// =====================================================
+/* =========================================================
+   THEME — baaki ERP pages wali same theme
+========================================================= */
+
+const THEME = {
+  primary: "#6B12B7",
+  primarySoft: "rgba(107, 18, 183, 0.08)",
+  primarySoftHover: "rgba(107, 18, 183, 0.14)",
+  disabledBg: "#b0b3b8",
+  disabledText: "#e0e0e0",
+  divider: "#e5e7eb",
+  zebra: "#fafafa",
+  headerText: "#fff",
+  muted: "#6b7280",
+
+  success: "#1d9e75",
+  successSoft: "#e1f5ee",
+  successBorder: "#a9ddc9",
+  warning: "#854f0b",
+  warningSoft: "#faeeda",
+  warningBorder: "#f0d9a8",
+  danger: "#a32d2d",
+  dangerSoft: "#fcebeb",
+  dangerBorder: "#f0b9b9",
+  info: "#185fa5",
+  infoSoft: "#e6f1fb",
+};
+
+const CONTROL_H = 32;
+
+const BTN_SX = {
+  height: `${CONTROL_H}px`,
+  minHeight: `${CONTROL_H}px`,
+  px: 1.5,
+  fontWeight: 500,
+  fontSize: "12.5px",
+  textTransform: "none",
+  boxShadow: "none",
+  borderRadius: "6px",
+  whiteSpace: "nowrap",
+};
+
+const ICON_SX = { fontSize: "16px", marginRight: "5px" };
+
+const CARD_SX = {
+  border: "1px solid",
+  borderColor: THEME.divider,
+  borderRadius: "8px",
+  overflow: "hidden",
+  bgcolor: "#fff",
+};
+
+const STRIP_SX = {
+  px: 2,
+  py: 1.25,
+  borderBottom: "1px solid",
+  borderColor: THEME.divider,
+  bgcolor: "#fcfcfd",
+};
+
+const TH_SX = {
+  bgcolor: THEME.primary,
+  color: THEME.headerText,
+  fontWeight: 600,
+  fontSize: "11.5px",
+  letterSpacing: "0.5px",
+  borderBottom: "none",
+  py: 1,
+  px: 1.5,
+  whiteSpace: "nowrap",
+};
+
+const TD_SX = {
+  fontSize: "12.5px",
+  borderBottom: "1px solid",
+  borderColor: THEME.divider,
+  py: 0.85,
+  px: 1.5,
+};
+
+const selectSx = {
+  height: `${CONTROL_H}px`,
+  bgcolor: "#fff",
+  borderRadius: "6px",
+  fontSize: "12.5px",
+
+  "& .MuiOutlinedInput-notchedOutline": { borderColor: THEME.divider },
+  "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: THEME.primary },
+  "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
+    borderColor: THEME.primary,
+    borderWidth: 1,
+  },
+
+  "& .MuiSelect-select": {
+    display: "flex",
+    alignItems: "center",
+    py: 0,
+    px: 1.25,
+    fontSize: "12.5px",
+  },
+};
+
+const inputSx = {
+  "& .MuiOutlinedInput-root": {
+    height: `${CONTROL_H}px`,
+    borderRadius: "6px",
+    bgcolor: "#fff",
+    fontSize: "12.5px",
+    "& input": { fontSize: "12.5px", padding: "6px 8px" },
+    "& .MuiOutlinedInput-notchedOutline": { borderColor: THEME.divider },
+    "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: THEME.primary },
+    "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
+      borderColor: THEME.primary,
+      borderWidth: "1px",
+    },
+  },
+};
+
+const FIELD_SX = {
+  "& .MuiInputBase-input": { fontSize: "13.5px" },
+  "& .MuiInputLabel-root": { fontSize: "13.5px" },
+  "& .MuiFormHelperText-root": { fontSize: "11.5px", marginLeft: "2px" },
+  "& label.Mui-focused": { color: THEME.primary },
+  "& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline": {
+    borderColor: THEME.primary,
+  },
+};
+
+const PRIMARY_BTN_SX = {
+  ...BTN_SX,
+  background: `${THEME.primary} !important`,
+  color: "#fff",
+  "&:hover": { background: `${THEME.primary} !important` },
+  "&.Mui-disabled": {
+    background: `${THEME.disabledBg} !important`,
+    color: THEME.disabledText,
+  },
+};
+
+const GHOST_BTN_SX = {
+  ...BTN_SX,
+  color: THEME.muted,
+  borderColor: THEME.divider,
+  bgcolor: "#fff",
+  "&:hover": {
+    borderColor: THEME.primary,
+    backgroundColor: THEME.primarySoft,
+    color: THEME.primary,
+  },
+  "&.Mui-disabled": {
+    borderColor: THEME.divider,
+    color: THEME.disabledBg,
+    bgcolor: "#fff",
+  },
+};
+
+
+/* =========================================================
+   CONSTANTS — single source of truth (no duplication)
+========================================================= */
 
 const STATUS_CONFIG = [
   {
     value: "PRESENT",
     label: "Present",
-    short: "P",
-    color: "#15803D",
-    bg: "#DCFCE7",
+    color: THEME.success,
+    bg: THEME.successSoft,
+    border: THEME.successBorder,
     icon: CheckCircle,
   },
   {
     value: "ABSENT",
     label: "Absent",
-    short: "A",
-    color: "#DC2626",
-    bg: "#FEE2E2",
+    color: THEME.danger,
+    bg: THEME.dangerSoft,
+    border: THEME.dangerBorder,
     icon: PersonOff,
   },
   {
     value: "HALF_DAY",
     label: "Half Day",
-    short: "H",
-    color: "#B45309",
-    bg: "#FEF3C7",
+    color: THEME.warning,
+    bg: THEME.warningSoft,
+    border: THEME.warningBorder,
     icon: HourglassBottom,
   },
   {
     value: "LEAVE",
     label: "Leave",
-    short: "L",
-    color: "#6D28D9",
-    bg: "#EDE9FE",
+    color: THEME.primary,
+    bg: THEME.primarySoft,
+    border: THEME.primary,
     icon: EventBusy,
   },
 ];
 
-const STATUS_MAP = STATUS_CONFIG.reduce(
-  (acc, s) => ({ ...acc, [s.value]: s }),
-  {},
-);
 const DEFAULT_STATUS = "PRESENT";
 
-const COLORS = {
-  primary: "#4C1D95",
-  primaryDark: "#3B176D",
-  primaryLight: "#5B21B6",
-  accent: "#6D28D9",
-  border: "#E5E7EB",
-  bgPage: "#F7F8FC",
-  bgSubtle: "#F8FAFC",
-  textMuted: "#6B7280",
-  textDark: "#1E1B2E",
-};
-
-// =====================================================
-// HELPERS
-// =====================================================
+/* =========================================================
+   HELPERS
+========================================================= */
 
 const getToday = () => {
   const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${month}-${day}`;
 };
 
 const formatDate = (date) =>
@@ -115,11 +265,8 @@ const formatDate = (date) =>
 // `/teachers` returns TeacherProfile docs — t._id is the PROFILE id, but
 // TeacherAttendance.teacher references User, so t.user._id must win.
 const getTeacherId = (t) => t?.user?._id || t?._id || "";
-const getTeacherName = (t) =>
-  t?.name || t?.user?.name || t?.fullName || "Unknown Teacher";
+const getTeacherName = (t) => t?.name || t?.user?.name || t?.fullName || "Unknown Teacher";
 const getTeacherEmail = (t) => t?.email || t?.user?.email || "";
-const getTeacherPhoto = (t) =>
-  t?.profilePhoto || t?.photo || t?.user?.profilePhoto || t?.user?.photo || "";
 
 const normalizeTeachers = (res) => {
   if (Array.isArray(res)) return res;
@@ -130,9 +277,9 @@ const normalizeTeachers = (res) => {
   return [];
 };
 
-// =====================================================
-// MAIN COMPONENT
-// =====================================================
+/* =========================================================
+   MAIN COMPONENT
+========================================================= */
 
 export default function TeacherAttendancePage() {
   const {
@@ -145,10 +292,7 @@ export default function TeacherAttendancePage() {
 
   const { mutate: markAttendance, isPending } = useMarkTeacherAttendance();
 
-  const teachers = useMemo(
-    () => normalizeTeachers(teachersResponse),
-    [teachersResponse],
-  );
+  const teachers = useMemo(() => normalizeTeachers(teachersResponse), [teachersResponse]);
 
   const [date, setDate] = useState(getToday);
   const [statusMap, setStatusMap] = useState({});
@@ -166,7 +310,9 @@ export default function TeacherAttendancePage() {
   useEffect(() => {
     if (!teachers.length) return setStatusMap({});
 
-    const recordByTeacher = new Map((dateData?.records || []).map((r) => [r.teacher, r.status]));
+    const recordByTeacher = new Map(
+      (dateData?.records || []).map((r) => [r.teacher, r.status]),
+    );
 
     const map = {};
     teachers.forEach((t) => {
@@ -229,576 +375,594 @@ export default function TeacherAttendancePage() {
     markAttendance({ date, records });
   }, [date, teachers, statusMap, markAttendance, isDayDisabled]);
 
+  /* ---- LOADING SKELETON ---- */
+
   if (teachersLoading) {
     return (
-      <PageContainer>
-        <Stack spacing={1}>
-          <Skeleton variant="rounded" height={64} />
-          <Skeleton variant="rounded" height={110} />
-          <Skeleton variant="rounded" height={72} />
-          <Skeleton variant="rounded" height={320} />
-        </Stack>
-      </PageContainer>
+      <Box sx={{ width: "100%", px: { xs: 1.5, sm: 2, md: 2.5 }, py: 0 }}>
+        <Paper elevation={0} sx={{ ...CARD_SX, p: 2 }}>
+          <Stack spacing={1}>
+            <Skeleton variant="rounded" height={32} />
+            <Skeleton variant="rounded" height={32} />
+            <Skeleton variant="rounded" height={240} />
+          </Stack>
+        </Paper>
+      </Box>
     );
   }
 
+  const holidayLabel = dateData?.isHoliday
+    ? `is a holiday${dateData.holidayTitle ? ` (${dateData.holidayTitle})` : ""}`
+    : "is a weekly off day";
+
   return (
-    <PageContainer>
-      {/* HEADER */}
-<Box
-  sx={{
-    mb: 2,
-    display: "flex",
-    alignItems: { xs: "flex-start", md: "center" },
-    justifyContent: "space-between",
-    gap: 2,
-    flexWrap: "wrap",
-    width: "100%",
-  }}
->
-  {/* Left: Heading */}
-  <Stack
-    direction="row"
-    spacing={1.5}
-    alignItems="center"
-    sx={{
-      flexShrink: 0,
-      minWidth: { xs: "100%", md: "auto" },
-    }}
-  >
-    <Avatar
-      sx={{
-        width: 44,
-        height: 44,
-        bgcolor: COLORS.primaryDark,
-        color: "#fff",
-        flexShrink: 0,
-      }}
-    >
-      <FactCheck fontSize="small" />
-    </Avatar>
-
-    <Box>
-      <Typography
+    <Box sx={{ width: "100%", px: { xs: 1.5, sm: 2, md: 2.5 }, py: 0 }}>
+      {/* SUMMARY */}
+      <Box
         sx={{
-          fontSize: { xs: 21, md: 25 },
-          fontWeight: 800,
-          color: COLORS.textDark,
-          lineHeight: 1.2,
-          whiteSpace: "nowrap",
+          display: "grid",
+          gridTemplateColumns: {
+            xs: "repeat(2, minmax(0, 1fr))",
+            md: "repeat(4, minmax(0, 1fr))",
+          },
+          gap: 1,
+          mb: 1.25,
         }}
       >
-        Teacher Attendance
-      </Typography>
-
-      <Typography
-        variant="body2"
-        sx={{
-          color: COLORS.textMuted,
-          mt: 0.3,
-          whiteSpace: "nowrap",
-        }}
-      >
-        Manage daily staff attendance
-      </Typography>
-    </Box>
-  </Stack>
-
-  {/* Right: Summary Cards — SAME ROW */}
-  {teachers.length > 0 && (
-    <Box
-      sx={{
-        display: "flex",
-        alignItems: "stretch",
-        gap: 1.25,
-        flex: 1,
-        justifyContent: { xs: "flex-start", md: "flex-end" },
-        width: { xs: "100%", md: "auto" },
-        overflowX: { xs: "auto", md: "visible" },
-        pb: { xs: 0.5, md: 0 },
-      }}
-    >
-      <Box sx={{ minWidth: { xs: 120, md: 115 } }}>
         <SummaryCard
-          title="Teachers"
+          icon={<Groups />}
+          label="Teachers"
           value={counts.total}
-          color={COLORS.primaryLight}
-          icon={FactCheck}
+          color={THEME.info}
+          bg={THEME.infoSoft}
+        />
+
+        <SummaryCard
+          icon={<CheckCircle />}
+          label="Present"
+          value={counts.PRESENT}
+          color={THEME.success}
+          bg={THEME.successSoft}
+        />
+
+        <SummaryCard
+          icon={<PersonOff />}
+          label="Absent"
+          value={counts.ABSENT}
+          color={THEME.danger}
+          bg={THEME.dangerSoft}
+        />
+
+        <SummaryCard
+          icon={<EventBusy />}
+          label="Leave / Half"
+          value={counts.LEAVE + counts.HALF_DAY}
+          color={THEME.warning}
+          bg={THEME.warningSoft}
         />
       </Box>
 
-      {STATUS_CONFIG
-        .filter((s) => s.value !== "HALF_DAY")
-        .map((s) => (
-          <Box
-            key={s.value}
-            sx={{
-              minWidth: { xs: 120, md: 115 },
-            }}
-          >
-            <SummaryCard
-              title={s.label}
-              value={
-                s.value === "LEAVE"
-                  ? counts.LEAVE + counts.HALF_DAY
-                  : counts[s.value]
-              }
-              color={s.color}
-              icon={s.icon}
-            />
-          </Box>
-        ))}
-    </Box>
-  )}
-</Box>
-
-      {teachersError && (
-        <Alert
-          severity="error"
-          sx={{ mb: 2, borderRadius: 2 }}
-          action={
-            <Button
-              color="inherit"
-              size="small"
-              onClick={() => refetchTeachers()}
-            >
-              Retry
-            </Button>
-          }
-        >
-          Unable to load teachers. Please try again.
-        </Alert>
-      )}
-
-      {isDayDisabled && (
-        <Alert severity="info" icon={<EventBusy fontSize="small" />} sx={{ mb: 2, borderRadius: 2, fontWeight: 600 }}>
-          {formatDate(date)} {dateData?.isHoliday ? `is a holiday${dateData.holidayTitle ? ` (${dateData.holidayTitle})` : ""}` : "is a weekly off day"} — attendance is not required and cannot be marked for this date.
-        </Alert>
-      )}
-
-      {/* CONTROLS */}
-    <Paper elevation={0} sx={cardSx}>
-  <Box sx={{ p: { xs: 1.5, md: 2 } }}>
-    <Grid container spacing={1.5} alignItems="center">
-
-      {/* Search */}
-      <Grid size={{ xs: 12, md: 4 }}>
-        <TextField
-          fullWidth
-          size="small"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          label="Search Teacher"
-          placeholder="Name or email"
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <Search fontSize="small" />
-              </InputAdornment>
-            ),
-          }}
-        />
-      </Grid>
-
-      {/* Date */}
-      <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-        <TextField
-          fullWidth
-          size="small"
-          type="date"
-          label="Attendance Date"
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-          InputLabelProps={{ shrink: true }}
-        />
-      </Grid>
-
-      {/* Reset */}
-      <Grid size={{ xs: 12, sm: 6, md: 1.5 }}>
-        <Button
-          fullWidth
-          variant="outlined"
-          startIcon={<RestartAlt />}
-          onClick={resetAttendance}
+      {/* MAIN BOX */}
+      <Paper elevation={0} sx={{ ...CARD_SX, mb: 2 }}>
+        {/* ROW 1 — actions */}
+        <Stack
+          direction="row"
+          justifyContent="flex-end"
+          alignItems="center"
+          spacing={0.75}
+          flexWrap="wrap"
+          rowGap={0.75}
           sx={{
-            height: 40,
-            borderRadius: 1.5,
-            textTransform: "none",
-            fontWeight: 700,
-            whiteSpace: "nowrap",
+            px: 2,
+            py: 1,
+            borderBottom: "1px solid",
+            borderColor: THEME.divider,
+            bgcolor: "#fcfcfd",
           }}
         >
-          Reset
-        </Button>
-      </Grid>
-
-      {/* Refresh */}
-      <Grid size={{ xs: 12, sm: 6, md: 1.5 }}>
-        <Button
-          fullWidth
-          variant="outlined"
-          startIcon={
-            <Refresh
-              sx={{
-                animation: teachersFetching
-                  ? "spin 1s linear infinite"
-                  : "none",
-                "@keyframes spin": {
-                  from: {
-                    transform: "rotate(0deg)",
-                  },
-                  to: {
-                    transform: "rotate(360deg)",
-                  },
-                },
-              }}
-            />
-          }
-          onClick={() => refetchTeachers()}
-          disabled={teachersFetching}
-          sx={{
-            ...btnOutlined,
-            height: 40,
-            borderRadius: 1.5,
-            whiteSpace: "nowrap",
-          }}
-        >
-          Refresh
-        </Button>
-      </Grid>
-
-      {/* Mark All Present */}
-      <Grid
-        size={{ xs: 12, sm: 6, md: 2 }}
-        sx={{
-          display: "flex",
-          justifyContent: {
-            xs: "flex-start",
-            md: "center",
-          },
-          alignItems: "center",
-        }}
-      >
-        <Button
-          size="small"
-          variant="text"
-          onClick={markAllPresent}
-          disabled={isDayDisabled}
-          startIcon={<CheckCircle />}
-          sx={{
-            textTransform: "none",
-            fontWeight: 700,
-            color: STATUS_MAP.PRESENT.color,
-            whiteSpace: "nowrap",
-            minWidth: "auto",
-          }}
-        >
-          Mark All Present
-        </Button>
-      </Grid>
-
-    </Grid>
-  </Box>
-</Paper>
-
- 
-
-      {/* TABLE */}
-    <Paper
-  elevation={0}
-  sx={{
-    ...cardSx,
-    overflow: "hidden",
-    borderRadius: 2,
-  }}
->
-  {!filteredTeachers.length ? (
-    <EmptyState />
-  ) : (
-    <Box
-      sx={{
-        width: "100%",
-        overflowX: "auto",
-        "&::-webkit-scrollbar": {
-          height: 6,
-        },
-      }}
-    >
-      <Box
-        sx={{
-          minWidth: 760,
-        }}
-      >
-        {/* ================= TABLE HEADER ================= */}
-        <Box
-          sx={{
-            display: "grid",
-            gridTemplateColumns: "58px minmax(280px, 1fr) minmax(320px, 1fr)",
-            alignItems: "center",
-
-            minHeight: 40,
-            px: { xs: 1.5, md: 2 },
-
-            bgcolor: "#6B21A8",
-            color: "#fff",
-
-            borderBottom: "1px solid rgba(255,255,255,0.12)",
-          }}
-        >
-          {/* # */}
-          <Box
-            sx={{
-              display: "flex",
-              alignItems: "center",
-              height: "100%",
-            }}
+          <Button
+            size="small"
+            variant="outlined"
+            color="inherit"
+            onClick={resetAttendance}
+            sx={{ ...GHOST_BTN_SX, minWidth: 92 }}
           >
-            <Typography
-              sx={{
-                fontSize: 11.5,
-                fontWeight: 800,
-                color: "#fff",
-                letterSpacing: 0.4,
-              }}
-            >
-              #
-            </Typography>
-          </Box>
+            <RestartAlt sx={ICON_SX} />
+            Reset
+          </Button>
 
-          {/* Teacher */}
-          <Box
+          <Button
+            size="small"
+            variant="outlined"
+            color="inherit"
+            onClick={markAllPresent}
+            disabled={isDayDisabled}
             sx={{
-              display: "flex",
-              alignItems: "center",
-              height: "100%",
-            }}
-          >
-            <Typography
-              sx={{
-                fontSize: 11.5,
-                fontWeight: 800,
-                color: "#fff",
-                letterSpacing: 0.4,
-              }}
-            >
-              TEACHER
-            </Typography>
-          </Box>
-
-          {/* Status */}
-          <Box
-            sx={{
-              display: "flex",
-              alignItems: "center",
-              height: "100%",
-            }}
-          >
-            <Typography
-              sx={{
-                fontSize: 11.5,
-                fontWeight: 800,
-                color: "#fff",
-                letterSpacing: 0.4,
-              }}
-            >
-              ATTENDANCE STATUS
-            </Typography>
-          </Box>
-        </Box>
-
-        {/* ================= TABLE ROWS ================= */}
-        {filteredTeachers.map((teacher, index) => {
-          const teacherId = getTeacherId(teacher);
-
-          if (!teacherId) return null;
-
-          return (
-            <TeacherRow
-              key={teacherId}
-              index={index}
-              name={getTeacherName(teacher)}
-              email={getTeacherEmail(teacher)}
-              photo={getTeacherPhoto(teacher)}
-              status={statusMap[teacherId] || DEFAULT_STATUS}
-              disabled={isDayDisabled}
-              onChange={(status) =>
-                handleStatusChange(teacherId, status)
-              }
-            />
-          );
-        })}
-      </Box>
-    </Box>
-  )}
-
-  {/* ================= SAVE FOOTER ================= */}
-  {teachers.length > 0 && (
-    <>
-      <Divider />
-
-      <Box
-        sx={{
-          minHeight: 62,
-
-          px: { xs: 1.5, md: 2 },
-
-          py: 1,
-
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-
-          gap: 2,
-
-          backgroundColor: "#FAF8FC",
-
-          flexWrap: {
-            xs: "wrap",
-            sm: "nowrap",
-          },
-        }}
-      >
-        {/* LEFT SUMMARY */}
-        <Box
-          sx={{
-            minWidth: 0,
-            flex: 1,
-          }}
-        >
-          <Typography
-            sx={{
-              fontSize: 13,
-              fontWeight: 800,
-              color: COLORS.textDark,
-              lineHeight: 1.3,
-            }}
-          >
-            Ready to save attendance
-          </Typography>
-
-          <Typography
-            sx={{
-              mt: 0.35,
-              fontSize: 11.5,
-              color: COLORS.textMuted,
-              lineHeight: 1.4,
-
-              whiteSpace: {
-                xs: "normal",
-                sm: "nowrap",
+              ...BTN_SX,
+              minWidth: 160,
+              color: THEME.success,
+              borderColor: THEME.successBorder,
+              bgcolor: THEME.successSoft,
+              "&:hover": {
+                borderColor: THEME.success,
+                backgroundColor: "#d2eee4",
+                color: THEME.success,
+              },
+              "&.Mui-disabled": {
+                borderColor: THEME.divider,
+                color: THEME.disabledBg,
+                bgcolor: "#fff",
               },
             }}
           >
-            {formatDate(date)} • {counts.PRESENT} present •{" "}
-            {counts.ABSENT} absent • {counts.HALF_DAY} half day •{" "}
-            {counts.LEAVE} leave
-          </Typography>
-        </Box>
+            <CheckCircle sx={ICON_SX} />
+            Mark All Present
+          </Button>
 
-        {/* RIGHT BUTTON */}
-        <Button
-          variant="contained"
-          disableElevation
-          startIcon={
-            isPending ? (
-              <CircularProgress
-                size={16}
-                thickness={4}
-                color="inherit"
-              />
+          <Button
+            size="small"
+            variant="contained"
+            color="inherit"
+            onClick={handleSubmit}
+            disabled={isPending || !teachers.length || isDayDisabled || dateDataLoading}
+            sx={{ ...PRIMARY_BTN_SX, minWidth: 156 }}
+          >
+            {isPending ? (
+              <CircularProgress size={14} color="inherit" sx={{ mr: 0.75 }} />
             ) : (
-              <Save fontSize="small" />
-            )
-          }
-          onClick={handleSubmit}
-          disabled={isPending || !teachers.length || isDayDisabled || dateDataLoading}
+              <Save sx={ICON_SX} />
+            )}
+            {isPending ? "Saving..." : "Save Attendance"}
+          </Button>
+        </Stack>
+
+        {/* ROW 2 — title + filters */}
+        <Stack
+          direction={{ xs: "column", md: "row" }}
+          justifyContent="space-between"
+          alignItems={{ xs: "stretch", md: "center" }}
+          spacing={1}
           sx={{
-            flexShrink: 0,
-
-            height: 38,
-            minWidth: 148,
-
             px: 2,
-
-            borderRadius: 1.5,
-
-            bgcolor: "#6B21A8",
-
-            color: "#fff",
-
-            textTransform: "none",
-
-            fontSize: 13,
-            fontWeight: 800,
-
-            whiteSpace: "nowrap",
-
-            "&:hover": {
-              bgcolor: "#581C87",
-            },
-
-            "&:disabled": {
-              bgcolor: "#D6D1DA",
-              color: "#fff",
-            },
+            py: 1.25,
+            borderBottom: "1px solid",
+            borderColor: THEME.divider,
+            bgcolor: "#fff",
           }}
         >
-          {isPending ? "Saving..." : "Save Attendance"}
-        </Button>
-      </Box>
-    </>
-  )}
-</Paper>
-    </PageContainer>
-  );
-}
-
-// =====================================================
-// SUB-COMPONENTS
-// =====================================================
-
-function TeacherRow({ index, name, email, photo, status, onChange, disabled }) {
-  return (
-    <Box
-      sx={{
-        ...rowGridSx("#fff"),
-        py: 1.25,
-        "&:hover": { backgroundColor: "#FAF8FF" },
-      }}
-    >
-      <Typography variant="body2" color="text.secondary" fontWeight={600}>
-        {index + 1}
-      </Typography>
-
-      <Stack direction="row" spacing={1.2} alignItems="center" minWidth={0}>
-        <Avatar
-          src={photo || undefined}
-          sx={{
-            width: 38,
-            height: 38,
-            bgcolor: COLORS.primaryLight,
-            fontSize: 14,
-            fontWeight: 800,
-          }}
-        >
-          {name.charAt(0).toUpperCase()}
-        </Avatar>
-        <Box sx={{ minWidth: 0 }}>
-          <Typography variant="body2" fontWeight={700} noWrap>
-            {name}
-          </Typography>
-          {email && (
-            <Typography variant="caption" color="text.secondary" noWrap>
-              {email}
+          <Box sx={{ minWidth: 0 }}>
+            <Typography
+              noWrap
+              sx={{ fontSize: "15px", fontWeight: 600, color: "#111", lineHeight: 1.3 }}
+            >
+              Teacher Attendance
             </Typography>
-          )}
-        </Box>
-      </Stack>
 
-      <StatusToggle value={status} onChange={onChange} disabled={disabled} />
+            <Stack direction="row" alignItems="center" spacing={0.75} sx={{ mt: 0.25 }}>
+              <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
+                {formatDate(date)}
+              </Typography>
+
+              <Dot />
+
+              <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
+                {filteredTeachers.length} shown
+              </Typography>
+
+              {isDayDisabled && (
+                <>
+                  <Dot />
+                  <Typography sx={{ fontSize: "11.5px", color: THEME.warning, fontWeight: 500 }}>
+                    {dateData?.isHoliday ? "holiday" : "weekly off"}
+                  </Typography>
+                </>
+              )}
+            </Stack>
+          </Box>
+
+          <Stack
+            direction={{ xs: "column", sm: "row" }}
+            alignItems={{ xs: "stretch", sm: "center" }}
+            spacing={0.75}
+            sx={{ flexShrink: 0 }}
+          >
+            <TextField
+              size="small"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name or email..."
+              sx={{ ...inputSx, width: { xs: "100%", sm: 220 }, flexShrink: 0 }}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start" sx={{ mr: 0.5 }}>
+                    <Search sx={{ fontSize: "16px", color: THEME.muted }} />
+                  </InputAdornment>
+                ),
+                endAdornment: search ? (
+                  <InputAdornment position="end">
+                    <IconButton size="small" onClick={() => setSearch("")} sx={{ p: 0.25 }}>
+                      <Close sx={{ fontSize: "15px" }} />
+                    </IconButton>
+                  </InputAdornment>
+                ) : null,
+              }}
+            />
+
+            <TextField
+              size="small"
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              InputLabelProps={{ shrink: true }}
+              sx={{ ...inputSx, width: { xs: "100%", sm: 142 }, flexShrink: 0 }}
+            />
+
+            <Tooltip title="Refresh">
+              <span>
+                <IconButton
+                  onClick={() => refetchTeachers()}
+                  disabled={teachersFetching}
+                  sx={{
+                    width: CONTROL_H,
+                    height: CONTROL_H,
+                    flexShrink: 0,
+                    border: "1px solid",
+                    borderColor: THEME.divider,
+                    borderRadius: "6px",
+                    color: THEME.muted,
+                    bgcolor: "#fff",
+                    "&:hover": {
+                      color: THEME.primary,
+                      bgcolor: THEME.primarySoft,
+                      borderColor: THEME.primary,
+                    },
+                    "&.Mui-disabled": { borderColor: THEME.divider, color: THEME.disabledBg },
+                  }}
+                >
+                  {teachersFetching ? (
+                    <CircularProgress size={15} sx={{ color: THEME.primary }} />
+                  ) : (
+                    <Refresh sx={{ fontSize: "17px" }} />
+                  )}
+                </IconButton>
+              </span>
+            </Tooltip>
+          </Stack>
+        </Stack>
+
+        {/* ALERTS */}
+
+        {teachersError && (
+          <Box sx={{ p: 2, borderBottom: "1px solid", borderColor: THEME.divider }}>
+            <Alert
+              severity="error"
+              sx={{ borderRadius: "6px", fontSize: "12.5px" }}
+              action={
+                <Button color="inherit" size="small" onClick={() => refetchTeachers()}>
+                  Retry
+                </Button>
+              }
+            >
+              Unable to load teachers. Please try again.
+            </Alert>
+          </Box>
+        )}
+
+        {isDayDisabled && (
+          <Box
+            sx={{
+              px: 2,
+              py: 1.25,
+              borderBottom: "1px solid",
+              borderColor: THEME.divider,
+              bgcolor: THEME.warningSoft,
+            }}
+          >
+            <Typography sx={{ fontSize: "12px", color: THEME.warning }}>
+              {formatDate(date)} {holidayLabel} — attendance is not required and cannot be
+              marked for this date.
+            </Typography>
+          </Box>
+        )}
+
+        {/* TABLE */}
+        {!filteredTeachers.length ? (
+          <StatePanel
+            icon={<Groups />}
+            title="No teachers found"
+            description="Try changing your search."
+          />
+        ) : (
+          <TableContainer
+            sx={{
+              width: "100%",
+              overflowX: "auto",
+              maxHeight: { xs: "calc(100vh - 320px)", md: "calc(100vh - 272px)" },
+              minHeight: 260,
+              "&::-webkit-scrollbar": { width: 6, height: 6 },
+              "&::-webkit-scrollbar-thumb": { bgcolor: THEME.divider, borderRadius: 10 },
+            }}
+          >
+            <Table stickyHeader size="small" sx={{ width: "100%", minWidth: 760 }}>
+              <TableHead>
+                <TableRow>
+                  <TableCell align="center" sx={{ ...TH_SX, width: 56 }}>
+                    S.NO.
+                  </TableCell>
+                  <TableCell sx={{ ...TH_SX, minWidth: 220 }}>TEACHER</TableCell>
+                  <TableCell sx={{ ...TH_SX, width: 420 }}>ATTENDANCE STATUS</TableCell>
+                </TableRow>
+              </TableHead>
+
+              <TableBody>
+                {filteredTeachers.map((teacher, index) => {
+                  const teacherId = getTeacherId(teacher);
+                  if (!teacherId) return null;
+
+                  return (
+                    <TableRow
+                      key={teacherId}
+                      sx={{
+                        bgcolor: index % 2 === 1 ? THEME.zebra : "#fff",
+                        "&:hover": { bgcolor: THEME.primarySoft },
+                        "&:last-child td": { borderBottom: 0 },
+                      }}
+                    >
+                      <TableCell align="center" sx={{ ...TD_SX, color: THEME.muted }}>
+                        {index + 1}
+                      </TableCell>
+
+                      <TableCell sx={TD_SX}>
+                        <Stack direction="row" alignItems="center" spacing={1}>
+                          <Box
+                            sx={{
+                              width: 26,
+                              height: 26,
+                              flexShrink: 0,
+                              borderRadius: "50%",
+                              bgcolor: THEME.primarySoft,
+                              color: THEME.primary,
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              fontSize: "11px",
+                              fontWeight: 600,
+                            }}
+                          >
+                            {getTeacherName(teacher).charAt(0).toUpperCase()}
+                          </Box>
+
+                          <Box sx={{ minWidth: 0 }}>
+                            <Typography
+                              noWrap
+                              sx={{
+                                fontSize: "13px",
+                                fontWeight: 500,
+                                color: "#111",
+                                lineHeight: 1.3,
+                              }}
+                            >
+                              {getTeacherName(teacher)}
+                            </Typography>
+
+                            <Typography
+                              noWrap
+                              sx={{ fontSize: "11px", color: THEME.muted, lineHeight: 1.3 }}
+                            >
+                              {getTeacherEmail(teacher) || "--"}
+                            </Typography>
+                          </Box>
+                        </Stack>
+                      </TableCell>
+
+                      <TableCell sx={TD_SX}>
+                        <StatusToggle
+                          value={statusMap[teacherId] || DEFAULT_STATUS}
+                          disabled={isDayDisabled}
+                          onChange={(status) => handleStatusChange(teacherId, status)}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
+
+        {/* SAVE FOOTER */}
+        {teachers.length > 0 && (
+          <Stack
+            direction="row"
+            alignItems="center"
+            justifyContent="space-between"
+            spacing={1}
+            flexWrap="wrap"
+            rowGap={0.75}
+            sx={{
+              px: 2,
+              py: 1,
+              borderTop: "1px solid",
+              borderColor: THEME.divider,
+              bgcolor: "#fcfcfd",
+              position: "sticky",
+              bottom: 0,
+              zIndex: 5,
+            }}
+          >
+            <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" rowGap={0.5}>
+              {STATUS_CONFIG.map((s) => (
+                <Tag
+                  key={s.value}
+                  label={`${s.label} ${counts[s.value]}`}
+                  bg={s.bg}
+                  color={s.color}
+                />
+              ))}
+            </Stack>
+
+            <Button
+              variant="contained"
+              color="inherit"
+              onClick={handleSubmit}
+              disabled={isPending || !teachers.length || isDayDisabled || dateDataLoading}
+              sx={{ ...PRIMARY_BTN_SX, minWidth: 156 }}
+            >
+              {isPending ? (
+                <CircularProgress size={14} color="inherit" sx={{ mr: 0.75 }} />
+              ) : (
+                <Save sx={ICON_SX} />
+              )}
+              {isPending ? "Saving..." : "Save Attendance"}
+            </Button>
+          </Stack>
+        )}
+      </Paper>
     </Box>
   );
 }
+
+/* =========================================================
+   SMALL UI PIECES
+========================================================= */
+
+function Dot() {
+  return (
+    <Box
+      sx={{ width: 3, height: 3, borderRadius: "50%", bgcolor: THEME.muted, flexShrink: 0 }}
+    />
+  );
+}
+
+function Tag({ icon, label, bg, color }) {
+  return (
+    <Box
+      component="span"
+      sx={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "4px",
+        height: "21px",
+        px: 1,
+        borderRadius: "10px",
+        bgcolor: bg,
+        color,
+        fontSize: "11px",
+        fontWeight: 600,
+        letterSpacing: "0.2px",
+        whiteSpace: "nowrap",
+        "& svg": { fontSize: "13px" },
+      }}
+    >
+      {icon}
+      {label}
+    </Box>
+  );
+}
+
+function SummaryCard({ icon, label, value, color, bg, active, onClick }) {
+  return (
+    <Paper
+      elevation={0}
+      onClick={onClick}
+      sx={{
+        ...CARD_SX,
+        px: 1.25,
+        py: 1,
+        ...(onClick && { cursor: "pointer" }),
+        borderColor: active ? THEME.primary : THEME.divider,
+        bgcolor: active ? THEME.primarySoft : "#fff",
+        transition: "border-color .15s ease, background-color .15s ease",
+        ...(onClick && { "&:hover": { borderColor: THEME.primary } }),
+      }}
+    >
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ minWidth: 0 }}>
+        <Box
+          sx={{
+            width: 30,
+            height: 30,
+            flexShrink: 0,
+            borderRadius: "6px",
+            bgcolor: bg,
+            color,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            "& svg": { fontSize: 17 },
+          }}
+        >
+          {icon}
+        </Box>
+
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography
+            noWrap
+            sx={{
+              fontSize: "10.5px",
+              fontWeight: 600,
+              color: active ? THEME.primary : THEME.muted,
+              letterSpacing: "0.4px",
+              textTransform: "uppercase",
+              lineHeight: 1.3,
+            }}
+          >
+            {label}
+          </Typography>
+
+          <Typography
+            sx={{
+              fontSize: "18px",
+              lineHeight: 1.2,
+              fontWeight: 600,
+              color: value === "--" ? THEME.muted : "#111",
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {value}
+          </Typography>
+        </Box>
+      </Stack>
+    </Paper>
+  );
+}
+
+function StatePanel({ icon, title, description, action }) {
+  return (
+    <Stack alignItems="center" justifyContent="center" spacing={0.75} sx={{ py: 5, px: 2 }}>
+      <Box
+        sx={{
+          width: 44,
+          height: 44,
+          mb: 0.5,
+          borderRadius: "8px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          bgcolor: THEME.primarySoft,
+          color: THEME.primary,
+          "& svg": { fontSize: 22 },
+        }}
+      >
+        {icon}
+      </Box>
+
+      <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "#111" }}>{title}</Typography>
+
+      <Typography
+        sx={{ fontSize: "11.5px", color: THEME.muted, textAlign: "center", maxWidth: 420 }}
+      >
+        {description}
+      </Typography>
+
+      {action}
+    </Stack>
+  );
+}
+
+
+/* =========================================================
+   STATUS TOGGLE
+========================================================= */
 
 function StatusToggle({ value, onChange, disabled }) {
   return (
@@ -808,180 +972,42 @@ function StatusToggle({ value, onChange, disabled }) {
       size="small"
       disabled={disabled}
       onChange={(_, v) => onChange(v)}
-      sx={{ flexWrap: "wrap", gap: 0.75 }}
+      sx={{ flexWrap: "wrap", gap: 0.5 }}
     >
       {STATUS_CONFIG.map((s) => {
         const Icon = s.icon;
         const active = value === s.value;
+
         return (
-          <Tooltip title={s.label} key={s.value}>
-            <ToggleButton
-              value={s.value}
-              sx={{
-                px: 1.2,
-                py: 0.4,
-                border: `1px solid ${active ? s.color : COLORS.border}`,
-                borderRadius: "8px !important",
-                textTransform: "none",
-                fontWeight: 700,
-                fontSize: 12.5,
-                color: active ? s.color : "#6B7280",
-                backgroundColor: active ? s.bg : "transparent",
-                "&.Mui-selected": {
-                  backgroundColor: s.bg,
-                  color: s.color,
-                  "&:hover": { backgroundColor: s.bg },
-                },
-                "&:hover": { backgroundColor: active ? s.bg : "#F9FAFB" },
-              }}
-            >
-              <Icon sx={{ fontSize: 15, mr: 0.5 }} />
-              {s.label}
-            </ToggleButton>
-          </Tooltip>
+          <ToggleButton
+            key={s.value}
+            value={s.value}
+            sx={{
+              px: 1,
+              py: 0,
+              height: 26,
+              minWidth: 86,
+              border: "1px solid !important",
+              borderColor: `${active ? s.border : THEME.divider} !important`,
+              borderRadius: "6px !important",
+              textTransform: "none",
+              fontWeight: active ? 600 : 500,
+              fontSize: "11.5px",
+              color: active ? s.color : THEME.muted,
+              backgroundColor: active ? s.bg : "#fff",
+              "&.Mui-selected": {
+                backgroundColor: s.bg,
+                color: s.color,
+                "&:hover": { backgroundColor: s.bg },
+              },
+              "&:hover": { backgroundColor: s.bg, borderColor: `${s.border} !important` },
+            }}
+          >
+            <Icon sx={{ fontSize: 14, mr: 0.5 }} />
+            {s.label}
+          </ToggleButton>
         );
       })}
     </ToggleButtonGroup>
   );
 }
-
-function SummaryCard({ title, value, color, icon: Icon }) {
-  return (
-    <Paper
-      elevation={0}
-      sx={{
-        px: 1.5,
-        py: 1.25,
-        borderRadius: 2,
-        border: `1px solid ${COLORS.border}`,
-        backgroundColor: "#fff",
-      }}
-    >
-      <Stack direction="row" alignItems="center" justifyContent="space-between">
-        <Box>
-          <Typography variant="caption" color="text.secondary" fontWeight={600}>
-            {title}
-          </Typography>
-          <Typography
-            sx={{
-              mt: 0.2,
-              fontSize: 22,
-              lineHeight: 1,
-              fontWeight: 800,
-              color: "#1F2937",
-            }}
-          >
-            {value}
-          </Typography>
-        </Box>
-        <Box
-          sx={{
-            width: 34,
-            height: 34,
-            borderRadius: 1.5,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            color,
-            backgroundColor: `${color}14`,
-          }}
-        >
-          <Icon fontSize="small" />
-        </Box>
-      </Stack>
-    </Paper>
-  );
-}
-
-function EmptyState() {
-  return (
-    <Box sx={{ py: 7, px: 2, textAlign: "center" }}>
-      <Avatar
-        sx={{
-          mx: "auto",
-          mb: 1.5,
-          width: 48,
-          height: 48,
-          bgcolor: "#F3F4F6",
-          color: "#9CA3AF",
-        }}
-      >
-        <Search />
-      </Avatar>
-      <Typography fontWeight={700}>No teachers found</Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-        Try changing your search.
-      </Typography>
-    </Box>
-  );
-}
-
-function HeaderCell({ children }) {
-  return (
-    <Typography variant="caption" fontWeight={800} color="text.secondary">
-      {children}
-    </Typography>
-  );
-}
-
-function PageContainer({ children }) {
-  return (
-    <Box
-      sx={{
-        minHeight: "100vh",
-        backgroundColor: COLORS.bgPage,
-        px: { xs: 1.5, sm: 2, md: 3 },
-        py: { xs: 2, md: 2.5 },
-      }}
-    >
-      <Box sx={{ maxWidth: 1500, mx: "auto" }}>{children}</Box>
-    </Box>
-  );
-}
-
-// =====================================================
-// SHARED STYLES
-// =====================================================
-
-const cardSx = {
-  mb: 2,
-  border: `1px solid ${COLORS.border}`,
-  borderRadius: 2.5,
-  overflow: "hidden",
-  backgroundColor: "#fff",
-};
-
-const rowGridSx = (bg) => ({
-  display: "grid",
-  gridTemplateColumns: "48px minmax(200px, 1fr) minmax(340px, 460px)",
-  gap: 1,
-  alignItems: "center",
-  px: 2,
-  py: 1.1,
-  backgroundColor: bg,
-  borderBottom: "1px solid #EEF0F3",
-});
-
-const btnOutlined = {
-  minHeight: 40,
-  borderRadius: 1.5,
-  textTransform: "none",
-  fontWeight: 700,
-  color: COLORS.primaryLight,
-  borderColor: "#D8B4FE",
-};
-
-const btnSave = {
-  minWidth: 190,
-  minHeight: 42,
-  borderRadius: 1.5,
-  textTransform: "none",
-  fontWeight: 700,
-  backgroundColor: COLORS.primaryDark,
-  boxShadow: "none",
-  "&:hover": {
-    backgroundColor:
-      COLORS.primaryDark === "#4C1D95" ? "#3B176D" : COLORS.primaryDark,
-    boxShadow: "none",
-  },
-};

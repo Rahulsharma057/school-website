@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-import { useStudentsByClass } from "@/hooks/useStudent";
 import {
   Box,
   Button,
@@ -21,14 +20,20 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "react-toastify";
 
-import { getFeeStructures } from "@/services/feeStructureService";
+import { getFeeStructure, getFeeStructures } from "@/services/feeStructureService";
 import { assignFeeToStudent as assignFeeToStudentRaw } from "@/services/studentFeeService";
+import { useAcademicSessions } from "@/hooks/useAcademicSessions";
 import {
   useAssignFee,
   useBulkAssignFee,
+  useAssignableStudents,
 } from "@/hooks/fees/useStudentFee";
 
+const getSessionLabel = (session) =>
+  session?.displayName || session?.code || session?.name || "Untitled Session";
+
 export default function AssignFeeForm({ defaultStructureId }) {
+  const [academicSessionId, setAcademicSessionId] = useState("");
   const [structureId, setStructureId] = useState(
     defaultStructureId || ""
   );
@@ -39,15 +44,57 @@ export default function AssignFeeForm({ defaultStructureId }) {
   const [multiAssigning, setMultiAssigning] = useState(false);
   const queryClient = useQueryClient();
 
-  // Sync structureId when URL query parameter changes
+  // =========================
+  // ACADEMIC SESSION — defaults to whichever session is actually ACTIVE
+  // right now (same pattern used on admin/final-results etc.), so the
+  // dropdown always lands on something real instead of an empty/guessed
+  // value, and the Fee Structure list below is scoped to one session at
+  // a time instead of mixing every session's structures together.
+  // =========================
+
+  const { data: academicSessions = [] } = useAcademicSessions();
+  const activeSession = academicSessions.find((s) => s.isActive);
+
+  useEffect(() => {
+    if (!academicSessionId && activeSession?._id) {
+      setAcademicSessionId(activeSession._id);
+    }
+  }, [activeSession, academicSessionId]);
+
+  // If opened with a structureId already in the URL (from the Fee
+  // Structures table's "Assign" button), resolve that structure's own
+  // session instead of defaulting to the active one — otherwise a
+  // structure from a past session would never show up once the list
+  // below gets session-scoped.
+  const { data: defaultStructure } = useQuery({
+    queryKey: ["fee-structure-for-assign-default", defaultStructureId],
+    queryFn: async () => (await getFeeStructure(defaultStructureId))?.data?.data || null,
+    enabled: Boolean(defaultStructureId),
+  });
+
   useEffect(() => {
     if (defaultStructureId) {
       setStructureId(defaultStructureId);
     }
   }, [defaultStructureId]);
 
+  useEffect(() => {
+    const sessionOfDefault =
+      defaultStructure?.academicSession?._id || defaultStructure?.academicSession;
+    if (sessionOfDefault) {
+      setAcademicSessionId(sessionOfDefault);
+    }
+  }, [defaultStructure]);
+
+  const handleSessionChange = (event) => {
+    setAcademicSessionId(event.target.value);
+    setStructureId("");
+    setStudentId("");
+    setSelectedStudentIds([]);
+  };
+
   // =========================
-  // FEE STRUCTURES
+  // FEE STRUCTURES — scoped to the selected academic session
   // =========================
 
   const {
@@ -55,12 +102,13 @@ export default function AssignFeeForm({ defaultStructureId }) {
     isLoading: structuresLoading,
     isError: structuresError,
   } = useQuery({
-    queryKey: ["fee-structures-for-assign"],
+    queryKey: ["fee-structures-for-assign", academicSessionId],
     queryFn: async () => {
-      const response = await getFeeStructures();
+      const response = await getFeeStructures({ academicSession: academicSessionId });
 
       return response?.data?.data || [];
     },
+    enabled: Boolean(academicSessionId),
   });
 
   const structures = Array.isArray(structuresData)
@@ -82,33 +130,20 @@ export default function AssignFeeForm({ defaultStructureId }) {
   }, [structures, structureId]);
 
   // =========================
-  // CLASS / SECTION (from the selected structure's own scope — a
-  // section-specific structure must only ever list that section's
-  // students as assignable, in "single student" mode)
-  // =========================
-
-  const classId =
-    selectedStructure?.class?._id ||
-    (typeof selectedStructure?.class === "string"
-      ? selectedStructure.class
-      : null);
-
-  const sectionId =
-    selectedStructure?.section?._id ||
-    (typeof selectedStructure?.section === "string"
-      ? selectedStructure.section
-      : null);
-
-  // =========================
-  // STUDENTS
+  // STUDENTS — resolved server-side straight from the structure's own
+  // class/section/academicSession via StudentEnrollment (not the
+  // student's current-class pointer), so this list always agrees with
+  // what assignFeeToStudent/bulkAssignFeeToClass will actually accept.
+  // Already-assigned students are flagged, not hidden, so the admin can
+  // still see who's covered without picking them and hitting an error.
   // =========================
 
   const {
     data: studentsData,
     isLoading: studentsLoading,
-  } = useStudentsByClass(classId, { all: true, section: sectionId || undefined });
+  } = useAssignableStudents(structureId);
 
-  const studentsInClass = studentsData?.students || [];
+  const studentsInClass = studentsData || [];
 
   // =========================
   // MUTATIONS
@@ -185,6 +220,7 @@ export default function AssignFeeForm({ defaultStructureId }) {
       queryClient.invalidateQueries({ queryKey: ["class-fee-summary"] });
       queryClient.invalidateQueries({ queryKey: ["due-list"] });
       queryClient.invalidateQueries({ queryKey: ["fee-dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["assignable-students"] });
     }
 
     failures.forEach((f) => toast.error(`${f.name}: ${f.reason}`));
@@ -281,10 +317,38 @@ export default function AssignFeeForm({ defaultStructureId }) {
 
         <Grid container spacing={2} mb={3}>
           {/* =========================
+              ACADEMIC SESSION
+          ========================= */}
+
+          <Grid size={{ xs: 12, md: 4 }}>
+            <TextField
+              select
+              fullWidth
+              size="small"
+              label="Academic Session"
+              value={academicSessionId}
+              onChange={handleSessionChange}
+              disabled={pending}
+            >
+              {academicSessions.length === 0 && (
+                <MenuItem value="" disabled>
+                  No academic sessions found
+                </MenuItem>
+              )}
+              {academicSessions.map((session) => (
+                <MenuItem key={session._id} value={session._id}>
+                  {getSessionLabel(session)}
+                  {session.isActive ? " (Active)" : ""}
+                </MenuItem>
+              ))}
+            </TextField>
+          </Grid>
+
+          {/* =========================
               FEE STRUCTURE
           ========================= */}
 
-          <Grid size={{ xs: 12, md: 6 }}>
+          <Grid size={{ xs: 12, md: 4 }}>
             <TextField
               select
               fullWidth
@@ -292,17 +356,19 @@ export default function AssignFeeForm({ defaultStructureId }) {
               label="Fee Structure"
               value={structureId}
               onChange={handleStructureChange}
-              disabled={structuresLoading || pending}
+              disabled={!academicSessionId || structuresLoading || pending}
               error={structuresError}
               helperText={
                 structuresError
                   ? "Unable to load fee structures"
-                  : ""
+                  : !academicSessionId
+                    ? "Select an academic session first"
+                    : ""
               }
             >
               {structures.length === 0 && !structuresLoading ? (
                 <MenuItem disabled value="">
-                  No fee structures found
+                  No fee structures found for this session
                 </MenuItem>
               ) : (
                 structures.map((structure) => (
@@ -323,7 +389,7 @@ export default function AssignFeeForm({ defaultStructureId }) {
               ASSIGN MODE
           ========================= */}
 
-          <Grid size={{ xs: 12, md: 6 }}>
+          <Grid size={{ xs: 12, md: 4 }}>
             <TextField
               select
               fullWidth
@@ -377,10 +443,12 @@ export default function AssignFeeForm({ defaultStructureId }) {
                   <MenuItem
                     key={student._id}
                     value={student._id}
+                    disabled={student.alreadyAssigned}
                   >
                     {student.user?.name || "Unnamed Student"}
                     {" — "}
                     Roll #{student.rollNumber ?? "-"}
+                    {student.alreadyAssigned ? " (Already Assigned)" : ""}
                   </MenuItem>
                 ))}
               </TextField>
@@ -434,10 +502,16 @@ export default function AssignFeeForm({ defaultStructureId }) {
                 }}
               >
                 {studentsInClass.map((student) => (
-                  <MenuItem key={student._id} value={student._id}>
-                    <Checkbox checked={selectedStudentIds.indexOf(student._id) > -1} size="small" />
+                  <MenuItem key={student._id} value={student._id} disabled={student.alreadyAssigned}>
+                    <Checkbox
+                      checked={selectedStudentIds.indexOf(student._id) > -1}
+                      disabled={student.alreadyAssigned}
+                      size="small"
+                    />
                     <ListItemText
-                      primary={`${student.user?.name || "Unnamed Student"} — Roll #${student.rollNumber ?? "-"}`}
+                      primary={`${student.user?.name || "Unnamed Student"} — Roll #${student.rollNumber ?? "-"}${
+                        student.alreadyAssigned ? " (Already Assigned)" : ""
+                      }`}
                     />
                   </MenuItem>
                 ))}

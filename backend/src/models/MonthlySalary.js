@@ -44,6 +44,12 @@ const monthlySalarySchema = new mongoose.Schema(
     // workingDays entirely, so they never affect calculatedSalary).
     holidayDays: { type: Number, default: 0 },
 
+    // Weekly-off days within the salary month (e.g. Sundays) — was being
+    // computed at generate time but never saved, so it disappeared the
+    // next time this record was fetched (history/slip). Same treatment
+    // as holidayDays: display-only, already excluded from workingDays.
+    weekendDays: { type: Number, default: 0 },
+
     calculatedSalary: { type: Number, required: true }, // base, before adjustments
     totalDeductions: { type: Number, default: 0 },
     totalBonus: { type: Number, default: 0 },

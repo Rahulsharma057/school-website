@@ -1,39 +1,58 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+
 import {
   Box,
-  Typography,
-  Paper,
-  TextField,
   Button,
-  Select,
-  MenuItem,
-  Table,
-  TableHead,
-  TableBody,
-  TableRow,
-  TableCell,
-  Chip,
-  Stack,
-  Avatar,
+  CircularProgress,
   Dialog,
-  DialogTitle,
-  DialogContent,
   DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  IconButton,
+  InputAdornment,
   LinearProgress,
-  ToggleButtonGroup,
+  MenuItem,
+  Paper,
+  Select,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TablePagination,
+  TableRow,
+  TextField,
   ToggleButton,
+  ToggleButtonGroup,
+  Tooltip,
+  Typography,
 } from "@mui/material";
+
 import {
   PaidOutlined,
   AddCircleOutline,
   DownloadOutlined,
   EventNoteOutlined,
   ReceiptOutlined,
+  Close,
+  TuneOutlined,
+  PersonOutline,
+  AccountBalanceWalletOutlined,
+  PendingActions,
+  Search,
+  Groups,
+  HistoryOutlined,
+  ArrowBack,
 } from "@mui/icons-material";
+
 import { useRouter } from "next/navigation";
+
 import { useAllTeachers } from "@/hooks/useTeacher";
+
 import {
   useSetSalaryStructure,
   useCurrentSalaryStructure,
@@ -41,10 +60,152 @@ import {
   useAddPayment,
   useTeacherSalaryHistory,
 } from "@/hooks/useSalary";
+
 import { useLeaveQuota, useSetLeaveQuota } from "@/hooks/useLeaveQuota";
 import { useAddAdjustment, useAdjustments } from "@/hooks/useSalaryAdjustment";
 import { useExportSalary, useExportAttendance } from "@/hooks/useExport";
 import { useAuth } from "@/context/AuthContext";
+
+/* =========================================================
+   THEME — baaki ERP pages wali same theme
+========================================================= */
+
+const THEME = {
+  primary: "#6B12B7",
+  primarySoft: "rgba(107, 18, 183, 0.08)",
+  disabledBg: "#b0b3b8",
+  disabledText: "#e0e0e0",
+  divider: "#e5e7eb",
+  zebra: "#fafafa",
+  headerText: "#fff",
+  muted: "#6b7280",
+
+  success: "#1d9e75",
+  successSoft: "#e1f5ee",
+  successBorder: "#a9ddc9",
+  warning: "#854f0b",
+  warningSoft: "#faeeda",
+  warningBorder: "#f0d9a8",
+  danger: "#a32d2d",
+  dangerSoft: "#fcebeb",
+  info: "#185fa5",
+  infoSoft: "#e6f1fb",
+};
+
+const CONTROL_H = 32;
+
+const BTN_SX = {
+  height: `${CONTROL_H}px`,
+  minHeight: `${CONTROL_H}px`,
+  px: 1.5,
+  fontWeight: 500,
+  fontSize: "12.5px",
+  textTransform: "none",
+  boxShadow: "none",
+  borderRadius: "6px",
+  whiteSpace: "nowrap",
+};
+
+const ICON_SX = { fontSize: "16px", marginRight: "5px" };
+
+const CARD_SX = {
+  border: "1px solid",
+  borderColor: THEME.divider,
+  borderRadius: "8px",
+  overflow: "hidden",
+  bgcolor: "#fff",
+};
+
+const STRIP_SX = {
+  px: 2,
+  py: 1.25,
+  borderBottom: "1px solid",
+  borderColor: THEME.divider,
+  bgcolor: "#fcfcfd",
+};
+
+const TH_SX = {
+  bgcolor: THEME.primary,
+  color: THEME.headerText,
+  fontWeight: 600,
+  fontSize: "11.5px",
+  letterSpacing: "0.5px",
+  borderBottom: "none",
+  py: 1,
+  px: 1.5,
+  whiteSpace: "nowrap",
+};
+
+const TD_SX = {
+  fontSize: "12.5px",
+  borderBottom: "1px solid",
+  borderColor: THEME.divider,
+  py: 0.85,
+  px: 1.5,
+};
+
+const selectSx = {
+  height: `${CONTROL_H}px`,
+  bgcolor: "#fff",
+  borderRadius: "6px",
+  fontSize: "12.5px",
+
+  "& .MuiOutlinedInput-notchedOutline": { borderColor: THEME.divider },
+  "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: THEME.primary },
+  "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
+    borderColor: THEME.primary,
+    borderWidth: 1,
+  },
+
+  "& .MuiSelect-select": {
+    display: "flex",
+    alignItems: "center",
+    py: 0,
+    px: 1.25,
+    fontSize: "12.5px",
+  },
+};
+
+const FIELD_SX = {
+  "& .MuiInputBase-input": { fontSize: "13.5px" },
+  "& .MuiInputLabel-root": { fontSize: "13.5px" },
+  "& .MuiFormHelperText-root": { fontSize: "11.5px", marginLeft: "2px" },
+  "& label.Mui-focused": { color: THEME.primary },
+  "& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline": {
+    borderColor: THEME.primary,
+  },
+};
+
+const PRIMARY_BTN_SX = {
+  ...BTN_SX,
+  background: `${THEME.primary} !important`,
+  color: "#fff",
+  "&:hover": { background: `${THEME.primary} !important` },
+  "&.Mui-disabled": {
+    background: `${THEME.disabledBg} !important`,
+    color: THEME.disabledText,
+  },
+};
+
+const GHOST_BTN_SX = {
+  ...BTN_SX,
+  color: THEME.muted,
+  borderColor: THEME.divider,
+  bgcolor: "#fff",
+  "&:hover": {
+    borderColor: THEME.primary,
+    backgroundColor: THEME.primarySoft,
+    color: THEME.primary,
+  },
+  "&.Mui-disabled": {
+    borderColor: THEME.divider,
+    color: THEME.disabledBg,
+    bgcolor: "#fff",
+  },
+};
+
+const money = (n) => `₹${Number(n || 0).toLocaleString("en-IN")}`;
+
 
 const months = [
   "January",
@@ -61,45 +222,67 @@ const months = [
   "December",
 ];
 
-const statusColor = { PENDING: "warning", PARTIAL: "info", PAID: "success" };
+const STATUS_STYLE = {
+  PENDING: { bg: THEME.warningSoft, color: THEME.warning },
+  PARTIAL: { bg: THEME.infoSoft, color: THEME.info },
+  PAID: { bg: THEME.successSoft, color: THEME.success },
+};
+
 const currentYear = new Date().getFullYear();
+
+const PAGE_SIZE_OPTIONS = [10, 25, 50];
+
+const getTeacherUserId = (t) => t?.user?._id || "";
+const getTeacherName = (t) => t?.user?.name || "Unknown";
+const getTeacherEmail = (t) => t?.user?.email || "";
 
 export default function SalaryPage() {
   const router = useRouter();
   const { user } = useAuth();
+
   // Basic pay and yearly leave quota are compensation decisions — kept to
   // admin/principal (backend rejects these two routes for ACCOUNTANT too).
   // Running payroll itself (generate/pay/adjust) is open to accountant.
   const canSetCompensation = ["SUPER_ADMIN", "ADMIN", "PRINCIPAL"].includes(user?.role);
+
   const { data: teachers = [] } = useAllTeachers();
+
+  // teacherId = jis teacher par abhi kaam ho raha hai (dialog / history).
+  // Saare salary hooks isi id par chalte hain.
   const [teacherId, setTeacherId] = useState("");
+
   const [year, setYear] = useState(currentYear);
+  const [month, setMonth] = useState(new Date().getMonth() + 1);
+
+  const [search, setSearch] = useState("");
+
+  // history view — ek teacher ka payroll detail
+  const [historyFor, setHistoryFor] = useState(null);
 
   const { data: structure } = useCurrentSalaryStructure(teacherId);
   const { data: history = [] } = useTeacherSalaryHistory(teacherId);
   const { data: quota } = useLeaveQuota(teacherId, year);
 
-  const { mutate: setStructure, isPending: settingStructure } =
-    useSetSalaryStructure();
-  const { mutate: generateSalary, isPending: generating } =
-    useGenerateMonthlySalary();
+  const { mutate: setStructure, isPending: settingStructure } = useSetSalaryStructure();
+  const { mutate: generateSalary, isPending: generating } = useGenerateMonthlySalary();
   const { mutate: addPayment, isPending: paying } = useAddPayment();
   const { mutate: setQuota, isPending: settingQuota } = useSetLeaveQuota();
   const { mutate: addAdjustment, isPending: adjusting } = useAddAdjustment();
-  const { mutate: exportSalary, isPending: exportingSalary } =
-    useExportSalary();
-  const { mutate: exportAttendance, isPending: exportingAttendance } =
-    useExportAttendance();
+  const { mutate: exportSalary, isPending: exportingSalary } = useExportSalary();
+  const { mutate: exportAttendance, isPending: exportingAttendance } = useExportAttendance();
 
-  const [structureForm, setStructureForm] = useState({
+  /* ---- DIALOG STATE ---- */
+
+  // Salary Setup ab ek hi dialog — basic salary + joining date + leave quota
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [setupForm, setSetupForm] = useState({
     basicSalary: "",
     joiningDate: "",
+    totalPaidLeaves: "",
   });
-  const [genForm, setGenForm] = useState({
-    month: new Date().getMonth() + 1,
-    year: currentYear,
-  });
-  const [quotaInput, setQuotaInput] = useState("");
+
+  const [generateOpen, setGenerateOpen] = useState(false);
+  const [genForm, setGenForm] = useState({ month: new Date().getMonth() + 1, year: currentYear });
 
   const [payDialog, setPayDialog] = useState(null);
   const [payAmount, setPayAmount] = useState("");
@@ -112,27 +295,91 @@ export default function SalaryPage() {
 
   const { data: adjustments = [] } = useAdjustments(adjustDialog?._id);
 
-  const handleSetStructure = () => {
-    if (!teacherId || !structureForm.basicSalary || !structureForm.joiningDate)
-      return;
-    setStructure({
-      teacherId,
-      basicSalary: Number(structureForm.basicSalary),
-      joiningDate: structureForm.joiningDate,
+  const activeTeacher = useMemo(
+    () => teachers.find((t) => getTeacherUserId(t) === teacherId),
+    [teachers, teacherId],
+  );
+
+  // dialog khula ho aur structure/quota aa jaye to form prefill kar do
+  useEffect(() => {
+    if (!setupOpen) return;
+
+    setSetupForm({
+      basicSalary: structure?.basicSalary ? String(structure.basicSalary) : "",
+      joiningDate: structure?.joiningDate ? String(structure.joiningDate).slice(0, 10) : "",
+      totalPaidLeaves: quota?.totalPaidLeaves ? String(quota.totalPaidLeaves) : "",
     });
+  }, [setupOpen, structure, quota]);
+
+  /* ---- ROW ACTIONS ---- */
+
+  const openSetup = (t) => {
+    setTeacherId(getTeacherUserId(t));
+    setSetupForm({ basicSalary: "", joiningDate: "", totalPaidLeaves: "" });
+    setSetupOpen(true);
+  };
+
+  const openGenerate = (t) => {
+    setTeacherId(getTeacherUserId(t));
+    setGenForm({ month, year });
+    setGenerateOpen(true);
+  };
+
+  const openHistory = (t) => {
+    setTeacherId(getTeacherUserId(t));
+    setHistoryFor(t);
+  };
+
+  const closeHistory = () => {
+    setHistoryFor(null);
+  };
+
+  /* ---- SUBMITS ---- */
+
+  const handleSaveSetup = () => {
+    const id = teacherId;
+    if (!id) return;
+
+    const wantsStructure = setupForm.basicSalary && setupForm.joiningDate;
+    const wantsQuota = Boolean(setupForm.totalPaidLeaves);
+
+    if (!wantsStructure && !wantsQuota) return;
+
+    if (wantsQuota) {
+      setQuota({ teacherId: id, year, totalPaidLeaves: Number(setupForm.totalPaidLeaves) });
+    }
+
+    if (wantsStructure) {
+      setStructure(
+        {
+          teacherId: id,
+          basicSalary: Number(setupForm.basicSalary),
+          joiningDate: setupForm.joiningDate,
+        },
+        { onSuccess: () => setSetupOpen(false) },
+      );
+      return;
+    }
+
+    setSetupOpen(false);
   };
 
   const handleGenerate = () => {
     if (!teacherId) return;
-    generateSalary({
-      teacherId,
-      month: Number(genForm.month),
-      year: Number(genForm.year),
-    });
+
+    generateSalary(
+      {
+        teacherId,
+        month: Number(genForm.month),
+        year: Number(genForm.year),
+      },
+      { onSuccess: () => setGenerateOpen(false) },
+    );
   };
 
   const handlePaySubmit = () => {
     if (!payDialog || !payAmount) return;
+
     addPayment(
       { id: payDialog._id, data: { amount: Number(payAmount), note: payNote } },
       {
@@ -145,626 +392,1463 @@ export default function SalaryPage() {
     );
   };
 
-  const handleSetQuota = () => {
-    if (!teacherId || !quotaInput) return;
-    setQuota({ teacherId, year, totalPaidLeaves: Number(quotaInput) });
-  };
-
   const handleAddAdjustment = () => {
     if (!adjustDialog || !adjustAmount || !adjustReason) return;
+
     addAdjustment({
       monthlySalaryId: adjustDialog._id,
       type: adjustType,
       amount: Number(adjustAmount),
       reason: adjustReason,
     });
+
     setAdjustAmount("");
     setAdjustReason("");
   };
 
-  return (
-    <Box
-      sx={{
-        p: { xs: 2, md: 4 },
-        backgroundColor: "#f8fafc",
-        minHeight: "100vh",
-      }}
-    >
-      <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mb: 3 }}>
-        <Avatar
-          sx={{ bgcolor: "#dcfce7", color: "#16a34a", width: 44, height: 44 }}
+  /* ---- TEACHER LIST ---- */
+
+  const filteredTeachers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const withUser = teachers.filter((t) => getTeacherUserId(t));
+
+    if (!q) return withUser;
+
+    return withUser.filter(
+      (t) =>
+        getTeacherName(t).toLowerCase().includes(q) ||
+        getTeacherEmail(t).toLowerCase().includes(q),
+    );
+  }, [teachers, search]);
+
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
+
+  useEffect(() => {
+    setPage(0);
+  }, [search, teachers.length]);
+
+  const pagedTeachers = useMemo(() => {
+    const start = page * rowsPerPage;
+    return filteredTeachers.slice(start, start + rowsPerPage);
+  }, [filteredTeachers, page, rowsPerPage]);
+
+  /* ---- HISTORY SUMMARY ---- */
+
+  const pendingDue = useMemo(
+    () =>
+      history.reduce(
+        (sum, h) => sum + Math.max((h.netSalary ?? h.calculatedSalary) - h.paidAmount, 0),
+        0,
+      ),
+    [history],
+  );
+
+  const quotaPercent = quota?.totalPaidLeaves
+    ? Math.min((quota.usedPaidLeaves / quota.totalPaidLeaves) * 100, 100)
+    : 0;
+
+  const yearOptions = [currentYear - 1, currentYear, currentYear + 1];
+
+  /* =====================================================
+     HISTORY VIEW — ek teacher ka payroll
+  ===================================================== */
+
+  if (historyFor) {
+    return (
+      <Box sx={{ width: "100%", px: { xs: 1.5, sm: 2, md: 2.5 }, py: 0 }}>
+        {/* SUMMARY */}
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: {
+              xs: "repeat(2, minmax(0, 1fr))",
+              md: "repeat(4, minmax(0, 1fr))",
+            },
+            gap: 1,
+            mb: 1.25,
+          }}
         >
-          <PaidOutlined />
-        </Avatar>
-        <Box>
-          <Typography variant="h5" sx={{ fontWeight: 700, color: "#1e293b" }}>
-            Teacher Salary & Leave
-          </Typography>
-          <Typography variant="body2" sx={{ color: "#64748b" }}>
-            Manage salary, leave quota, and payroll
-          </Typography>
-        </Box>
-      </Stack>
-
-      {/* Teacher + Year selector */}
-      <Paper
-        elevation={0}
-        sx={{ p: 3, mb: 3, border: "1px solid #e2e8f0", borderRadius: 3 }}
-      >
-        <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
-          <Select
-            size="small"
-            displayEmpty
-            value={teacherId}
-            onChange={(e) => setTeacherId(e.target.value)}
-            sx={{ minWidth: 280 }}
-          >
-            <MenuItem value="" disabled>
-              Select Teacher
-            </MenuItem>
-            {/* FIX: `t` here is a TeacherProfile (from GET /teachers) —
-                it has no direct `.name`/`.email` (those live on the
-                populated `.user`), so every item rendered blank. Worse,
-                `value={t._id}` sent the TeacherProfile's own id, but
-                every salary model (SalaryStructure/MonthlySalary/
-                LeaveQuota) stores `teacher` as a ref to User, not
-                TeacherProfile — so even a correctly-identified
-                selection would have saved/queried salary data against
-                the wrong id entirely. */}
-            {teachers.map((t) => (
-              <MenuItem key={t.user?._id || t._id} value={t.user?._id || ""} disabled={!t.user?._id}>
-                {t.user?.name || "Unknown"} ({t.user?.email || "no email"})
-              </MenuItem>
-            ))}
-          </Select>
-          <TextField
-            size="small"
-            type="number"
-            label="Year"
-            value={year}
-            onChange={(e) => setYear(Number(e.target.value))}
-            sx={{ width: 120 }}
+          <SummaryCard
+            icon={<AccountBalanceWalletOutlined />}
+            label="Basic salary"
+            value={structure ? money(structure.basicSalary) : "--"}
+            hint={
+              structure?.joiningDate
+                ? `Joined ${new Date(structure.joiningDate).toLocaleDateString("en-IN")}`
+                : "Not set yet"
+            }
+            color={THEME.primary}
+            bg={THEME.primarySoft}
           />
-        </Stack>
-      </Paper>
 
-      {teacherId && (
-        <>
-          {/* Salary Structure */}
-          <Paper
-            elevation={0}
-            sx={{ p: 3, mb: 3, border: "1px solid #e2e8f0", borderRadius: 3 }}
+          <SummaryCard
+            icon={<EventNoteOutlined />}
+            label={`Paid leave ${year}`}
+            value={quota ? `${quota.usedPaidLeaves}/${quota.totalPaidLeaves}` : "--"}
+            hint={quota ? `${Math.round(quotaPercent)}% used` : "Quota not set"}
+            color={THEME.info}
+            bg={THEME.infoSoft}
+          />
+
+          <SummaryCard
+            icon={<PaidOutlined />}
+            label="Salary records"
+            value={history.length}
+            hint="generated months"
+            color={THEME.success}
+            bg={THEME.successSoft}
+          />
+
+          <SummaryCard
+            icon={<PendingActions />}
+            label="Pending dues"
+            value={money(pendingDue)}
+            hint="across all months"
+            color={THEME.warning}
+            bg={THEME.warningSoft}
+          />
+        </Box>
+
+        <Paper elevation={0} sx={{ ...CARD_SX, mb: 2 }}>
+          {/* HEADER — back + title + actions */}
+          <Stack
+            direction={{ xs: "column", md: "row" }}
+            justifyContent="space-between"
+            alignItems={{ xs: "stretch", md: "center" }}
+            spacing={1}
+            sx={STRIP_SX}
           >
-            <Typography
-              variant="subtitle2"
-              sx={{ fontWeight: 700, color: "#334155", mb: 1 }}
-            >
-              Salary Structure
-            </Typography>
-            {structure ? (
-              <Box
-                sx={{
-                  mb: 2,
-                  p: 2,
-                  backgroundColor: "#f0fdf4",
-                  borderRadius: 2,
-                }}
-              >
-                <Typography variant="body2">
-                  Current Basic Salary: <b>₹{structure.basicSalary}</b> |
-                  Joining Date:{" "}
-                  {new Date(structure.joiningDate).toLocaleDateString("en-IN")}
-                </Typography>
-              </Box>
-            ) : (
-              <Typography variant="body2" sx={{ color: "#94a3b8", mb: 2 }}>
-                No salary structure set yet.
-              </Typography>
-            )}
-            {canSetCompensation && (
-              <Stack
-                direction={{ xs: "column", sm: "row" }}
-                spacing={2}
-                alignItems={{ sm: "center" }}
-              >
-                <TextField
-                  label="Basic Salary (₹)"
+            <Stack direction="row" alignItems="center" spacing={1} sx={{ minWidth: 0 }}>
+              <Tooltip title="Back to teachers">
+                <IconButton
                   size="small"
-                  type="number"
-                  value={structureForm.basicSalary}
-                  onChange={(e) =>
-                    setStructureForm({
-                      ...structureForm,
-                      basicSalary: e.target.value,
-                    })
-                  }
-                />
-                <TextField
-                  label="Joining Date"
-                  size="small"
-                  type="date"
-                  InputLabelProps={{ shrink: true }}
-                  value={structureForm.joiningDate}
-                  onChange={(e) =>
-                    setStructureForm({
-                      ...structureForm,
-                      joiningDate: e.target.value,
-                    })
-                  }
-                />
-                <Button
-                  variant="contained"
-                  onClick={handleSetStructure}
-                  disabled={settingStructure}
-                  sx={{ textTransform: "none", fontWeight: 600, borderRadius: 2 }}
+                  onClick={closeHistory}
+                  sx={{
+                    width: CONTROL_H,
+                    height: CONTROL_H,
+                    flexShrink: 0,
+                    border: "1px solid",
+                    borderColor: THEME.divider,
+                    borderRadius: "6px",
+                    color: THEME.muted,
+                    bgcolor: "#fff",
+                    "&:hover": {
+                      color: THEME.primary,
+                      bgcolor: THEME.primarySoft,
+                      borderColor: THEME.primary,
+                    },
+                  }}
                 >
-                  {settingStructure ? "Saving..." : "Update Structure"}
-                </Button>
-              </Stack>
-            )}
-          </Paper>
+                  <ArrowBack sx={{ fontSize: "17px" }} />
+                </IconButton>
+              </Tooltip>
 
-          {/* Leave Quota */}
-          <Paper
-            elevation={0}
-            sx={{ p: 3, mb: 3, border: "1px solid #e2e8f0", borderRadius: 3 }}
-          >
+              <Box sx={{ minWidth: 0 }}>
+                <Typography
+                  noWrap
+                  sx={{ fontSize: "15px", fontWeight: 600, color: "#111", lineHeight: 1.3 }}
+                >
+                  {getTeacherName(historyFor)}
+                </Typography>
+
+                <Stack direction="row" alignItems="center" spacing={0.75} sx={{ mt: 0.25 }}>
+                  <Typography noWrap sx={{ fontSize: "11.5px", color: THEME.muted }}>
+                    {getTeacherEmail(historyFor) || "--"}
+                  </Typography>
+
+                  <Dot />
+
+                  <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>{year}</Typography>
+
+                  {!structure && (
+                    <>
+                      <Dot />
+                      <Typography
+                        sx={{ fontSize: "11.5px", color: THEME.warning, fontWeight: 500 }}
+                      >
+                        structure not set
+                      </Typography>
+                    </>
+                  )}
+                </Stack>
+              </Box>
+            </Stack>
+
             <Stack
               direction="row"
+              spacing={0.75}
               alignItems="center"
-              spacing={1}
-              sx={{ mb: 1 }}
+              flexWrap="wrap"
+              rowGap={0.75}
+              sx={{ flexShrink: 0 }}
             >
-              <EventNoteOutlined sx={{ color: "#64748b" }} fontSize="small" />
-              <Typography
-                variant="subtitle2"
-                sx={{ fontWeight: 700, color: "#334155" }}
+              {canSetCompensation && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="inherit"
+                  onClick={() => openSetup(historyFor)}
+                  sx={{ ...GHOST_BTN_SX, minWidth: 132 }}
+                >
+                  <TuneOutlined sx={ICON_SX} />
+                  Salary Setup
+                </Button>
+              )}
+
+              <Button
+                size="small"
+                variant="contained"
+                color="inherit"
+                onClick={() => openGenerate(historyFor)}
+                disabled={!structure}
+                sx={{ ...PRIMARY_BTN_SX, minWidth: 148 }}
               >
-                Paid Leave Quota ({year})
-              </Typography>
+                <AddCircleOutline sx={ICON_SX} />
+                Generate Salary
+              </Button>
             </Stack>
-            {quota && (
-              <Box
+          </Stack>
+
+          {/* LEAVE QUOTA BAR */}
+          {quota?.totalPaidLeaves ? (
+            <Box
+              sx={{
+                px: 2,
+                py: 1,
+                borderBottom: "1px solid",
+                borderColor: THEME.divider,
+                bgcolor: THEME.zebra,
+              }}
+            >
+              <Stack
+                direction="row"
+                alignItems="center"
+                justifyContent="space-between"
+                spacing={1}
+                sx={{ mb: 0.5 }}
+              >
+                <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
+                  Paid leave used — {quota.usedPaidLeaves} of {quota.totalPaidLeaves}
+                </Typography>
+
+                <Typography sx={{ fontSize: "11.5px", fontWeight: 600, color: THEME.primary }}>
+                  {Math.round(quotaPercent)}%
+                </Typography>
+              </Stack>
+
+              <LinearProgress
+                variant="determinate"
+                value={quotaPercent}
                 sx={{
-                  mb: 2,
-                  p: 2,
-                  backgroundColor: "#eff6ff",
+                  height: 3,
                   borderRadius: 2,
+                  bgcolor: THEME.primarySoft,
+                  "& .MuiLinearProgress-bar": { bgcolor: THEME.primary, borderRadius: 2 },
+                }}
+              />
+            </Box>
+          ) : null}
+
+          {history.length === 0 ? (
+            <StatePanel
+              icon={<PaidOutlined />}
+              title="No salary records yet"
+              description={
+                structure
+                  ? "Use Generate Salary to create a monthly salary record."
+                  : "Set the salary structure first, then generate a monthly salary."
+              }
+            />
+          ) : (
+            <TableContainer
+              sx={{
+                width: "100%",
+                overflowX: "auto",
+                "&::-webkit-scrollbar": { width: 6, height: 6 },
+                "&::-webkit-scrollbar-thumb": { bgcolor: THEME.divider, borderRadius: 10 },
+              }}
+            >
+              <Table size="small" sx={{ width: "100%", minWidth: 1020 }}>
+                <TableHead>
+                  <TableRow>
+                    <TableCell sx={{ ...TH_SX, minWidth: 130 }}>MONTH</TableCell>
+                    <TableCell align="center" sx={{ ...TH_SX, width: 120 }}>
+                      P / H / A
+                    </TableCell>
+                    <TableCell align="center" sx={{ ...TH_SX, width: 110 }}>
+                      PL / UL
+                    </TableCell>
+                    <TableCell align="center" sx={{ ...TH_SX, width: 130 }}>
+                      W / HOL / WO
+                    </TableCell>
+                    <TableCell align="right" sx={{ ...TH_SX, width: 110 }}>
+                      BASE
+                    </TableCell>
+                    <TableCell align="right" sx={{ ...TH_SX, width: 130 }}>
+                      NET SALARY
+                    </TableCell>
+                    <TableCell sx={{ ...TH_SX, width: 150 }}>PAID</TableCell>
+                    <TableCell align="center" sx={{ ...TH_SX, width: 100 }}>
+                      STATUS
+                    </TableCell>
+                    <TableCell align="center" sx={{ ...TH_SX, width: 150 }}>
+                      ACTION
+                    </TableCell>
+                  </TableRow>
+                </TableHead>
+
+                <TableBody>
+                  {history.map((h, index) => {
+                    const net = h.netSalary ?? h.calculatedSalary;
+                    const paidPercent = net ? Math.min((h.paidAmount / net) * 100, 100) : 0;
+                    const statusStyle = STATUS_STYLE[h.status] || STATUS_STYLE.PENDING;
+
+                    return (
+                      <TableRow
+                        key={h._id}
+                        sx={{
+                          bgcolor: index % 2 === 1 ? THEME.zebra : "#fff",
+                          "&:hover": { bgcolor: THEME.primarySoft },
+                          "&:last-child td": { borderBottom: 0 },
+                        }}
+                      >
+                        <TableCell sx={{ ...TD_SX, fontWeight: 500, color: "#111" }}>
+                          {months[h.month - 1]} {h.year}
+                        </TableCell>
+
+                        <TableCell align="center" sx={{ ...TD_SX, color: THEME.muted }}>
+                          {h.presentDays} / {h.halfDays} / {h.absentDays}
+                        </TableCell>
+
+                        <TableCell align="center" sx={{ ...TD_SX, color: THEME.muted }}>
+                          {h.paidLeaveDays} / {h.unpaidLeaveDays}
+                        </TableCell>
+
+                        <TableCell align="center" sx={{ ...TD_SX, color: THEME.muted }}>
+                          {h.workingDays} / {h.holidayDays ?? 0} / {h.weekendDays ?? 0}
+                        </TableCell>
+
+                        <TableCell align="right" sx={{ ...TD_SX, color: THEME.muted }}>
+                          {money(h.calculatedSalary)}
+                        </TableCell>
+
+                        <TableCell align="right" sx={TD_SX}>
+                          <Typography sx={{ fontSize: "13px", fontWeight: 600, color: "#111" }}>
+                            {money(net)}
+                          </Typography>
+
+                          {(h.totalDeductions > 0 || h.totalBonus > 0) && (
+                            <Typography sx={{ fontSize: "10.5px", color: THEME.muted }}>
+                              {h.totalDeductions > 0 && `-${money(h.totalDeductions)} `}
+                              {h.totalBonus > 0 && `+${money(h.totalBonus)}`}
+                            </Typography>
+                          )}
+                        </TableCell>
+
+                        <TableCell sx={TD_SX}>
+                          <Typography sx={{ fontSize: "12.5px", color: "#111" }}>
+                            {money(h.paidAmount)}
+                          </Typography>
+
+                          <LinearProgress
+                            variant="determinate"
+                            value={paidPercent}
+                            sx={{
+                              mt: 0.4,
+                              height: 3,
+                              borderRadius: 2,
+                              bgcolor: THEME.divider,
+                              "& .MuiLinearProgress-bar": {
+                                bgcolor: paidPercent >= 100 ? THEME.success : THEME.primary,
+                                borderRadius: 2,
+                              },
+                            }}
+                          />
+                        </TableCell>
+
+                        <TableCell align="center" sx={TD_SX}>
+                          <Tag label={h.status} bg={statusStyle.bg} color={statusStyle.color} />
+                        </TableCell>
+
+                        <TableCell align="center" sx={TD_SX}>
+                          <Stack direction="row" spacing={0.5} justifyContent="center">
+                            <Tooltip title="Salary slip">
+                              <IconButton
+                                size="small"
+                                onClick={() =>
+                                  router.push(
+                                    `/admin/salary/slip?teacherId=${teacherId}&month=${h.month}&year=${h.year}`,
+                                  )
+                                }
+                                sx={{
+                                  color: THEME.primary,
+                                  "&:hover": { bgcolor: THEME.primarySoft },
+                                }}
+                              >
+                                <ReceiptOutlined sx={{ fontSize: "17px" }} />
+                              </IconButton>
+                            </Tooltip>
+
+                            <Tooltip title="Adjust (bonus / deduction)">
+                              <IconButton
+                                size="small"
+                                onClick={() => setAdjustDialog(h)}
+                                sx={{
+                                  color: THEME.muted,
+                                  "&:hover": {
+                                    bgcolor: THEME.primarySoft,
+                                    color: THEME.primary,
+                                  },
+                                }}
+                              >
+                                <TuneOutlined sx={{ fontSize: "17px" }} />
+                              </IconButton>
+                            </Tooltip>
+
+                            <Tooltip
+                              title={h.status === "PAID" ? "Already fully paid" : "Add payment"}
+                            >
+                              <span>
+                                <IconButton
+                                  size="small"
+                                  disabled={h.status === "PAID"}
+                                  onClick={() => setPayDialog(h)}
+                                  sx={{
+                                    color: THEME.success,
+                                    "&:hover": { bgcolor: THEME.successSoft },
+                                  }}
+                                >
+                                  <PaidOutlined sx={{ fontSize: "17px" }} />
+                                </IconButton>
+                              </span>
+                            </Tooltip>
+                          </Stack>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+        </Paper>
+
+        {renderDialogs()}
+      </Box>
+    );
+  }
+
+  /* =====================================================
+     TEACHERS LIST — default view
+  ===================================================== */
+
+  function renderDialogs() {
+    return (
+      <>
+        {/* ============ SALARY SETUP (structure + leave quota) ============ */}
+        <Dialog
+          open={setupOpen}
+          onClose={() => !settingStructure && !settingQuota && setSetupOpen(false)}
+          fullWidth
+          maxWidth="xs"
+          PaperProps={{ sx: { borderRadius: "8px" } }}
+        >
+          <DialogTitle sx={{ pb: 1, pt: 2 }}>
+            <Stack direction="row" alignItems="flex-start" spacing={1}>
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Typography sx={{ fontSize: "16px", fontWeight: 600, color: "#111" }}>
+                  Salary Setup
+                </Typography>
+
+                <Typography noWrap sx={{ fontSize: "12.5px", color: THEME.muted }}>
+                  {activeTeacher ? getTeacherName(activeTeacher) : "Teacher"} · {year}
+                </Typography>
+              </Box>
+
+              <IconButton
+                size="small"
+                onClick={() => setSetupOpen(false)}
+                disabled={settingStructure || settingQuota}
+                sx={{ mt: -0.5 }}
+              >
+                <Close sx={{ fontSize: "18px" }} />
+              </IconButton>
+            </Stack>
+          </DialogTitle>
+
+          <Divider sx={{ borderColor: THEME.divider }} />
+
+          <DialogContent sx={{ pt: 2.5 }}>
+            <Stack spacing={2}>
+              <Typography
+                sx={{
+                  fontSize: "10.5px",
+                  fontWeight: 600,
+                  color: THEME.muted,
+                  letterSpacing: "0.4px",
+                  textTransform: "uppercase",
                 }}
               >
-                <Typography variant="body2">
-                  Used: <b>{quota.usedPaidLeaves}</b> /{" "}
-                  <b>{quota.totalPaidLeaves}</b> paid leaves
-                </Typography>
-                <LinearProgress
-                  variant="determinate"
-                  value={Math.min(
-                    (quota.usedPaidLeaves / quota.totalPaidLeaves) * 100,
-                    100,
-                  )}
-                  sx={{ mt: 1, height: 6, borderRadius: 3 }}
-                />
-              </Box>
-            )}
-            {canSetCompensation && (
-              <Stack direction="row" spacing={2} alignItems="center">
-                <TextField
-                  label="Total Paid Leaves / Year"
-                  size="small"
-                  type="number"
-                  value={quotaInput}
-                  onChange={(e) => setQuotaInput(e.target.value)}
-                  sx={{ width: 220 }}
-                />
-                <Button
-                  variant="contained"
-                  onClick={handleSetQuota}
-                  disabled={settingQuota}
-                  sx={{ textTransform: "none", fontWeight: 600, borderRadius: 2 }}
-                >
-                  {settingQuota ? "Saving..." : "Set Quota"}
-                </Button>
-              </Stack>
-            )}
-          </Paper>
+                Salary structure
+              </Typography>
 
-          {/* Generate Monthly Salary */}
-          <Paper
-            elevation={0}
-            sx={{ p: 3, mb: 3, border: "1px solid #e2e8f0", borderRadius: 3 }}
-          >
-            <Typography
-              variant="subtitle2"
-              sx={{ fontWeight: 700, color: "#334155", mb: 2 }}
-            >
-              Generate Monthly Salary
-            </Typography>
-            <Stack
-              direction={{ xs: "column", sm: "row" }}
-              spacing={2}
-              alignItems={{ sm: "center" }}
-            >
-              <Select
+              <TextField
+                label="Basic Salary (₹)"
                 size="small"
-                value={genForm.month}
-                onChange={(e) =>
-                  setGenForm({ ...genForm, month: e.target.value })
-                }
+                type="number"
+                fullWidth
+                value={setupForm.basicSalary}
+                onChange={(e) => setSetupForm({ ...setupForm, basicSalary: e.target.value })}
+                sx={FIELD_SX}
+              />
+
+              <TextField
+                label="Joining Date"
+                size="small"
+                type="date"
+                fullWidth
+                InputLabelProps={{ shrink: true }}
+                value={setupForm.joiningDate}
+                onChange={(e) => setSetupForm({ ...setupForm, joiningDate: e.target.value })}
+                helperText="Per-day salary isi se calculate hoti hai"
+                sx={FIELD_SX}
+              />
+
+              <Divider sx={{ borderColor: THEME.divider }} />
+
+              <Typography
+                sx={{
+                  fontSize: "10.5px",
+                  fontWeight: 600,
+                  color: THEME.muted,
+                  letterSpacing: "0.4px",
+                  textTransform: "uppercase",
+                }}
               >
-                {months.map((m, i) => (
-                  <MenuItem key={i + 1} value={i + 1}>
-                    {m}
-                  </MenuItem>
-                ))}
-              </Select>
+                Paid leave quota ({year})
+              </Typography>
+
+              {quota && (
+                <Box
+                  sx={{
+                    px: 1.5,
+                    py: 1,
+                    borderRadius: "6px",
+                    bgcolor: THEME.zebra,
+                    border: "1px solid",
+                    borderColor: THEME.divider,
+                  }}
+                >
+                  <Typography sx={{ fontSize: "12px", color: THEME.muted }}>
+                    Abhi tak use hue: <b>{quota.usedPaidLeaves}</b> / {quota.totalPaidLeaves}
+                  </Typography>
+                </Box>
+              )}
+
+              <TextField
+                label="Total Paid Leaves / Year"
+                size="small"
+                type="number"
+                fullWidth
+                value={setupForm.totalPaidLeaves}
+                onChange={(e) =>
+                  setSetupForm({ ...setupForm, totalPaidLeaves: e.target.value })
+                }
+                sx={FIELD_SX}
+              />
+            </Stack>
+          </DialogContent>
+
+          <Divider sx={{ borderColor: THEME.divider }} />
+
+          <DialogActions sx={{ px: 2.5, py: 1.5 }}>
+            <Button
+              onClick={() => setSetupOpen(false)}
+              disabled={settingStructure || settingQuota}
+              sx={{ ...BTN_SX, color: THEME.muted }}
+            >
+              Cancel
+            </Button>
+
+            <Button
+              variant="contained"
+              color="inherit"
+              onClick={handleSaveSetup}
+              disabled={
+                settingStructure ||
+                settingQuota ||
+                (!(setupForm.basicSalary && setupForm.joiningDate) &&
+                  !setupForm.totalPaidLeaves)
+              }
+              sx={{ ...PRIMARY_BTN_SX, minWidth: 130 }}
+            >
+              {settingStructure || settingQuota ? "Saving..." : "Save Setup"}
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* ============ GENERATE SALARY ============ */}
+        <Dialog
+          open={generateOpen}
+          onClose={() => !generating && setGenerateOpen(false)}
+          fullWidth
+          maxWidth="xs"
+          PaperProps={{ sx: { borderRadius: "8px" } }}
+        >
+          <DialogTitle sx={{ pb: 1, pt: 2 }}>
+            <Stack direction="row" alignItems="flex-start" spacing={1}>
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Typography sx={{ fontSize: "16px", fontWeight: 600, color: "#111" }}>
+                  Generate Monthly Salary
+                </Typography>
+
+                <Typography noWrap sx={{ fontSize: "12.5px", color: THEME.muted }}>
+                  {activeTeacher ? getTeacherName(activeTeacher) : "Teacher"}
+                </Typography>
+              </Box>
+
+              <IconButton
+                size="small"
+                onClick={() => setGenerateOpen(false)}
+                disabled={generating}
+                sx={{ mt: -0.5 }}
+              >
+                <Close sx={{ fontSize: "18px" }} />
+              </IconButton>
+            </Stack>
+          </DialogTitle>
+
+          <Divider sx={{ borderColor: THEME.divider }} />
+
+          <DialogContent sx={{ pt: 2.5 }}>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+              <Box sx={{ flex: 1 }}>
+                <Typography
+                  sx={{ fontSize: "12.5px", fontWeight: 600, mb: 0.5, color: "#111" }}
+                >
+                  Month
+                </Typography>
+
+                <Select
+                  fullWidth
+                  size="small"
+                  value={genForm.month}
+                  onChange={(e) => setGenForm({ ...genForm, month: e.target.value })}
+                  sx={{ fontSize: "13.5px" }}
+                >
+                  {months.map((m, i) => (
+                    <MenuItem key={i + 1} value={i + 1} sx={{ fontSize: "13px" }}>
+                      {m}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </Box>
+
               <TextField
                 size="small"
                 type="number"
                 label="Year"
                 value={genForm.year}
-                onChange={(e) =>
-                  setGenForm({ ...genForm, year: e.target.value })
-                }
-                sx={{ width: 120 }}
+                onChange={(e) => setGenForm({ ...genForm, year: e.target.value })}
+                sx={{ ...FIELD_SX, width: { xs: "100%", sm: 120 } }}
               />
-              <Button
-                variant="contained"
-                startIcon={<AddCircleOutline />}
-                onClick={handleGenerate}
-                disabled={generating || !structure}
-                sx={{ textTransform: "none", fontWeight: 600, borderRadius: 2 }}
-              >
-                {generating ? "Generating..." : "Generate Salary"}
-              </Button>
             </Stack>
+
             {!structure && (
-              <Typography
-                variant="caption"
-                sx={{ color: "#dc2626", mt: 1, display: "block" }}
-              >
-                Set salary structure first before generating.
+              <Typography sx={{ mt: 1.5, fontSize: "11.5px", color: THEME.danger }}>
+                Salary structure set karein, tabhi salary generate hogi.
               </Typography>
             )}
-          </Paper>
+          </DialogContent>
 
-          {/* Export Buttons */}
-          <Paper
-            elevation={0}
-            sx={{ p: 3, mb: 3, border: "1px solid #e2e8f0", borderRadius: 3 }}
-          >
-            <Typography
-              variant="subtitle2"
-              sx={{ fontWeight: 700, color: "#334155", mb: 2 }}
+          <Divider sx={{ borderColor: THEME.divider }} />
+
+          <DialogActions sx={{ px: 2.5, py: 1.5 }}>
+            <Button
+              onClick={() => setGenerateOpen(false)}
+              disabled={generating}
+              sx={{ ...BTN_SX, color: THEME.muted }}
             >
-              Export Reports
-            </Typography>
-            <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
-              <Button
-                variant="outlined"
-                startIcon={<DownloadOutlined />}
-                onClick={() =>
-                  exportAttendance({
-                    teacherId,
-                    month: genForm.month,
-                    year: genForm.year,
-                  })
-                }
-                disabled={exportingAttendance}
-                sx={{ textTransform: "none", fontWeight: 600, borderRadius: 2 }}
+              Cancel
+            </Button>
+
+            <Button
+              variant="contained"
+              color="inherit"
+              onClick={handleGenerate}
+              disabled={generating || !structure}
+              sx={{ ...PRIMARY_BTN_SX, minWidth: 148 }}
+            >
+              <AddCircleOutline sx={ICON_SX} />
+              {generating ? "Generating..." : "Generate Salary"}
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* ============ PAYMENT ============ */}
+        <Dialog
+          open={!!payDialog}
+          onClose={() => !paying && setPayDialog(null)}
+          fullWidth
+          maxWidth="xs"
+          PaperProps={{ sx: { borderRadius: "8px" } }}
+        >
+          <DialogTitle sx={{ pb: 1, pt: 2 }}>
+            <Stack direction="row" alignItems="flex-start" spacing={1}>
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Typography sx={{ fontSize: "16px", fontWeight: 600, color: "#111" }}>
+                  Add Payment
+                </Typography>
+
+                <Typography sx={{ fontSize: "12.5px", color: THEME.muted }}>
+                  {payDialog ? `${months[payDialog.month - 1]} ${payDialog.year}` : ""}
+                </Typography>
+              </Box>
+
+              <IconButton
+                size="small"
+                onClick={() => setPayDialog(null)}
+                disabled={paying}
+                sx={{ mt: -0.5 }}
               >
-                {exportingAttendance
-                  ? "Exporting..."
-                  : `Export Attendance (${months[genForm.month - 1]})`}
-              </Button>
-              <Button
-                variant="outlined"
-                startIcon={<DownloadOutlined />}
-                onClick={() => exportSalary({ teacherId, year })}
-                disabled={exportingSalary}
-                sx={{ textTransform: "none", fontWeight: 600, borderRadius: 2 }}
-              >
-                {exportingSalary ? "Exporting..." : `Export Salary (${year})`}
-              </Button>
+                <Close sx={{ fontSize: "18px" }} />
+              </IconButton>
             </Stack>
-          </Paper>
+          </DialogTitle>
 
-          {/* Salary History */}
-          <Paper
-            elevation={0}
-            sx={{
-              border: "1px solid #e2e8f0",
-              borderRadius: 3,
-              overflow: "hidden",
-            }}
-          >
-            <Box sx={{ p: 3 }}>
-              <Typography
-                variant="subtitle1"
-                sx={{ fontWeight: 700, color: "#1e293b" }}
-              >
-                Salary History
-              </Typography>
-            </Box>
-            <Table>
-              <TableHead>
-                <TableRow sx={{ backgroundColor: "#f8fafc" }}>
-                  <TableCell sx={{ fontWeight: 700, color: "#475569" }}>
-                    Month
-                  </TableCell>
-                  <TableCell sx={{ fontWeight: 700, color: "#475569" }}>
-                    Present/Half/Leave
-                  </TableCell>
-                  <TableCell sx={{ fontWeight: 700, color: "#475569" }}>
-                    Working/Holiday Days
-                  </TableCell>
-                  <TableCell sx={{ fontWeight: 700, color: "#475569" }}>
-                    Base Amount
-                  </TableCell>
-                  <TableCell sx={{ fontWeight: 700, color: "#475569" }}>
-                    Net Salary
-                  </TableCell>
-                  <TableCell sx={{ fontWeight: 700, color: "#475569" }}>
-                    Paid
-                  </TableCell>
-                  <TableCell sx={{ fontWeight: 700, color: "#475569" }}>
-                    Status
-                  </TableCell>
-                  <TableCell
-                    align="right"
-                    sx={{ fontWeight: 700, color: "#475569" }}
-                  >
-                    Action
-                  </TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {history.map((h) => (
-                  <TableRow key={h._id} hover>
-                    <TableCell>
-                      {months[h.month - 1]} {h.year}
-                    </TableCell>
-                    <TableCell>
-                      {h.presentDays}P / {h.halfDays}H / {h.paidLeaveDays}PL
-                    </TableCell>
-                    <TableCell>
-                      {h.workingDays}W / {h.holidayDays ?? 0}H
-                    </TableCell>
-                    <TableCell>₹{h.calculatedSalary}</TableCell>
-                    <TableCell>
-                      <b>₹{h.netSalary ?? h.calculatedSalary}</b>
-                      {(h.totalDeductions > 0 || h.totalBonus > 0) && (
-                        <Typography
-                          variant="caption"
-                          sx={{ display: "block", color: "#64748b" }}
-                        >
-                          {h.totalDeductions > 0 && `-₹${h.totalDeductions} `}
-                          {h.totalBonus > 0 && `+₹${h.totalBonus}`}
-                        </Typography>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      ₹{h.paidAmount}
-                      <LinearProgress
-                        variant="determinate"
-                        value={
-                          (h.paidAmount / (h.netSalary || h.calculatedSalary)) *
-                          100
-                        }
-                        sx={{ mt: 0.5, height: 5, borderRadius: 2 }}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Chip
-                        label={h.status}
-                        size="small"
-                        color={statusColor[h.status]}
-                      />
-                    </TableCell>
-                    <TableCell align="right">
-                      <Stack
-                        direction="row"
-                        spacing={1}
-                        justifyContent="flex-end"
-                      >
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          startIcon={<ReceiptOutlined fontSize="small" />}
-                          onClick={() =>
-                            router.push(
-                              `/admin/salary/slip?teacherId=${teacherId}&month=${h.month}&year=${h.year}`,
-                            )
-                          }
-                          sx={{ textTransform: "none" }}
-                        >
-                          Slip
-                        </Button>
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          onClick={() => setAdjustDialog(h)}
-                          sx={{ textTransform: "none" }}
-                        >
-                          Adjust
-                        </Button>
-                        {h.status !== "PAID" && (
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            color="success"
-                            onClick={() => setPayDialog(h)}
-                            sx={{ textTransform: "none" }}
-                          >
-                            Pay
-                          </Button>
-                        )}
-                      </Stack>
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {history.length === 0 && (
-                  <TableRow>
-                    <TableCell
-                      colSpan={8}
-                      align="center"
-                      sx={{ py: 4, color: "#94a3b8" }}
-                    >
-                      No salary records yet
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </Paper>
-        </>
-      )}
+          <Divider sx={{ borderColor: THEME.divider }} />
 
-      {/* Payment Dialog */}
-      <Dialog
-        open={!!payDialog}
-        onClose={() => setPayDialog(null)}
-        PaperProps={{ sx: { borderRadius: 3, minWidth: 350 } }}
-      >
-        <DialogTitle sx={{ fontWeight: 700 }}>Add Payment</DialogTitle>
-        <DialogContent
-          sx={{ display: "flex", flexDirection: "column", gap: 2, pt: 1 }}
-        >
-          {payDialog && (
-            <Typography variant="body2" sx={{ color: "#64748b" }}>
-              Due: ₹
-              {(payDialog.netSalary ?? payDialog.calculatedSalary) -
-                payDialog.paidAmount}
-            </Typography>
-          )}
-          <TextField
-            label="Amount (₹)"
-            type="number"
-            size="small"
-            value={payAmount}
-            onChange={(e) => setPayAmount(e.target.value)}
-          />
-          <TextField
-            label="Note (optional)"
-            size="small"
-            value={payNote}
-            onChange={(e) => setPayNote(e.target.value)}
-          />
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2.5 }}>
-          <Button
-            onClick={() => setPayDialog(null)}
-            sx={{ textTransform: "none" }}
-          >
-            Cancel
-          </Button>
-          <Button
-            variant="contained"
-            onClick={handlePaySubmit}
-            disabled={paying}
-            sx={{ textTransform: "none", fontWeight: 600, borderRadius: 2 }}
-          >
-            {paying ? "Saving..." : "Save Payment"}
-          </Button>
-        </DialogActions>
-      </Dialog>
-
-      {/* Adjustment Dialog */}
-      <Dialog
-        open={!!adjustDialog}
-        onClose={() => setAdjustDialog(null)}
-        PaperProps={{ sx: { borderRadius: 3, minWidth: 400 } }}
-      >
-        <DialogTitle sx={{ fontWeight: 700 }}>Salary Adjustment</DialogTitle>
-        <DialogContent
-          sx={{ display: "flex", flexDirection: "column", gap: 2, pt: 1 }}
-        >
-          <ToggleButtonGroup
-            value={adjustType}
-            exclusive
-            size="small"
-            onChange={(e, val) => val && setAdjustType(val)}
-          >
-            <ToggleButton
-              value="DEDUCTION"
-              sx={{ textTransform: "none", px: 2 }}
-              color="error"
-            >
-              Deduction
-            </ToggleButton>
-            <ToggleButton
-              value="BONUS"
-              sx={{ textTransform: "none", px: 2 }}
-              color="success"
-            >
-              Bonus
-            </ToggleButton>
-          </ToggleButtonGroup>
-          <TextField
-            label="Amount (₹)"
-            type="number"
-            size="small"
-            value={adjustAmount}
-            onChange={(e) => setAdjustAmount(e.target.value)}
-          />
-          <TextField
-            label="Reason"
-            size="small"
-            multiline
-            rows={2}
-            value={adjustReason}
-            onChange={(e) => setAdjustReason(e.target.value)}
-          />
-          <Button
-            variant="contained"
-            onClick={handleAddAdjustment}
-            disabled={adjusting}
-            sx={{ textTransform: "none", fontWeight: 600, borderRadius: 2 }}
-          >
-            {adjusting ? "Adding..." : "Add Adjustment"}
-          </Button>
-
-          {adjustments.length > 0 && (
-            <Box sx={{ mt: 1 }}>
-              <Typography
-                variant="caption"
-                sx={{ fontWeight: 700, color: "#64748b" }}
-              >
-                Previous Adjustments
-              </Typography>
-              {adjustments.map((a) => (
+          <DialogContent sx={{ pt: 2.5 }}>
+            <Stack spacing={2}>
+              {payDialog && (
                 <Box
-                  key={a._id}
                   sx={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    py: 0.5,
-                    borderBottom: "1px solid #f1f5f9",
+                    px: 1.5,
+                    py: 1,
+                    borderRadius: "6px",
+                    bgcolor: THEME.warningSoft,
+                    border: "1px solid",
+                    borderColor: THEME.warningBorder,
                   }}
                 >
-                  <Typography variant="body2">{a.reason}</Typography>
-                  <Typography
-                    variant="body2"
-                    sx={{
-                      color: a.type === "DEDUCTION" ? "#dc2626" : "#16a34a",
-                      fontWeight: 600,
-                    }}
-                  >
-                    {a.type === "DEDUCTION" ? "-" : "+"}₹{a.amount}
+                  <Typography sx={{ fontSize: "12px", color: THEME.warning }}>
+                    Due:{" "}
+                    <b>
+                      {money(
+                        (payDialog.netSalary ?? payDialog.calculatedSalary) -
+                          payDialog.paidAmount,
+                      )}
+                    </b>
                   </Typography>
                 </Box>
-              ))}
-            </Box>
-          )}
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2.5 }}>
-          <Button
-            onClick={() => setAdjustDialog(null)}
-            sx={{ textTransform: "none" }}
+              )}
+
+              <TextField
+                label="Amount (₹)"
+                type="number"
+                size="small"
+                fullWidth
+                required
+                value={payAmount}
+                onChange={(e) => setPayAmount(e.target.value)}
+                sx={FIELD_SX}
+              />
+
+              <TextField
+                label="Note"
+                size="small"
+                fullWidth
+                value={payNote}
+                onChange={(e) => setPayNote(e.target.value)}
+                helperText="Optional"
+                sx={FIELD_SX}
+              />
+            </Stack>
+          </DialogContent>
+
+          <Divider sx={{ borderColor: THEME.divider }} />
+
+          <DialogActions sx={{ px: 2.5, py: 1.5 }}>
+            <Button
+              onClick={() => setPayDialog(null)}
+              disabled={paying}
+              sx={{ ...BTN_SX, color: THEME.muted }}
+            >
+              Cancel
+            </Button>
+
+            <Button
+              variant="contained"
+              color="inherit"
+              onClick={handlePaySubmit}
+              disabled={paying || !payAmount}
+              sx={{ ...PRIMARY_BTN_SX, minWidth: 140 }}
+            >
+              {paying ? "Saving..." : "Save Payment"}
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* ============ ADJUSTMENT ============ */}
+        <Dialog
+          open={!!adjustDialog}
+          onClose={() => setAdjustDialog(null)}
+          fullWidth
+          maxWidth="xs"
+          PaperProps={{ sx: { borderRadius: "8px" } }}
+        >
+          <DialogTitle sx={{ pb: 1, pt: 2 }}>
+            <Stack direction="row" alignItems="flex-start" spacing={1}>
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Typography sx={{ fontSize: "16px", fontWeight: 600, color: "#111" }}>
+                  Salary Adjustment
+                </Typography>
+
+                <Typography sx={{ fontSize: "12.5px", color: THEME.muted }}>
+                  {adjustDialog
+                    ? `${months[adjustDialog.month - 1]} ${adjustDialog.year}`
+                    : ""}
+                </Typography>
+              </Box>
+
+              <IconButton size="small" onClick={() => setAdjustDialog(null)} sx={{ mt: -0.5 }}>
+                <Close sx={{ fontSize: "18px" }} />
+              </IconButton>
+            </Stack>
+          </DialogTitle>
+
+          <Divider sx={{ borderColor: THEME.divider }} />
+
+          <DialogContent sx={{ pt: 2.5 }}>
+            <Stack spacing={2}>
+              <ToggleButtonGroup
+                value={adjustType}
+                exclusive
+                size="small"
+                onChange={(e, val) => val && setAdjustType(val)}
+                sx={{
+                  gap: 0.5,
+                  "& .MuiToggleButton-root": {
+                    height: 30,
+                    px: 2,
+                    fontSize: "12.5px",
+                    fontWeight: 500,
+                    textTransform: "none",
+                    borderRadius: "6px !important",
+                    border: "1px solid !important",
+                    borderColor: `${THEME.divider} !important`,
+                    color: THEME.muted,
+                  },
+                  "& .MuiToggleButton-root.Mui-selected": {
+                    bgcolor: adjustType === "DEDUCTION" ? THEME.dangerSoft : THEME.successSoft,
+                    color: adjustType === "DEDUCTION" ? THEME.danger : THEME.success,
+                    borderColor: `${
+                      adjustType === "DEDUCTION" ? THEME.danger : THEME.success
+                    } !important`,
+                  },
+                }}
+              >
+                <ToggleButton value="DEDUCTION">Deduction</ToggleButton>
+                <ToggleButton value="BONUS">Bonus</ToggleButton>
+              </ToggleButtonGroup>
+
+              <TextField
+                label="Amount (₹)"
+                type="number"
+                size="small"
+                fullWidth
+                required
+                value={adjustAmount}
+                onChange={(e) => setAdjustAmount(e.target.value)}
+                sx={FIELD_SX}
+              />
+
+              <TextField
+                label="Reason"
+                size="small"
+                fullWidth
+                required
+                multiline
+                rows={2}
+                value={adjustReason}
+                onChange={(e) => setAdjustReason(e.target.value)}
+                sx={FIELD_SX}
+              />
+
+              <Button
+                variant="contained"
+                color="inherit"
+                onClick={handleAddAdjustment}
+                disabled={adjusting || !adjustAmount || !adjustReason}
+                sx={{ ...PRIMARY_BTN_SX, alignSelf: "flex-start", minWidth: 150 }}
+              >
+                {adjusting ? "Adding..." : "Add Adjustment"}
+              </Button>
+
+              {adjustments.length > 0 && (
+                <Box>
+                  <Typography
+                    sx={{
+                      fontSize: "10.5px",
+                      fontWeight: 600,
+                      color: THEME.muted,
+                      letterSpacing: "0.4px",
+                      textTransform: "uppercase",
+                      mb: 0.5,
+                    }}
+                  >
+                    Previous adjustments
+                  </Typography>
+
+                  <Box
+                    sx={{
+                      border: "1px solid",
+                      borderColor: THEME.divider,
+                      borderRadius: "6px",
+                      overflow: "hidden",
+                    }}
+                  >
+                    {adjustments.map((a, i) => (
+                      <Stack
+                        key={a._id}
+                        direction="row"
+                        justifyContent="space-between"
+                        alignItems="center"
+                        spacing={1}
+                        sx={{
+                          px: 1.25,
+                          py: 0.75,
+                          bgcolor: i % 2 === 1 ? THEME.zebra : "#fff",
+                          borderBottom: i === adjustments.length - 1 ? "none" : "1px solid",
+                          borderColor: THEME.divider,
+                        }}
+                      >
+                        <Typography sx={{ fontSize: "12px", color: "#111", minWidth: 0 }}>
+                          {a.reason}
+                        </Typography>
+
+                        <Typography
+                          sx={{
+                            fontSize: "12px",
+                            fontWeight: 600,
+                            whiteSpace: "nowrap",
+                            color: a.type === "DEDUCTION" ? THEME.danger : THEME.success,
+                          }}
+                        >
+                          {a.type === "DEDUCTION" ? "-" : "+"}
+                          {money(a.amount)}
+                        </Typography>
+                      </Stack>
+                    ))}
+                  </Box>
+                </Box>
+              )}
+            </Stack>
+          </DialogContent>
+
+          <Divider sx={{ borderColor: THEME.divider }} />
+
+          <DialogActions sx={{ px: 2.5, py: 1.5 }}>
+            <Button onClick={() => setAdjustDialog(null)} sx={{ ...BTN_SX, color: THEME.muted }}>
+              Close
+            </Button>
+          </DialogActions>
+        </Dialog>
+      </>
+    );
+  }
+
+  return (
+    <Box sx={{ width: "100%", px: { xs: 1.5, sm: 2, md: 2.5 }, py: 0 }}>
+      {/* SUMMARY */}
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))" },
+          gap: 1,
+          mb: 1.25,
+        }}
+      >
+        <SummaryCard
+          icon={<Groups />}
+          label="Teachers"
+          value={filteredTeachers.length}
+          hint="payroll list"
+          color={THEME.info}
+          bg={THEME.infoSoft}
+        />
+
+        <SummaryCard
+          icon={<EventNoteOutlined />}
+          label="Payroll period"
+          value={`${months[month - 1]} ${year}`}
+          hint="export & generate default"
+          color={THEME.primary}
+          bg={THEME.primarySoft}
+        />
+      </Box>
+
+      {/* MAIN BOX */}
+      <Paper elevation={0} sx={{ ...CARD_SX, mb: 2 }}>
+        {/* HEADER — title + search + month/year */}
+        <Stack
+          direction={{ xs: "column", lg: "row" }}
+          justifyContent="space-between"
+          alignItems={{ xs: "stretch", lg: "center" }}
+          spacing={1}
+          sx={STRIP_SX}
+        >
+          <Box sx={{ minWidth: 0 }}>
+            <Typography
+              noWrap
+              sx={{ fontSize: "15px", fontWeight: 600, color: "#111", lineHeight: 1.3 }}
+            >
+              Teacher Salary &amp; Leave
+            </Typography>
+
+            <Typography noWrap sx={{ fontSize: "11.5px", color: THEME.muted, mt: 0.25 }}>
+              {filteredTeachers.length} teachers · setup, generate aur export har row se
+            </Typography>
+          </Box>
+
+          <Stack
+            direction={{ xs: "column", sm: "row" }}
+            alignItems={{ xs: "stretch", sm: "center" }}
+            spacing={0.75}
+            sx={{ flexShrink: 0 }}
           >
-            Close
-          </Button>
-        </DialogActions>
-      </Dialog>
+            <TextField
+              size="small"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search teacher..."
+              sx={{
+                width: { xs: "100%", sm: 210 },
+                flexShrink: 0,
+                "& .MuiOutlinedInput-root": {
+                  height: `${CONTROL_H}px`,
+                  borderRadius: "6px",
+                  bgcolor: "#fff",
+                  fontSize: "12.5px",
+                  "& input": { fontSize: "12.5px", padding: "6px 8px" },
+                  "& .MuiOutlinedInput-notchedOutline": { borderColor: THEME.divider },
+                  "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: THEME.primary },
+                  "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
+                    borderColor: THEME.primary,
+                    borderWidth: "1px",
+                  },
+                },
+              }}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start" sx={{ mr: 0.5 }}>
+                    <Search sx={{ fontSize: "16px", color: THEME.muted }} />
+                  </InputAdornment>
+                ),
+                endAdornment: search ? (
+                  <InputAdornment position="end">
+                    <IconButton size="small" onClick={() => setSearch("")} sx={{ p: 0.25 }}>
+                      <Close sx={{ fontSize: "15px" }} />
+                    </IconButton>
+                  </InputAdornment>
+                ) : null,
+              }}
+            />
+
+            <Select
+              size="small"
+              value={month}
+              onChange={(e) => setMonth(Number(e.target.value))}
+              sx={{ ...selectSx, width: { xs: "100%", sm: 142 }, flexShrink: 0 }}
+            >
+              {months.map((m, i) => (
+                <MenuItem key={i + 1} value={i + 1} sx={{ fontSize: "13px" }}>
+                  {m}
+                </MenuItem>
+              ))}
+            </Select>
+
+            <Select
+              size="small"
+              value={year}
+              onChange={(e) => setYear(Number(e.target.value))}
+              renderValue={(v) => `Year: ${v}`}
+              sx={{ ...selectSx, width: { xs: "100%", sm: 126 }, flexShrink: 0 }}
+            >
+              {yearOptions.map((y) => (
+                <MenuItem key={y} value={y} sx={{ fontSize: "13px" }}>
+                  {y}
+                </MenuItem>
+              ))}
+            </Select>
+          </Stack>
+        </Stack>
+
+        {/* TEACHERS TABLE */}
+        {filteredTeachers.length === 0 ? (
+          <StatePanel
+            icon={<PersonOutline />}
+            title="No teachers found"
+            description="Try changing your search."
+          />
+        ) : (
+          <>
+            <TableContainer
+              sx={{
+                width: "100%",
+                overflowX: "auto",
+                "&::-webkit-scrollbar": { width: 6, height: 6 },
+                "&::-webkit-scrollbar-thumb": { bgcolor: THEME.divider, borderRadius: 10 },
+              }}
+            >
+              <Table size="small" sx={{ width: "100%", minWidth: 820 }}>
+                <TableHead>
+                  <TableRow>
+                    <TableCell align="center" sx={{ ...TH_SX, width: 56 }}>
+                      S.NO.
+                    </TableCell>
+                    <TableCell sx={{ ...TH_SX, minWidth: 200 }}>TEACHER</TableCell>
+                    <TableCell sx={{ ...TH_SX, minWidth: 210 }}>EMAIL</TableCell>
+                    <TableCell align="center" sx={{ ...TH_SX, width: 300 }}>
+                      ACTION
+                    </TableCell>
+                  </TableRow>
+                </TableHead>
+
+                <TableBody>
+                  {pagedTeachers.map((t, index) => {
+                    const id = getTeacherUserId(t);
+                    const name = getTeacherName(t);
+
+                    return (
+                      <TableRow
+                        key={id}
+                        sx={{
+                          bgcolor: index % 2 === 1 ? THEME.zebra : "#fff",
+                          "&:hover": { bgcolor: THEME.primarySoft },
+                          "&:last-child td": { borderBottom: 0 },
+                        }}
+                      >
+                        <TableCell align="center" sx={{ ...TD_SX, color: THEME.muted }}>
+                          {page * rowsPerPage + index + 1}
+                        </TableCell>
+
+                        <TableCell sx={TD_SX}>
+                          <Stack direction="row" alignItems="center" spacing={1}>
+                            <Box
+                              sx={{
+                                width: 26,
+                                height: 26,
+                                flexShrink: 0,
+                                borderRadius: "50%",
+                                bgcolor: THEME.primarySoft,
+                                color: THEME.primary,
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                fontSize: "11px",
+                                fontWeight: 600,
+                              }}
+                            >
+                              {name.charAt(0).toUpperCase()}
+                            </Box>
+
+                            <Typography
+                              noWrap
+                              sx={{ fontSize: "13px", fontWeight: 500, color: "#111" }}
+                            >
+                              {name}
+                            </Typography>
+                          </Stack>
+                        </TableCell>
+
+                        <TableCell sx={{ ...TD_SX, color: THEME.muted }}>
+                          {getTeacherEmail(t) || "--"}
+                        </TableCell>
+
+                        <TableCell align="center" sx={TD_SX}>
+                          <Stack
+                            direction="row"
+                            spacing={0.5}
+                            justifyContent="center"
+                            alignItems="center"
+                          >
+                            {canSetCompensation && (
+                              <Tooltip title="Salary setup & leave quota">
+                                <IconButton
+                                  size="small"
+                                  onClick={() => openSetup(t)}
+                                  sx={{
+                                    color: THEME.muted,
+                                    "&:hover": {
+                                      bgcolor: THEME.primarySoft,
+                                      color: THEME.primary,
+                                    },
+                                  }}
+                                >
+                                  <TuneOutlined sx={{ fontSize: "17px" }} />
+                                </IconButton>
+                              </Tooltip>
+                            )}
+
+                            <Tooltip title={`Download attendance (${months[month - 1]})`}>
+                              <span>
+                                <IconButton
+                                  size="small"
+                                  disabled={exportingAttendance}
+                                  onClick={() =>
+                                    exportAttendance({ teacherId: id, month, year })
+                                  }
+                                  sx={{
+                                    color: THEME.muted,
+                                    "&:hover": {
+                                      bgcolor: THEME.primarySoft,
+                                      color: THEME.primary,
+                                    },
+                                  }}
+                                >
+                                  <EventNoteOutlined sx={{ fontSize: "17px" }} />
+                                </IconButton>
+                              </span>
+                            </Tooltip>
+
+                            <Tooltip title={`Download salary (${year})`}>
+                              <span>
+                                <IconButton
+                                  size="small"
+                                  disabled={exportingSalary}
+                                  onClick={() => exportSalary({ teacherId: id, year })}
+                                  sx={{
+                                    color: THEME.success,
+                                    "&:hover": { bgcolor: THEME.successSoft },
+                                  }}
+                                >
+                                  <DownloadOutlined sx={{ fontSize: "17px" }} />
+                                </IconButton>
+                              </span>
+                            </Tooltip>
+
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              color="inherit"
+                              onClick={() => openGenerate(t)}
+                              sx={{
+                                height: "28px",
+                                minHeight: "28px",
+                                minWidth: 96,
+                                px: 1,
+                                fontSize: "11.5px",
+                                fontWeight: 500,
+                                textTransform: "none",
+                                boxShadow: "none",
+                                borderRadius: "6px",
+                                color: THEME.primary,
+                                borderColor: THEME.primary,
+                                "&:hover": {
+                                  borderColor: THEME.primary,
+                                  bgcolor: THEME.primarySoft,
+                                },
+                              }}
+                            >
+                              <AddCircleOutline sx={{ fontSize: "14px", mr: 0.5 }} />
+                              Generate
+                            </Button>
+
+                            <Button
+                              size="small"
+                              variant="contained"
+                              color="inherit"
+                              onClick={() => openHistory(t)}
+                              sx={{
+                                height: "28px",
+                                minHeight: "28px",
+                                minWidth: 92,
+                                px: 1,
+                                fontSize: "11.5px",
+                                fontWeight: 500,
+                                textTransform: "none",
+                                boxShadow: "none",
+                                borderRadius: "6px",
+                                background: `${THEME.primary} !important`,
+                                color: "#fff",
+                                "&:hover": { background: `${THEME.primary} !important` },
+                              }}
+                            >
+                              <HistoryOutlined sx={{ fontSize: "14px", mr: 0.5 }} />
+                              Payroll
+                            </Button>
+                          </Stack>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </TableContainer>
+
+            <TablePagination
+              component="div"
+              count={filteredTeachers.length}
+              page={page}
+              onPageChange={(e, newPage) => setPage(newPage)}
+              rowsPerPage={rowsPerPage}
+              onRowsPerPageChange={(e) => {
+                setRowsPerPage(Number(e.target.value));
+                setPage(0);
+              }}
+              rowsPerPageOptions={PAGE_SIZE_OPTIONS}
+              labelRowsPerPage="Rows:"
+              labelDisplayedRows={({ from, to, count }) => `${from}-${to} of ${count}`}
+              sx={{
+                borderTop: "1px solid",
+                borderColor: THEME.divider,
+                minHeight: "42px",
+                "& .MuiTablePagination-toolbar": { minHeight: "42px", px: 1.75 },
+                "& .MuiTablePagination-selectLabel, & .MuiTablePagination-displayedRows": {
+                  fontSize: "12.5px",
+                  color: THEME.muted,
+                },
+                "& .MuiTablePagination-select": { fontSize: "12.5px" },
+                "& .MuiTablePagination-actions .MuiIconButton-root": {
+                  color: THEME.muted,
+                  "&:hover": { backgroundColor: THEME.primarySoft, color: THEME.primary },
+                  "&.Mui-disabled": { color: THEME.disabledBg },
+                },
+              }}
+            />
+          </>
+        )}
+      </Paper>
+
+      {renderDialogs()}
     </Box>
+  );
+}
+
+/* =========================================================
+   SMALL UI PIECES
+========================================================= */
+
+function Dot() {
+  return (
+    <Box
+      sx={{ width: 3, height: 3, borderRadius: "50%", bgcolor: THEME.muted, flexShrink: 0 }}
+    />
+  );
+}
+
+function Tag({ label, bg, color }) {
+  return (
+    <Box
+      component="span"
+      sx={{
+        display: "inline-flex",
+        alignItems: "center",
+        height: "21px",
+        px: 1,
+        borderRadius: "10px",
+        bgcolor: bg,
+        color,
+        fontSize: "11px",
+        fontWeight: 600,
+        letterSpacing: "0.3px",
+        whiteSpace: "nowrap",
+      }}
+    >
+      {label}
+    </Box>
+  );
+}
+
+function SummaryCard({ icon, label, value, hint, color, bg }) {
+  return (
+    <Paper elevation={0} sx={{ ...CARD_SX, px: 1.25, py: 1 }}>
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ minWidth: 0 }}>
+        <Box
+          sx={{
+            width: 30,
+            height: 30,
+            flexShrink: 0,
+            borderRadius: "6px",
+            bgcolor: bg,
+            color,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            "& svg": { fontSize: 17 },
+          }}
+        >
+          {icon}
+        </Box>
+
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography
+            noWrap
+            sx={{
+              fontSize: "10.5px",
+              fontWeight: 600,
+              color: THEME.muted,
+              letterSpacing: "0.4px",
+              textTransform: "uppercase",
+              lineHeight: 1.3,
+            }}
+          >
+            {label}
+          </Typography>
+
+          <Typography
+            noWrap
+            sx={{
+              fontSize: "17px",
+              lineHeight: 1.25,
+              fontWeight: 600,
+              color: value === "--" ? THEME.muted : "#111",
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {value}
+          </Typography>
+
+          {hint && (
+            <Typography noWrap sx={{ fontSize: "10.5px", color: THEME.muted, lineHeight: 1.3 }}>
+              {hint}
+            </Typography>
+          )}
+        </Box>
+      </Stack>
+    </Paper>
+  );
+}
+
+function StatePanel({ icon, title, description }) {
+  return (
+    <Stack alignItems="center" justifyContent="center" spacing={0.75} sx={{ py: 5, px: 2 }}>
+      <Box
+        sx={{
+          width: 44,
+          height: 44,
+          mb: 0.5,
+          borderRadius: "8px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          bgcolor: THEME.primarySoft,
+          color: THEME.primary,
+          "& svg": { fontSize: 22 },
+        }}
+      >
+        {icon}
+      </Box>
+
+      <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "#111" }}>{title}</Typography>
+
+      <Typography
+        sx={{ fontSize: "11.5px", color: THEME.muted, textAlign: "center", maxWidth: 420 }}
+      >
+        {description}
+      </Typography>
+    </Stack>
   );
 }

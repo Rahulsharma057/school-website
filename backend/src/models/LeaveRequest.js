@@ -16,6 +16,10 @@ const leaveRequestSchema = new mongoose.Schema(
       enum: ["PAID", "UNPAID"],
       default: null, // Admin decide karega approve karte waqt
     },
+    // Only meaningful when fromDate and toDate are the same calendar day —
+    // enforced in applyLeave, not here (keeps the schema itself permissive
+    // for any legacy records).
+    isHalfDay: { type: Boolean, default: false },
     reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
     reviewNote: { type: String, default: "" },
   },

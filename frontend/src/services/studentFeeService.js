@@ -4,6 +4,8 @@ const BASE = "/student-fees";
 
 export const assignFeeToStudent = (data) => api.post(`${BASE}/assign`, data);
 export const bulkAssignFeeToClass = (data) => api.post(`${BASE}/bulk-assign`, data);
+export const getAssignableStudents = (feeStructureId) =>
+  api.get(`${BASE}/assignable-students`, { params: { feeStructureId } });
 
 export const getStudentFee = (id) => api.get(`${BASE}/${id}`);
 export const getMyFee = () => api.get(`${BASE}/me`);

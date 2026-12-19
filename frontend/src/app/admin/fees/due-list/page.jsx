@@ -1,13 +1,13 @@
 "use client";
 
-import { Box, Typography } from "@mui/material";
+import { Box } from "@mui/material";
+
 import DueListTable from "@/components/admin/fees/DueListTable";
 
 export default function DueListPage() {
+  // title + filters + cards sab DueListTable ke andar hain — yahan sirf page padding
   return (
-    <Box>
-      <Typography variant="h5" fontWeight={700} sx={{ color: "#18181b", mb: 0.5 }}>Due List</Typography>
-      <Typography sx={{ fontSize: 13, color: "#71717a", mb: 3 }}>Students with pending fee dues — click a row to open their record.</Typography>
+    <Box sx={{ width: "100%", px: { xs: 1.5, sm: 2, md: 2.5 }, py: 0 }}>
       <DueListTable />
     </Box>
   );
