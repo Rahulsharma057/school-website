@@ -7,9 +7,7 @@ import {
   Alert,
   Box,
   Button,
-  Chip,
   CircularProgress,
-  Divider,
   Paper,
   Stack,
   Table,
@@ -35,17 +33,60 @@ import {
   useBulkEnterResults,
 } from "@/hooks/useResult";
 
-const COLORS = {
-  primary: "#5B21B6",
-  primaryDark: "#4C1D95",
-  primaryDeep: "#3B0764",
-  accent: "#7C3AED",
-  surfaceTint: "#FAF5FF",
-  border: "#E9D5FF",
-  error: "#B91C1C",
-  errorSoft: "#FEF2F2",
-  success: "#15803D",
-  successSoft: "#F0FDF4",
+/* =========================================================
+   THEME — baaki ERP pages wali same theme
+========================================================= */
+
+const THEME = {
+  primary: "#6B12B7",
+  primarySoft: "rgba(107, 18, 183, 0.08)",
+  divider: "#e5e7eb",
+  zebra: "#fafafa",
+  headerText: "#fff",
+  muted: "#6b7280",
+  disabledBg: "#b0b3b8",
+  disabledText: "#e0e0e0",
+
+  success: "#1d9e75",
+  successSoft: "#e1f5ee",
+  danger: "#a32d2d",
+  dangerSoft: "#fcebeb",
+};
+
+const CONTROL_H = 32;
+
+const BTN_SX = {
+  height: `${CONTROL_H}px`,
+  minHeight: `${CONTROL_H}px`,
+  px: 1.5,
+  fontWeight: 500,
+  fontSize: "12.5px",
+  textTransform: "none",
+  boxShadow: "none",
+  borderRadius: "6px",
+  whiteSpace: "nowrap",
+};
+
+const ICON_SX = { fontSize: "16px", marginRight: "5px" };
+
+const TH_SX = {
+  bgcolor: THEME.primary,
+  color: THEME.headerText,
+  fontWeight: 600,
+  fontSize: "11.5px",
+  letterSpacing: "0.5px",
+  borderBottom: "none",
+  py: 1,
+  px: 1.5,
+  whiteSpace: "nowrap",
+};
+
+const TD_SX = {
+  fontSize: "12.5px",
+  borderBottom: "1px solid",
+  borderColor: THEME.divider,
+  py: 0.75,
+  px: 1.5,
 };
 
 /* =========================================================
@@ -643,6 +684,43 @@ function sanitizeRecords(records, subjects) {
 }
 
 /* =========================================================
+   MARK TAG — preview cell
+========================================================= */
+
+function MarkTag({ label, tone }) {
+  const styles = {
+    absent: { bg: THEME.dangerSoft, color: THEME.danger },
+    value: { bg: THEME.primarySoft, color: THEME.primary },
+    empty: { bg: "transparent", color: THEME.muted },
+  }[tone];
+
+  return (
+    <Box
+      component="span"
+      sx={{
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        minWidth: 46,
+        height: "21px",
+        px: 0.75,
+        borderRadius: "10px",
+        bgcolor: styles.bg,
+        color: styles.color,
+        fontSize: "11.5px",
+        fontWeight: 600,
+        ...(tone === "empty" && {
+          border: "1px solid",
+          borderColor: THEME.divider,
+        }),
+      }}
+    >
+      {label}
+    </Box>
+  );
+}
+
+/* =========================================================
    COMPONENT
 ========================================================= */
 
@@ -835,441 +913,321 @@ export default function ExcelResultImportExport({
 
   /* =======================================================
      RENDER
+     ---------------------------------------------------
+     Apna Paper / gradient header hata diya — ye component
+     ab parent ke box ke andar flat render hota hai, taki
+     box-in-box na bane.
   ======================================================= */
 
   return (
-    <Paper
-      elevation={0}
-      sx={{
-        mb: 2.5,
+    <Box sx={{ width: "100%" }}>
+      {/* ACTIONS */}
 
-        border: `1px solid ${COLORS.border}`,
-
-        borderRadius: 3,
-
-        overflow: "hidden",
-
-        backgroundColor: "#fff",
-      }}
-    >
-      {/* HEADER */}
-
-      <Box
-        sx={{
-          px: {
-            xs: 1.5,
-            sm: 2,
-          },
-
-          py: 1.5,
-
-          background: `linear-gradient(135deg, ${COLORS.primaryDeep}, ${COLORS.primary})`,
-
-          color: "#fff",
-        }}
+      <Stack
+        direction={{ xs: "column", sm: "row" }}
+        spacing={1}
+        alignItems={{ xs: "stretch", sm: "center" }}
+        flexWrap="wrap"
+        rowGap={1}
       >
-        <Stack direction="row" spacing={1} alignItems="center">
-          <CloudUpload />
-
-          <Box>
-            <Typography fontSize={14} fontWeight={800}>
-              Excel Import / Export
-            </Typography>
-
-            <Typography
-              fontSize={11}
-              sx={{
-                opacity: 0.8,
-              }}
-            >
-              Upload marks using the downloaded template
-            </Typography>
-          </Box>
-        </Stack>
-      </Box>
-
-      <Box
-        sx={{
-          p: {
-            xs: 1.5,
-            sm: 2,
-          },
-        }}
-      >
-        {/* ACTIONS */}
-
-        <Stack
-          direction={{
-            xs: "column",
-            sm: "row",
-          }}
-          spacing={1.2}
+        <Button
+          variant="outlined"
+          onClick={() =>
+            downloadTemplate({
+              examId,
+              examName,
+            })
+          }
+          disabled={isDownloading || !examId}
           sx={{
-            mb: records.length || parseError ? 2 : 0,
+            ...BTN_SX,
+            color: THEME.primary,
+            borderColor: THEME.primary,
+            "&:hover": {
+              borderColor: THEME.primary,
+              backgroundColor: THEME.primarySoft,
+            },
           }}
         >
-          <Button
-            fullWidth
-            variant="outlined"
-            startIcon={
-              isDownloading ? <CircularProgress size={17} /> : <Download />
-            }
-            onClick={() =>
-              downloadTemplate({
-                examId,
-                examName,
-              })
-            }
-            disabled={isDownloading || !examId}
-            sx={{
-              textTransform: "none",
+          {isDownloading ? (
+            <CircularProgress size={14} sx={{ color: THEME.primary, mr: 0.75 }} />
+          ) : (
+            <Download sx={ICON_SX} />
+          )}
+          {isDownloading ? "Preparing..." : "Download Template"}
+        </Button>
 
-              fontWeight: 700,
+        <Button
+          variant="contained"
+          color="inherit"
+          component="label"
+          disabled={!subjects.length}
+          sx={{
+            ...BTN_SX,
+            background: `${THEME.primary} !important`,
+            color: "#fff",
+            "&:hover": { background: `${THEME.primary} !important` },
+            "&.Mui-disabled": {
+              background: `${THEME.disabledBg} !important`,
+              color: THEME.disabledText,
+            },
+          }}
+        >
+          <CloudUpload sx={ICON_SX} />
+          Upload Filled Excel
+          <input hidden type="file" accept=".xlsx,.xls" onChange={handleFileChange} />
+        </Button>
 
-              color: COLORS.primary,
+        <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
+          Template ke same format me marks bharein
+        </Typography>
+      </Stack>
 
-              borderColor: COLORS.border,
+      {/* ERROR */}
 
-              borderRadius: 2,
+      {parseError && (
+        <Alert
+          severity="error"
+          icon={<ErrorOutline sx={{ fontSize: "18px" }} />}
+          sx={{
+            mt: 1.25,
+            borderRadius: "6px",
+            fontSize: "12px",
+            py: 0.25,
+            bgcolor: "#fff",
+            border: "1px solid",
+            borderColor: THEME.dangerSoft,
+          }}
+        >
+          {parseError}
+        </Alert>
+      )}
 
-              "&:hover": {
-                borderColor: COLORS.primary,
+      {/* INVALID DETAILS */}
 
-                backgroundColor: COLORS.surfaceTint,
-              },
-            }}
+      {validationProblems.length > 0 && (
+        <Paper
+          elevation={0}
+          sx={{
+            mt: 1.25,
+            p: 1.25,
+            borderRadius: "6px",
+            border: "1px solid",
+            borderColor: THEME.dangerSoft,
+            bgcolor: "#fff",
+          }}
+        >
+          <Typography
+            sx={{ fontSize: "12.5px", fontWeight: 600, color: THEME.danger, mb: 0.75 }}
           >
-            {isDownloading ? "Preparing..." : "Download Template"}
-          </Button>
+            Invalid Excel data ({validationProblems.length})
+          </Typography>
 
-          <Button
-            fullWidth
-            variant="contained"
-            component="label"
-            startIcon={<CloudUpload />}
-            disabled={!subjects.length}
-            sx={{
-              textTransform: "none",
-
-              fontWeight: 700,
-
-              borderRadius: 2,
-
-              background: `linear-gradient(135deg, ${COLORS.accent}, ${COLORS.primaryDark})`,
-
-              boxShadow: "none",
-
-              "&:hover": {
-                background: `linear-gradient(135deg, ${COLORS.primary}, ${COLORS.primaryDeep})`,
-
-                boxShadow: "none",
-              },
-            }}
-          >
-            Upload Filled Excel
-            <input
-              hidden
-              type="file"
-              accept=".xlsx,.xls"
-              onChange={handleFileChange}
-            />
-          </Button>
-        </Stack>
-
-        {/* ERROR */}
-
-        {parseError && (
-          <Alert
-            severity="error"
-            icon={<ErrorOutline />}
-            sx={{
-              mb: 2,
-
-              borderRadius: 2,
-
-              backgroundColor: COLORS.errorSoft,
-            }}
-          >
-            {parseError}
-          </Alert>
-        )}
-
-        {/* INVALID DETAILS */}
-
-        {validationProblems.length > 0 && (
-          <Paper
-            elevation={0}
-            sx={{
-              mb: 2,
-
-              p: 1.5,
-
-              borderRadius: 2,
-
-              border: "1px solid #FECACA",
-
-              backgroundColor: COLORS.errorSoft,
-            }}
-          >
-            <Typography
-              fontSize={13}
-              fontWeight={800}
-              color={COLORS.error}
-              sx={{
-                mb: 1,
-              }}
-            >
-              Invalid Excel Data
-            </Typography>
-
-            <Stack
-              spacing={0.5}
-              sx={{
-                maxHeight: 180,
-
-                overflow: "auto",
-              }}
-            >
-              {validationProblems.slice(0, 20).map((problem, index) => {
-                if (problem.type === "duplicate") {
-                  return (
-                    <Typography key={index} fontSize={12} color={COLORS.error}>
-                      {problem.student} — Student ID {problem.studentId} is
-                      duplicated.
-                    </Typography>
-                  );
-                }
-
+          <Stack spacing={0.25} sx={{ maxHeight: 150, overflow: "auto" }}>
+            {validationProblems.slice(0, 20).map((problem, index) => {
+              if (problem.type === "duplicate") {
                 return (
-                  <Typography key={index} fontSize={12} color={COLORS.error}>
-                    {problem.student} — {problem.subject}
-                    {" / "}
-                    {problem.component}: {problem.value}/{problem.max} —{" "}
-                    {problem.message}
+                  <Typography
+                    key={index}
+                    sx={{ fontSize: "11.5px", color: THEME.danger }}
+                  >
+                    {problem.student} — Student ID {problem.studentId} is duplicated.
                   </Typography>
                 );
-              })}
+              }
 
-              {validationProblems.length > 20 && (
-                <Typography fontSize={11} color={COLORS.error}>
-                  +{validationProblems.length - 20} more errors
+              return (
+                <Typography key={index} sx={{ fontSize: "11.5px", color: THEME.danger }}>
+                  {problem.student} — {problem.subject}
+                  {" / "}
+                  {problem.component}: {problem.value}/{problem.max} — {problem.message}
                 </Typography>
+              );
+            })}
+
+            {validationProblems.length > 20 && (
+              <Typography sx={{ fontSize: "11px", color: THEME.danger }}>
+                +{validationProblems.length - 20} more errors
+              </Typography>
+            )}
+          </Stack>
+        </Paper>
+      )}
+
+      {/* PREVIEW */}
+
+      {records.length > 0 && (
+        <Box sx={{ mt: 1.25 }}>
+          <Stack
+            direction={{ xs: "column", sm: "row" }}
+            alignItems={{ xs: "stretch", sm: "center" }}
+            justifyContent="space-between"
+            spacing={1}
+            sx={{ mb: 1.25 }}
+          >
+            <Stack direction="row" alignItems="center" spacing={0.75}>
+              <DoneAll sx={{ fontSize: "16px", color: THEME.success }} />
+
+              <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "#111" }}>
+                {records.length} student{records.length === 1 ? "" : "s"} ready
+              </Typography>
+
+              <Box sx={{ width: 3, height: 3, borderRadius: "50%", bgcolor: THEME.muted }} />
+
+              <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
+                preview below
+              </Typography>
+            </Stack>
+
+            <Button
+              variant="contained"
+              color="inherit"
+              onClick={handleConfirmImport}
+              disabled={isImporting}
+              sx={{
+                ...BTN_SX,
+                minWidth: 140,
+                background: `${THEME.primary} !important`,
+                color: "#fff",
+                "&:hover": { background: `${THEME.primary} !important` },
+                "&.Mui-disabled": {
+                  background: `${THEME.disabledBg} !important`,
+                  color: THEME.disabledText,
+                },
+              }}
+            >
+              {isImporting ? (
+                <CircularProgress size={14} color="inherit" sx={{ mr: 0.75 }} />
+              ) : (
+                <DoneAll sx={ICON_SX} />
               )}
-            </Stack>
-          </Paper>
-        )}
+              {isImporting ? "Importing..." : "Confirm Import"}
+            </Button>
+          </Stack>
 
-        {/* PREVIEW */}
+          <TableContainer
+            sx={{
+              maxHeight: 260,
+              bgcolor: "#fff",
+              border: "1px solid",
+              borderColor: THEME.divider,
+              borderRadius: "6px",
+              overflowX: "auto",
 
-        {records.length > 0 && (
-          <>
-            <Stack
-              direction={{
-                xs: "column",
-                sm: "row",
-              }}
-              alignItems={{
-                xs: "stretch",
-                sm: "center",
-              }}
-              justifyContent="space-between"
-              spacing={1}
-              sx={{
-                mb: 1.5,
-              }}
-            >
-              <Chip
-                size="small"
-                icon={<DoneAll />}
-                label={`${records.length} student${
-                  records.length === 1 ? "" : "s"
-                } ready`}
-                sx={{
-                  width: "fit-content",
+              "&::-webkit-scrollbar": { width: 6, height: 6 },
+              "&::-webkit-scrollbar-thumb": {
+                bgcolor: THEME.divider,
+                borderRadius: 10,
+              },
+            }}
+          >
+            <Table size="small" stickyHeader>
+              <TableHead>
+                <TableRow>
+                  <TableCell sx={{ ...TH_SX, minWidth: 190 }}>STUDENT</TableCell>
 
-                  backgroundColor: COLORS.successSoft,
+                  {subjects.map((subject) => {
+                    const maxMarks = getSubjectMaxMarks(subject);
 
-                  color: COLORS.success,
+                    return (
+                      <TableCell key={subject.subject} align="center" sx={TH_SX}>
+                        {subject.subjectName}
 
-                  fontWeight: 800,
-                }}
-              />
-
-              <Button
-                variant="contained"
-                startIcon={
-                  isImporting ? (
-                    <CircularProgress size={17} color="inherit" />
-                  ) : (
-                    <DoneAll />
-                  )
-                }
-                onClick={handleConfirmImport}
-                disabled={isImporting}
-                sx={{
-                  textTransform: "none",
-
-                  fontWeight: 800,
-
-                  borderRadius: 2,
-
-                  background: COLORS.primary,
-
-                  "&:hover": {
-                    background: COLORS.primaryDark,
-                  },
-                }}
-              >
-                {isImporting ? "Importing..." : "Confirm Import"}
-              </Button>
-            </Stack>
-
-            <Divider
-              sx={{
-                mb: 1.5,
-              }}
-            />
-
-            <TableContainer
-              sx={{
-                maxHeight: 360,
-
-                border: "1px solid #E5E7EB",
-
-                borderRadius: 2,
-
-                overflowX: "auto",
-              }}
-            >
-              <Table size="small" stickyHeader>
-                <TableHead>
-                  <TableRow>
-                    <TableCell
-                      sx={{
-                        fontWeight: 800,
-
-                        backgroundColor: COLORS.surfaceTint,
-
-                        minWidth: 180,
-                      }}
-                    >
-                      Student
-                    </TableCell>
-
-                    {subjects.map((subject) => {
-                      const maxMarks = getSubjectMaxMarks(subject);
-
-                      return (
-                        <TableCell
-                          key={subject.subject}
-                          align="center"
+                        <Typography
+                          component="span"
                           sx={{
-                            fontWeight: 800,
-
-                            backgroundColor: COLORS.surfaceTint,
-
-                            whiteSpace: "nowrap",
+                            display: "block",
+                            fontSize: "10px",
+                            fontWeight: 400,
+                            opacity: 0.75,
+                            letterSpacing: 0,
                           }}
                         >
-                          {subject.subjectName}
+                          max {maxMarks}
+                        </Typography>
+                      </TableCell>
+                    );
+                  })}
+                </TableRow>
+              </TableHead>
 
-                          <Typography
-                            component="span"
-                            sx={{
-                              display: "block",
+              <TableBody>
+                {records.map((record, index) => (
+                  <TableRow
+                    key={record.studentId}
+                    sx={{
+                      bgcolor: index % 2 === 1 ? THEME.zebra : "#fff",
+                      "&:hover": { bgcolor: THEME.primarySoft },
+                    }}
+                  >
+                    <TableCell sx={TD_SX}>
+                      <Typography
+                        sx={{ fontSize: "13px", fontWeight: 500, color: "#111", lineHeight: 1.3 }}
+                      >
+                        {record.studentName}
+                      </Typography>
 
-                              fontSize: 10,
+                      <Typography sx={{ fontSize: "11px", color: THEME.muted, lineHeight: 1.3 }}>
+                        ID: {record.studentId}
+                        {record.rollNumber ? ` · Roll: ${record.rollNumber}` : ""}
+                      </Typography>
+                    </TableCell>
 
-                              color: "#6B7280",
-                            }}
-                          >
-                            max {maxMarks}
-                          </Typography>
+                    {record.marks.map((mark) => {
+                      /*
+                            Check whether
+                            at least one
+                            component has
+                            actual marks.
+
+                            Blank subject =
+                            blank preview.
+                          */
+
+                      const hasMarks = mark.components?.some(
+                        (component) =>
+                          component.marksObtained !== "" &&
+                          component.marksObtained !== null &&
+                          component.marksObtained !== undefined,
+                      );
+
+                      const total = hasMarks
+                        ? mark.components.reduce(
+                            (sum, component) =>
+                              sum + Number(component.marksObtained || 0),
+                            0,
+                          )
+                        : "";
+
+                      const tone =
+                        mark.status === "ABSENT"
+                          ? "absent"
+                          : total === ""
+                            ? "empty"
+                            : "value";
+
+                      return (
+                        <TableCell key={mark.subject} align="center" sx={TD_SX}>
+                          <MarkTag
+                            tone={tone}
+                            label={
+                              mark.status === "ABSENT"
+                                ? "ABSENT"
+                                : total === ""
+                                  ? "--"
+                                  : total
+                            }
+                          />
                         </TableCell>
                       );
                     })}
                   </TableRow>
-                </TableHead>
-
-                <TableBody>
-                  {records.map((record) => (
-                    <TableRow key={record.studentId} hover>
-                      <TableCell>
-                        <Typography fontSize={12.5} fontWeight={700}>
-                          {record.studentName}
-                        </Typography>
-
-                        <Typography fontSize={10.5} color="text.secondary">
-                          ID: {record.studentId}
-                        </Typography>
-
-                        {record.rollNumber && (
-                          <Typography fontSize={10.5} color="text.secondary">
-                            Roll: {record.rollNumber}
-                          </Typography>
-                        )}
-                      </TableCell>
-
-                      {record.marks.map((mark) => {
-                        /*
-                              Check whether
-                              at least one
-                              component has
-                              actual marks.
-
-                              Blank subject =
-                              blank preview.
-                            */
-
-                        const hasMarks = mark.components?.some(
-                          (component) =>
-                            component.marksObtained !== "" &&
-                            component.marksObtained !== null &&
-                            component.marksObtained !== undefined,
-                        );
-
-                        const total = hasMarks
-                          ? mark.components.reduce(
-                              (sum, component) =>
-                                sum + Number(component.marksObtained || 0),
-                              0,
-                            )
-                          : "";
-
-                        return (
-                          <TableCell key={mark.subject} align="center">
-                            <Chip
-                              size="small"
-                              label={
-                                mark.status === "ABSENT"
-                                  ? "ABSENT"
-                                  : total === ""
-                                    ? "—"
-                                    : total
-                              }
-                              color={
-                                mark.status === "ABSENT" ? "error" : "default"
-                              }
-                              variant={
-                                total === "" && mark.status !== "ABSENT"
-                                  ? "outlined"
-                                  : "filled"
-                              }
-                              sx={{
-                                fontWeight: 700,
-                              }}
-                            />
-                          </TableCell>
-                        );
-                      })}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          </>
-        )}
-      </Box>
-    </Paper>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </Box>
+      )}
+    </Box>
   );
 }

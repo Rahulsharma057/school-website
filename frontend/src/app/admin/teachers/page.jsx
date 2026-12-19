@@ -5,6 +5,8 @@ import { useMemo, useRef, useState } from "react";
 import {
   Box,
   Button,
+  Card,
+  CardContent,
   Typography,
   TextField,
   Grid,
@@ -12,6 +14,7 @@ import {
   Stack,
   InputAdornment,
   MenuItem,
+  Pagination,
   Table,
   TableHead,
   TableBody,
@@ -25,7 +28,6 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
-  Paper,
   useMediaQuery,
   useTheme,
 } from "@mui/material";
@@ -53,9 +55,9 @@ import {
   DescriptionOutlined,
   PersonAddOutlined,
   DownloadOutlined,
+  AddOutlined,
+  Search,
 } from "@mui/icons-material";
-
-import GroupsIcon from "@mui/icons-material/Groups";
 
 import {
   useCreateTeacher,
@@ -68,6 +70,14 @@ import {
 } from "@/hooks/useTeacher";
 
 import { useSchool } from "@/hooks/useSchool";
+
+// ======================================================
+// UI TOKENS (AllLeads jaisa)
+// ======================================================
+
+const BRAND = "#6B12B7";
+const TABLE_LINE = "#e0e0e0";
+const MUTED = "#6b7280";
 
 // ======================================================
 // CONSTANTS
@@ -418,22 +428,22 @@ function TeacherFormDialog({ open, mode, form, errors, onChange, onClose, onSubm
 
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="md" fullScreen={isMobile}>
- <DialogTitle sx={{ pb: 1 }}>
-  <Typography
-    component="span"
-    variant="h6"
-    fontWeight={800}
-    display="block"
-  >
-    {isEdit ? "Edit Teacher" : "Create Teacher"}
-  </Typography>
+      <DialogTitle sx={{ pb: 1 }}>
+        <Typography
+          component="span"
+          variant="h6"
+          fontWeight={800}
+          display="block"
+        >
+          {isEdit ? "Edit Teacher" : "Create Teacher"}
+        </Typography>
 
-  <Typography variant="body2" color="text.secondary">
-    {isEdit
-      ? "Update the teacher's professional and personal information."
-      : "Fill in the complete teacher information."}
-  </Typography>
-</DialogTitle>
+        <Typography variant="body2" color="text.secondary">
+          {isEdit
+            ? "Update the teacher's professional and personal information."
+            : "Fill in the complete teacher information."}
+        </Typography>
+      </DialogTitle>
 
       <DialogContent dividers sx={{ pt: 2 }}>
         <SectionTitle>Basic Information</SectionTitle>
@@ -497,25 +507,25 @@ function TeacherFormDialog({ open, mode, form, errors, onChange, onClose, onSubm
           </Grid>
 
           <Grid item xs={12} md={6}>
-          <TextField
-  fullWidth
-  select
-  label="School"
-  name="school"
-  value={form.school}
-  onChange={onChange}
-  helperText="Which school this teacher belongs to"
->
-  <MenuItem value="">
-    <em>Not assigned</em>
-  </MenuItem>
+            <TextField
+              fullWidth
+              select
+              label="School"
+              name="school"
+              value={form.school}
+              onChange={onChange}
+              helperText="Which school this teacher belongs to"
+            >
+              <MenuItem value="">
+                <em>Not assigned</em>
+              </MenuItem>
 
-  {schools.map((s) => (
-    <MenuItem key={s._id} value={s._id}>
-      {s.name}
-    </MenuItem>
-  ))}
-</TextField>
+              {schools.map((s) => (
+                <MenuItem key={s._id} value={s._id}>
+                  {s.name}
+                </MenuItem>
+              ))}
+            </TextField>
           </Grid>
         </Grid>
 
@@ -941,10 +951,10 @@ export default function TeachersPage() {
   };
 
   const [teacherImportResult, setTeacherImportResult] = useState(null);
-const { data: school, isLoading: schoolsLoading } = useSchool();
-const schools = useMemo(() => {
-  return school ? [school] : [];
-}, [school]);
+  const { data: school, isLoading: schoolsLoading } = useSchool();
+  const schools = useMemo(() => {
+    return school ? [school] : [];
+  }, [school]);
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
 
@@ -961,6 +971,11 @@ const schools = useMemo(() => {
   const [documentName, setDocumentName] = useState("");
   const [documentErrors, setDocumentErrors] = useState({});
 
+  // table search + pagination (client-side)
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
   const liveDocumentTeacher = documentTeacher
     ? teachers.find((t) => t._id === documentTeacher._id) || documentTeacher
     : null;
@@ -968,6 +983,31 @@ const schools = useMemo(() => {
   const documentTeacherDocs = flattenTeacherDocuments(liveDocumentTeacher?.documents);
 
   const isPending = formMode === "edit" ? updating : creating;
+
+  // ====================================================
+  // SEARCH + PAGINATION
+  // ====================================================
+
+  const filteredTeachers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return teachers;
+
+    return teachers.filter((t) =>
+      [t.user?.name, t.user?.email, t.employeeId, t.school?.name]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(q)),
+    );
+  }, [teachers, search]);
+
+  const totalCount = filteredTeachers.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const startIndex = (currentPage - 1) * pageSize;
+
+  const pagedTeachers = useMemo(
+    () => filteredTeachers.slice(startIndex, startIndex + pageSize),
+    [filteredTeachers, startIndex, pageSize],
+  );
 
   // ====================================================
   // OPEN / CLOSE DIALOG
@@ -1071,178 +1111,360 @@ const schools = useMemo(() => {
   };
 
   // ====================================================
+  // STYLES (AllLeads jaisa)
+  // ====================================================
+
+  const toolbarFieldSx = {
+    "& .MuiOutlinedInput-root": {
+      height: "35px",
+      fontSize: "13px",
+      bgcolor: "#fff",
+      "& input": {
+        fontSize: "13px",
+        height: "100%",
+        padding: "8px 12px",
+        boxSizing: "border-box",
+      },
+    },
+    "& .MuiOutlinedInput-root.Mui-focused fieldset": { borderColor: BRAND },
+  };
+
+  const toolbarBtnSx = {
+    height: "35px",
+    minHeight: "35px",
+    padding: "8px",
+    fontWeight: 400,
+    fontSize: "12px",
+    textTransform: "none",
+    boxShadow: "none",
+  };
+
+  const outlinedBtnSx = {
+    ...toolbarBtnSx,
+    color: BRAND,
+    borderColor: BRAND,
+    "&:hover": { borderColor: BRAND, bgcolor: "#f6f0fc" },
+  };
+
+  const headCellSx = {
+    bgcolor: BRAND,
+    color: "#fff",
+    fontWeight: 600,
+    fontSize: 12,
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
+    whiteSpace: "nowrap",
+    py: 1,
+    px: 1.5,
+    borderBottom: "none",
+  };
+
+  const bodyCellSx = {
+    fontSize: 13,
+    color: "#222",
+    py: 0.75,
+    px: 1.5,
+    borderBottom: `1px solid ${TABLE_LINE}`,
+  };
+
+  const chipSx = { height: 22, fontSize: 11, fontWeight: 600, borderRadius: 1 };
+
+  // ====================================================
   // RENDER
   // ====================================================
 
   return (
-    <Box sx={{ p: { xs: 1.5, sm: 2.5, md: 4 }, bgcolor: "#f8fafc", minHeight: "100vh" }}>
-      {/* HEADER */}
-      <Stack
-        direction={{ xs: "column", sm: "row" }}
-        justifyContent="space-between"
-        alignItems={{ xs: "flex-start", sm: "center" }}
-        spacing={2}
-        sx={{ mb: 3 }}
-      >
-        <Box>
-          <Typography variant="h5" fontWeight={800} sx={{ fontSize: { xs: 20, sm: 24 } }}>
-            Teacher Management
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Create, view, edit and manage complete teacher information.
-          </Typography>
-        </Box>
+    <Box sx={{ minHeight: "100vh", bgcolor: "#f7f6fb", px: { xs: 1.25, sm: 2, md: 0.5 } }}>
+      <Card sx={{ mt: 0, borderRadius: 2, boxShadow: "0 1px 4px rgba(0,0,0,0.10)" }}>
+        <CardContent>
+          <input
+            ref={teacherExcelInputRef}
+            type="file"
+            accept=".xlsx,.xls"
+            hidden
+            onChange={handleTeacherExcelImport}
+          />
 
-        <input
-          ref={teacherExcelInputRef}
-          type="file"
-          accept=".xlsx,.xls"
-          hidden
-          onChange={handleTeacherExcelImport}
-        />
-
-        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-          <Button
-            variant="outlined"
-            startIcon={<UploadFileOutlined />}
-            onClick={() => teacherExcelInputRef.current?.click()}
-            disabled={importTeachersMutation.isPending}
-            sx={{ textTransform: "none", fontWeight: 600 }}
+          {/* TOOLBAR: title left, search + buttons right */}
+          <Box
+            sx={{
+              display: { md: "flex", xs: "block" },
+              justifyContent: "space-between",
+              alignItems: "center",
+              mb: 2,
+            }}
           >
-            {importTeachersMutation.isPending ? "Importing..." : "Import Excel"}
-          </Button>
+            <Typography
+              sx={{
+                fontSize: "18px",
+                fontWeight: 600,
+                color: "black",
+                px: 1,
+                mb: { md: 0, xs: 1.5 },
+              }}
+            >
+              Teachers
+            </Typography>
 
-          <Button
-            variant="outlined"
-            startIcon={<DownloadOutlined />}
-            onClick={handleTeacherExcelExport}
-            disabled={exportTeachersMutation.isPending}
-            sx={{ textTransform: "none", fontWeight: 600 }}
-          >
-            {exportTeachersMutation.isPending ? "Exporting..." : "Export Excel"}
-          </Button>
+            <Box
+              sx={{
+                display: { md: "flex", xs: "block" },
+                gap: 0.5,
+                alignItems: "center",
+                flexWrap: "wrap",
+              }}
+            >
+              <TextField
+                placeholder="Search teachers..."
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                size="small"
+                sx={{
+                  ...toolbarFieldSx,
+                  mb: { md: 0, xs: 1 },
+                  minWidth: { md: "350px", xs: "100%" },
+                }}
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <Search sx={{ fontSize: 18, color: "#9ca3af" }} />
+                    </InputAdornment>
+                  ),
+                }}
+              />
 
-          <Button
-            variant="contained"
-            startIcon={<PersonAddOutlined />}
-            onClick={handleOpenCreate}
-            sx={{ textTransform: "none", fontWeight: 700, width: { xs: "100%", sm: "auto" } }}
-          >
-            Create Teacher
-          </Button>
-        </Stack>
-      </Stack>
+              <Button
+                variant="outlined"
+                size="small"
+                onClick={() => teacherExcelInputRef.current?.click()}
+                disabled={importTeachersMutation.isPending}
+                sx={{ ...outlinedBtnSx, mr: { md: 0, xs: 1 }, mb: { md: 0, xs: 1 } }}
+              >
+                <UploadFileOutlined sx={{ fontSize: "16px", marginRight: "3px" }} />
+                {importTeachersMutation.isPending ? "Importing..." : "Import Excel"}
+              </Button>
 
-      {/* TABLE */}
-      <Paper elevation={0} sx={{ border: "1px solid #e2e8f0", borderRadius: 3, overflow: "hidden" }}>
-        <Stack direction="row" alignItems="center" spacing={1} sx={{ p: 2 }}>
-          <GroupsIcon color="primary" />
-          <Typography variant="h6" fontWeight={700}>All Teachers</Typography>
-          <Chip label={teachers.length} size="small" color="primary" />
-        </Stack>
+              <Button
+                variant="outlined"
+                size="small"
+                onClick={handleTeacherExcelExport}
+                disabled={exportTeachersMutation.isPending}
+                sx={{ ...outlinedBtnSx, mr: { md: 0, xs: 1 }, mb: { md: 0, xs: 1 } }}
+              >
+                <DownloadOutlined sx={{ fontSize: "16px", marginRight: "3px" }} />
+                {exportTeachersMutation.isPending ? "Exporting..." : "Export Excel"}
+              </Button>
 
-        <Divider />
+              <Button
+                variant="contained"
+                size="small"
+                onClick={handleOpenCreate}
+                sx={{
+                  ...toolbarBtnSx,
+                  mr: { md: 0.25, xs: 1 },
+                  mb: { md: 0, xs: 1 },
+                  background: `${BRAND} !important`,
+                  color: "#fff",
+                  "&:hover": { background: `${BRAND} !important` },
+                }}
+              >
+                <AddOutlined sx={{ fontSize: "16px", marginRight: "3px" }} />
+                Create New
+              </Button>
+            </Box>
+          </Box>
 
-        <Box sx={{ overflowX: "auto" }}>
-          <Table size="small" sx={{ minWidth: 720 }}>
-            <TableHead>
-              <TableRow sx={{ bgcolor: "#f8fafc" }}>
-                <TableCell><b>Name</b></TableCell>
-                <TableCell><b>School</b></TableCell>
-                <TableCell><b>Employee ID</b></TableCell>
-                <TableCell><b>Status</b></TableCell>
-                <TableCell><b>Verification</b></TableCell>
-                <TableCell align="right"><b>Actions</b></TableCell>
-              </TableRow>
-            </TableHead>
-
-            <TableBody>
-              {isLoading && (
-                <TableRow>
-                  <TableCell colSpan={6} align="center" sx={{ py: 4 }}>
-                    <CircularProgress size={25} />
-                  </TableCell>
-                </TableRow>
-              )}
-
-              {!isLoading &&
-                teachers.map((teacher) => (
-                  <TableRow key={teacher._id} hover>
-                    <TableCell>
-                      <Typography fontWeight={600} variant="body2">
-                        {teacher.user?.name || "—"}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {teacher.user?.email || "—"}
-                      </Typography>
-                    </TableCell>
-
-                    <TableCell>
-                      <Typography variant="body2">{teacher.school?.name || "—"}</Typography>
-                    </TableCell>
-
-                    <TableCell>
-                      <Chip label={teacher.employeeId || "—"} size="small" variant="outlined" />
-                    </TableCell>
-
-                    <TableCell>
-                      <Chip
-                        label={teacher.status || "ACTIVE"}
-                        size="small"
-                        color={teacher.status === "LEFT" ? "default" : "success"}
-                      />
-                    </TableCell>
-
-                    <TableCell>
-                      <Chip
-                        label={teacher.profileStatus || "PENDING"}
-                        size="small"
-                        color={
-                          teacher.profileStatus === "VERIFIED"
-                            ? "success"
-                            : teacher.profileStatus === "REJECTED"
-                              ? "error"
-                              : "warning"
-                        }
-                        variant="outlined"
-                      />
-                    </TableCell>
-
-                    <TableCell align="right">
-                      <Stack direction="row" spacing={0.5} justifyContent="flex-end">
-                        <Tooltip title="View">
-                          <IconButton size="small" onClick={() => setViewTeacher(teacher)}>
-                            <VisibilityOutlined fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-
-                        <Tooltip title="Edit">
-                          <IconButton size="small" color="primary" onClick={() => handleOpenEdit(teacher)}>
-                            <EditOutlined fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-
-                        <Tooltip title="Documents">
-                          <IconButton size="small" color="secondary" onClick={() => setDocumentTeacher(teacher)}>
-                            <UploadFileOutlined fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                      </Stack>
-                    </TableCell>
+          {/* TABLE */}
+          <Box sx={{ mt: 2 }}>
+            <Box
+              sx={{
+                width: "100%",
+                overflowX: "auto",
+                border: `1px solid ${TABLE_LINE}`,
+                borderRadius: 1,
+              }}
+            >
+              <Table size="small" sx={{ minWidth: 860, tableLayout: "fixed" }}>
+                <TableHead>
+                  <TableRow>
+                    <TableCell align="center" sx={{ ...headCellSx, width: 60 }}>S.No.</TableCell>
+                    <TableCell sx={{ ...headCellSx, width: "26%" }}>Teacher</TableCell>
+                    <TableCell sx={{ ...headCellSx, width: "18%" }}>School</TableCell>
+                    <TableCell sx={{ ...headCellSx, width: 130 }}>Employee ID</TableCell>
+                    <TableCell sx={{ ...headCellSx, width: 100 }}>Status</TableCell>
+                    <TableCell sx={{ ...headCellSx, width: 130 }}>Verification</TableCell>
+                    <TableCell align="center" sx={{ ...headCellSx, width: 130 }}>Action</TableCell>
                   </TableRow>
-                ))}
+                </TableHead>
 
-              {!isLoading && teachers.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={6} align="center" sx={{ py: 5 }}>
-                    No teachers found
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </Box>
-      </Paper>
+                <TableBody>
+                  {isLoading && (
+                    <TableRow>
+                      <TableCell colSpan={7} align="center" sx={{ py: 4, borderBottom: 0 }}>
+                        <CircularProgress size={28} sx={{ color: BRAND }} />
+                      </TableCell>
+                    </TableRow>
+                  )}
+
+                  {!isLoading &&
+                    pagedTeachers.map((teacher, index) => (
+                      <TableRow
+                        key={teacher._id}
+                        hover
+                        sx={{
+                          "&:hover": { bgcolor: "#f9f5fd" },
+                          "&:last-child td": { borderBottom: 0 },
+                        }}
+                      >
+                        <TableCell align="center" sx={bodyCellSx}>
+                          {startIndex + index + 1}
+                        </TableCell>
+
+                        <TableCell sx={bodyCellSx}>
+                          <Typography noWrap sx={{ fontSize: 13, fontWeight: 600 }}>
+                            {teacher.user?.name || "--"}
+                          </Typography>
+                          <Typography noWrap sx={{ fontSize: 12, color: MUTED }}>
+                            {teacher.user?.email || "--"}
+                          </Typography>
+                        </TableCell>
+
+                        <TableCell sx={bodyCellSx}>
+                          <Typography noWrap sx={{ fontSize: 13 }}>
+                            {teacher.school?.name || "--"}
+                          </Typography>
+                        </TableCell>
+
+                        <TableCell sx={bodyCellSx}>
+                          {teacher.employeeId ? (
+                            <Chip label={teacher.employeeId} size="small" variant="outlined" sx={chipSx} />
+                          ) : (
+                            "--"
+                          )}
+                        </TableCell>
+
+                        <TableCell sx={bodyCellSx}>
+                          <Chip
+                            label={teacher.status || "ACTIVE"}
+                            size="small"
+                            color={teacher.status === "LEFT" ? "default" : "success"}
+                            sx={chipSx}
+                          />
+                        </TableCell>
+
+                        <TableCell sx={bodyCellSx}>
+                          <Chip
+                            label={teacher.profileStatus || "PENDING"}
+                            size="small"
+                            color={
+                              teacher.profileStatus === "VERIFIED"
+                                ? "success"
+                                : teacher.profileStatus === "REJECTED"
+                                  ? "error"
+                                  : "warning"
+                            }
+                            variant="outlined"
+                            sx={chipSx}
+                          />
+                        </TableCell>
+
+                        <TableCell align="center" sx={bodyCellSx}>
+                          <Stack direction="row" justifyContent="center">
+                            <Tooltip title="View">
+                              <IconButton size="small" sx={{ color: "#555" }} onClick={() => setViewTeacher(teacher)}>
+                                <VisibilityOutlined fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+
+                            <Tooltip title="Edit">
+                              <IconButton size="small" sx={{ color: BRAND }} onClick={() => handleOpenEdit(teacher)}>
+                                <EditOutlined fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+
+                            <Tooltip title="Documents">
+                              <IconButton size="small" sx={{ color: "#0288d1" }} onClick={() => setDocumentTeacher(teacher)}>
+                                <UploadFileOutlined fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                          </Stack>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+
+                  {!isLoading && totalCount === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={7} align="center" sx={{ py: 5, fontSize: 13, color: MUTED, borderBottom: 0 }}>
+                        No teachers found
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </Box>
+          </Box>
+
+          {/* PAGINATION */}
+          {!isLoading && totalCount > 0 && (
+            <Stack
+              direction={{ xs: "column", sm: "row" }}
+              alignItems="center"
+              justifyContent="space-between"
+              spacing={1}
+              sx={{ p: 1, borderTop: `1px solid ${TABLE_LINE}`, mt: 2 }}
+            >
+              <Typography sx={{ fontSize: 12.5, color: MUTED }}>
+                Showing {startIndex + 1}–{Math.min(startIndex + pageSize, totalCount)} of {totalCount}
+              </Typography>
+
+              <Stack direction="row" alignItems="center" spacing={1.5}>
+                <Stack direction="row" alignItems="center" spacing={0.75}>
+                  <Typography sx={{ fontSize: 12.5, color: MUTED }}>Rows</Typography>
+                  <TextField
+                    select
+                    size="small"
+                    value={pageSize}
+                    onChange={(e) => {
+                      setPageSize(Number(e.target.value));
+                      setPage(1);
+                    }}
+                    sx={{
+                      "& .MuiOutlinedInput-root": { fontSize: 13, height: 30, bgcolor: "#fff" },
+                      "& .MuiOutlinedInput-root.Mui-focused fieldset": { borderColor: BRAND },
+                    }}
+                  >
+                    {[10, 25, 50, 100].map((n) => (
+                      <MenuItem key={n} value={n} sx={{ fontSize: 13 }}>
+                        {n}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                </Stack>
+
+                <Pagination
+                  count={totalPages}
+                  page={currentPage}
+                  onChange={(_, value) => setPage(value)}
+                  size="small"
+                  shape="rounded"
+                  siblingCount={isMobile ? 0 : 1}
+                  sx={{
+                    "& .MuiPaginationItem-root": { fontSize: 12.5 },
+                    "& .MuiPaginationItem-root.Mui-selected": {
+                      bgcolor: BRAND,
+                      color: "#fff",
+                      "&:hover": { bgcolor: BRAND },
+                    },
+                  }}
+                />
+              </Stack>
+            </Stack>
+          )}
+        </CardContent>
+      </Card>
 
       {/* CREATE / EDIT DIALOG — unified */}
       <TeacherFormDialog

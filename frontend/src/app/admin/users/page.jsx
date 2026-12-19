@@ -15,25 +15,26 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
-  Chip,
   Stack,
   InputAdornment,
   Divider,
   LinearProgress,
+  IconButton,
+  Tooltip,
   useMediaQuery,
   useTheme,
 } from "@mui/material";
 
-import { DataGrid, GridToolbarContainer } from "@mui/x-data-grid";
+import { DataGrid } from "@mui/x-data-grid";
 
 import {
   Search,
   Edit,
   Delete,
-  People,
   Close,
   DeleteSweep,
   PersonAdd,
+  PersonSearch,
 } from "@mui/icons-material";
 
 import {
@@ -62,6 +63,41 @@ const ROLE_OPTIONS = [
   { value: "STUDENT", label: "Student" },
   { value: "PARENT", label: "Parent" },
 ];
+
+// =====================================================
+// THEME — AllLeads wali color theme
+// =====================================================
+
+const THEME = {
+  primary: "#6B12B7",
+  primarySoft: "rgba(107, 18, 183, 0.08)",
+  primarySoftHover: "rgba(107, 18, 183, 0.14)",
+  errorHover: "#e63e39",
+  disabledBg: "#b0b3b8",
+  disabledText: "#e0e0e0",
+  divider: "#e5e7eb",
+  zebra: "#fafafa",
+  headerText: "#fff",
+  success: "#1d9e75",
+  muted: "#6b7280",
+};
+
+// ERP-style compact control sizing
+const CONTROL_H = 32;
+
+const BTN_SX = {
+  height: `${CONTROL_H}px`,
+  minHeight: `${CONTROL_H}px`,
+  px: 1.5,
+  fontWeight: 500,
+  fontSize: "12.5px",
+  textTransform: "none",
+  boxShadow: "none",
+  borderRadius: "6px",
+  whiteSpace: "nowrap",
+};
+
+const ICON_SX = { fontSize: "16px", marginRight: "5px" };
 
 // =====================================================
 // VALIDATION — frontend side, backend bhi same rules follow karta hai
@@ -108,37 +144,39 @@ function validateUserForm(values, { requirePassword }) {
   return errors;
 }
 
+// shared field styling for dialogs
+const FIELD_SX = {
+  "& .MuiInputBase-input": { fontSize: "13.5px" },
+  "& .MuiInputLabel-root": { fontSize: "13.5px" },
+  "& .MuiFormHelperText-root": { fontSize: "11.5px", marginLeft: "2px" },
+  "& label.Mui-focused": { color: THEME.primary },
+  "& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline": {
+    borderColor: THEME.primary,
+  },
+};
+
 // =====================================================
-// CUSTOM TOOLBAR
+// EMPTY STATE
 // =====================================================
 
-function CustomToolbar({ total, isFetching }) {
+function NoRowsOverlay() {
   return (
-    <GridToolbarContainer
-      sx={{
-        px: 2,
-        py: 1.5,
-        borderBottom: "1px solid",
-        borderColor: "divider",
-        justifyContent: "space-between",
-        flexWrap: "wrap",
-        rowGap: 1,
-      }}
+    <Stack
+      alignItems="center"
+      justifyContent="center"
+      spacing={0.75}
+      sx={{ height: "100%", py: 3 }}
     >
-      <Stack direction="row" alignItems="center" spacing={1}>
-        <People fontSize="small" />
+      <PersonSearch sx={{ fontSize: "30px", color: THEME.divider }} />
 
-        <Typography variant="body2" fontWeight={600}>
-          {total} Users
-        </Typography>
-      </Stack>
+      <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "#111" }}>
+        No users found
+      </Typography>
 
-      {isFetching && (
-        <Typography variant="caption" color="text.secondary">
-          Updating...
-        </Typography>
-      )}
-    </GridToolbarContainer>
+      <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
+        Try a different search, or create a new user
+      </Typography>
+    </Stack>
   );
 }
 
@@ -408,74 +446,155 @@ export default function UsersPage() {
   const columns = [
     {
       field: "name",
-      headerName: "User",
+      headerName: "USER",
       flex: 1.2,
-      minWidth: 180,
+      minWidth: 190,
 
-      renderCell: (params) => (
-        <Stack justifyContent="center" sx={{ height: "100%", minWidth: 0, width: "100%" }}>
-          <Typography
-            fontWeight={600}
-            fontSize={14}
-            noWrap
-            sx={{ overflow: "hidden", textOverflow: "ellipsis" }}
-          >
-            {params.row.name || "—"}
-          </Typography>
+      renderCell: (params) => {
+        const name = params.row.name || "--";
+        const initials = name
+          .split(" ")
+          .filter(Boolean)
+          .slice(0, 2)
+          .map((w) => w[0]?.toUpperCase())
+          .join("");
 
-          <Typography
-            variant="caption"
-            color="text.secondary"
-            noWrap
-            sx={{ overflow: "hidden", textOverflow: "ellipsis" }}
+        return (
+          <Stack
+            direction="row"
+            alignItems="center"
+            spacing={1.25}
+            sx={{ minWidth: 0, width: "100%" }}
           >
-            {params.row.phone || "No phone"}
-          </Typography>
-        </Stack>
-      ),
+            <Box
+              sx={{
+                width: 26,
+                height: 26,
+                flexShrink: 0,
+                borderRadius: "50%",
+                bgcolor: THEME.primarySoft,
+                color: THEME.primary,
+                fontSize: "11px",
+                fontWeight: 600,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {initials || "?"}
+            </Box>
+
+            <Box sx={{ minWidth: 0 }}>
+              <Typography
+                sx={{
+                  fontSize: "13px",
+                  fontWeight: 500,
+                  lineHeight: 1.25,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {name}
+              </Typography>
+
+              <Typography
+                sx={{
+                  fontSize: "11.5px",
+                  color: THEME.muted,
+                  lineHeight: 1.25,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {params.row.phone || "No phone"}
+              </Typography>
+            </Box>
+          </Stack>
+        );
+      },
     },
 
     {
       field: "email",
-      headerName: "Email",
+      headerName: "EMAIL",
       flex: 1.4,
-      minWidth: 200,
+      minWidth: 210,
 
       renderCell: (params) => (
         <Typography
-          fontSize={14}
-          color="text.secondary"
-          sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+          title={params.row.email}
+          sx={{
+            width: "100%",
+            fontSize: "12.5px",
+            color: THEME.muted,
+            lineHeight: 1.4,
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
         >
-          {params.row.email}
+          {params.row.email || "--"}
         </Typography>
       ),
     },
 
     {
       field: "role",
-      headerName: "Role",
+      headerName: "ROLE",
       flex: 0.9,
       minWidth: 150,
 
       renderCell: (params) => {
         const isSuperAdmin = params.row.role === "SUPER_ADMIN";
 
+        if (isSuperAdmin) {
+          return (
+            <Typography
+              sx={{
+                width: "100%",
+                pl: 1,
+                fontSize: "12.5px",
+                fontWeight: 500,
+                color: THEME.primary,
+                lineHeight: 1.4,
+              }}
+            >
+              Super Admin
+            </Typography>
+          );
+        }
+
+        // inline-edit style select — borderless until hover/focus
         return (
           <Select
             size="small"
             value={params.row.role}
-            disabled={isSuperAdmin}
             onChange={(e) => handleRoleChange(params.row._id, e.target.value)}
-            sx={{ minWidth: 125, "& .MuiSelect-select": { py: 0.7 } }}
+            sx={{
+              width: "100%",
+              maxWidth: 150,
+              height: "28px",
+              fontSize: "12.5px",
+              bgcolor: "transparent",
+              "& .MuiSelect-select": {
+                py: 0.3,
+                pl: 1,
+                display: "flex",
+                alignItems: "center",
+              },
+              "& .MuiOutlinedInput-notchedOutline": { borderColor: "transparent" },
+              "&:hover": { bgcolor: THEME.primarySoft },
+              "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: THEME.divider },
+              "&.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: THEME.primary },
+            }}
           >
-            <MenuItem value="SUPER_ADMIN">Super Admin</MenuItem>
-            <MenuItem value="ADMIN">Admin</MenuItem>
-            <MenuItem value="PRINCIPAL">Principal</MenuItem>
-            <MenuItem value="TEACHER">Teacher</MenuItem>
-            <MenuItem value="ACCOUNTANT">Accountant</MenuItem>
-            <MenuItem value="STUDENT">Student</MenuItem>
-            <MenuItem value="PARENT">Parent</MenuItem>
+            {ROLE_OPTIONS.map((r) => (
+              <MenuItem key={r.value} value={r.value} sx={{ fontSize: "13px" }}>
+                {r.label}
+              </MenuItem>
+            ))}
           </Select>
         );
       },
@@ -483,59 +602,97 @@ export default function UsersPage() {
 
     {
       field: "isActive",
-      headerName: "Status",
+      headerName: "STATUS",
       flex: 0.7,
-      minWidth: 120,
+      minWidth: 130,
 
-      renderCell: (params) => (
-        <Stack direction="row" alignItems="center" spacing={0.5} sx={{ height: "100%" }}>
-          <Switch
-            size="small"
-            checked={Boolean(params.row.isActive)}
-            disabled={params.row.role === "SUPER_ADMIN"}
-            onChange={(e) => handleStatus(params.row._id, e.target.checked)}
-          />
+      renderCell: (params) => {
+        const active = Boolean(params.row.isActive);
 
-          <Chip size="small" label={params.row.isActive ? "Active" : "Inactive"} variant="outlined" />
-        </Stack>
-      ),
+        return (
+          <Stack direction="row" alignItems="center" spacing={0.75} sx={{ width: "100%" }}>
+            <Switch
+              size="small"
+              checked={active}
+              disabled={params.row.role === "SUPER_ADMIN"}
+              onChange={(e) => handleStatus(params.row._id, e.target.checked)}
+              sx={{
+                "& .MuiSwitch-switchBase.Mui-checked": { color: THEME.primary },
+                "& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track": {
+                  backgroundColor: THEME.primary,
+                },
+              }}
+            />
+
+            <Stack direction="row" alignItems="center" spacing={0.5}>
+              <Box
+                sx={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: "50%",
+                  bgcolor: active ? THEME.success : THEME.disabledBg,
+                }}
+              />
+              <Typography
+                sx={{
+                  fontSize: "12px",
+                  color: active ? THEME.success : THEME.muted,
+                  fontWeight: 500,
+                }}
+              >
+                {active ? "Active" : "Inactive"}
+              </Typography>
+            </Stack>
+          </Stack>
+        );
+      },
     },
 
     {
       field: "actions",
-      headerName: "Actions",
-      flex: 1,
-      minWidth: 150,
+      headerName: "ACTION",
+      width: 100,
       sortable: false,
       filterable: false,
+      align: "center",
+      headerAlign: "center",
 
       renderCell: (params) => {
         const disabled = params.row.role === "SUPER_ADMIN";
 
         return (
-          <Stack direction="row" spacing={1} alignItems="center" sx={{ height: "100%" }}>
-            <Button
-              variant="outlined"
-              size="small"
-              startIcon={<Edit />}
-              disabled={disabled}
-              onClick={() => handleEdit(params.row)}
-              sx={{ textTransform: "none" }}
-            >
-              Edit
-            </Button>
+          <Stack
+            direction="row"
+            spacing={0.5}
+            alignItems="center"
+            justifyContent="center"
+            sx={{ width: "100%" }}
+          >
+            <Tooltip title={disabled ? "Super Admin cannot be edited" : "Edit"}>
+              <span>
+                <IconButton
+                  size="small"
+                  disabled={disabled}
+                  onClick={() => handleEdit(params.row)}
+                  sx={{ color: THEME.primary, "&:hover": { bgcolor: THEME.primarySoft } }}
+                >
+                  <Edit sx={{ fontSize: "17px" }} />
+                </IconButton>
+              </span>
+            </Tooltip>
 
-            <Button
-              variant="outlined"
-              color="error"
-              size="small"
-              startIcon={<Delete />}
-              disabled={disabled}
-              onClick={() => handleDelete(params.row._id)}
-              sx={{ minWidth: 40, textTransform: "none" }}
-            >
-              Delete
-            </Button>
+            <Tooltip title={disabled ? "Super Admin cannot be deleted" : "Delete"}>
+              <span>
+                <IconButton
+                  size="small"
+                  disabled={disabled}
+                  onClick={() => handleDelete(params.row._id)}
+                  sx={{ color: "error.main", "&:hover": { bgcolor: "rgba(230,62,57,0.08)" } }}
+                >
+                  <Delete sx={{ fontSize: "17px" }} />
+                </IconButton>
+              </span>
+            </Tooltip>
           </Stack>
         );
       },
@@ -547,91 +704,150 @@ export default function UsersPage() {
   // ===================================================
 
   return (
-    <Box sx={{ p: { xs: 1.5, sm: 2, md: 3 } }}>
-      {/* HEADER */}
-      <Stack
-        direction={{ xs: "column", md: "row" }}
-        justifyContent="space-between"
-        alignItems={{ xs: "flex-start", md: "center" }}
-        spacing={2}
-        mb={3}
-      >
-        <Box>
-          <Typography variant="h5" fontWeight={700} sx={{ fontSize: { xs: 20, sm: 24, md: 28 } }}>
-            User Management
-          </Typography>
-
-          <Typography variant="body2" color="text.secondary" mt={0.5}>
-            Manage users, roles, access and credentials
-          </Typography>
-        </Box>
-
-        <Stack direction="row" spacing={1} flexWrap="wrap" alignItems="center">
-          <Chip icon={<People />} label={`${total} Users`} variant="outlined" />
-
-          {selectedCount > 0 && (
-            <Button
-              variant="contained"
-              color="error"
-              size="small"
-              startIcon={<DeleteSweep />}
-              onClick={() => setBulkDeleteOpen(true)}
-              sx={{ textTransform: "none" }}
-            >
-              Delete Selected ({selectedCount})
-            </Button>
-          )}
-
-          <Button
-            variant="contained"
-            size="small"
-            startIcon={<PersonAdd />}
-            onClick={handleOpenCreate}
-            sx={{ textTransform: "none" }}
-          >
-            Create User
-          </Button>
-        </Stack>
-      </Stack>
-
-      {/* SEARCH CARD */}
-      <Paper elevation={0} sx={{ p: 2, mb: 2, border: "1px solid", borderColor: "divider", borderRadius: 2 }}>
-        <TextField
-          fullWidth
-          size="small"
-          placeholder="Search by name or email..."
-          value={searchInput}
-          onChange={(e) => setSearchInput(e.target.value)}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <Search fontSize="small" />
-              </InputAdornment>
-            ),
-
-            endAdornment: searchInput ? (
-              <InputAdornment position="end">
-                <Button size="small" onClick={() => setSearchInput("")} sx={{ minWidth: 0, p: 0.5 }}>
-                  <Close fontSize="small" />
-                </Button>
-              </InputAdornment>
-            ) : null,
-          }}
-        />
-      </Paper>
-
-      {/* TABLE */}
+    <Box sx={{ px: { xs: 1.5, sm: 2, md: 2.5 } }}>
+      {/* ONE BOX — header + search + actions + grid, ERP style */}
       <Paper
         elevation={0}
         sx={{
           width: "100%",
           border: "1px solid",
-          borderColor: "divider",
-          borderRadius: 2,
+          borderColor: THEME.divider,
+          borderRadius: "8px",
           overflow: "hidden",
+          bgcolor: "#fff",
         }}
       >
-        {isFetching && <LinearProgress sx={{ height: 2 }} />}
+        {/* HEADER STRIP */}
+        <Stack
+          direction={{ xs: "column", md: "row" }}
+          justifyContent="space-between"
+          alignItems={{ xs: "stretch", md: "center" }}
+          spacing={1.25}
+          sx={{
+            px: 2,
+            py: 1.25,
+            borderBottom: "1px solid",
+            borderColor: THEME.divider,
+            bgcolor: "#fcfcfd",
+          }}
+        >
+          <Box sx={{ minWidth: 0 }}>
+            <Typography sx={{ fontSize: "15px", fontWeight: 600, color: "#111", lineHeight: 1.3 }}>
+              User Management
+            </Typography>
+
+            <Stack direction="row" alignItems="center" spacing={0.75} sx={{ mt: 0.25 }}>
+              <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
+                {total} records
+              </Typography>
+
+              {selectedCount > 0 && (
+                <>
+                  <Box sx={{ width: 3, height: 3, borderRadius: "50%", bgcolor: THEME.muted }} />
+                  <Typography sx={{ fontSize: "11.5px", color: THEME.primary, fontWeight: 500 }}>
+                    {selectedCount} selected
+                  </Typography>
+                </>
+              )}
+
+              {isFetching && (
+                <>
+                  <Box sx={{ width: 3, height: 3, borderRadius: "50%", bgcolor: THEME.muted }} />
+                  <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>updating</Typography>
+                </>
+              )}
+            </Stack>
+          </Box>
+
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" rowGap={1}>
+            <TextField
+              size="small"
+              placeholder="Search name or email..."
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              sx={{
+                width: { xs: "100%", sm: "240px" },
+                "& .MuiOutlinedInput-root": {
+                  height: `${CONTROL_H}px`,
+                  borderRadius: "6px",
+                  bgcolor: "#fff",
+                  "& input": { fontSize: "12.5px", padding: "6px 8px" },
+                  "& .MuiOutlinedInput-notchedOutline": { borderColor: THEME.divider },
+                  "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: THEME.primary },
+                  "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
+                    borderColor: THEME.primary,
+                    borderWidth: "1px",
+                  },
+                },
+              }}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start" sx={{ mr: 0.5 }}>
+                    <Search sx={{ fontSize: "16px", color: THEME.muted }} />
+                  </InputAdornment>
+                ),
+
+                endAdornment: searchInput ? (
+                  <InputAdornment position="end">
+                    <IconButton size="small" onClick={() => setSearchInput("")} sx={{ p: 0.25 }}>
+                      <Close sx={{ fontSize: "15px" }} />
+                    </IconButton>
+                  </InputAdornment>
+                ) : null,
+              }}
+            />
+
+            {selectedCount > 0 && (
+              <Button
+                variant="outlined"
+                color="error"
+                size="small"
+                onClick={() => setBulkDeleteOpen(true)}
+                sx={{
+                  ...BTN_SX,
+                  bgcolor: "#fff",
+                  "&:hover": {
+                    borderColor: THEME.errorHover,
+                    backgroundColor: "rgba(230,62,57,0.06)",
+                  },
+                }}
+              >
+                <DeleteSweep sx={ICON_SX} />
+                Delete ({selectedCount})
+              </Button>
+            )}
+
+            <Button
+              variant="contained"
+              color="inherit"
+              size="small"
+              onClick={handleOpenCreate}
+              sx={{
+                ...BTN_SX,
+                background: `${THEME.primary} !important`,
+                color: "#fff",
+                "&:hover": { background: `${THEME.primary} !important` },
+                "&.Mui-disabled": {
+                  background: `${THEME.disabledBg} !important`,
+                  color: THEME.disabledText,
+                },
+              }}
+            >
+              <PersonAdd sx={ICON_SX} />
+              Create User
+            </Button>
+          </Stack>
+        </Stack>
+
+        {isFetching && (
+          <LinearProgress
+            sx={{
+              height: 2,
+              backgroundColor: THEME.primarySoft,
+              "& .MuiLinearProgress-bar": { backgroundColor: THEME.primary },
+            }}
+          />
+        )}
 
         <Box sx={{ width: "100%", overflowX: "auto" }}>
           <Box sx={{ minWidth: 900 }}>
@@ -642,38 +858,124 @@ export default function UsersPage() {
               loading={isLoading}
               checkboxSelection
               disableRowSelectionOnClick
+              disableColumnMenu
               isRowSelectable={(params) => params.row.role !== "SUPER_ADMIN"}
               rowSelectionModel={selectionModel}
               onRowSelectionModelChange={(newModel) => setSelectionModel(newModel)}
               autoHeight
+              rowHeight={46}
+              columnHeaderHeight={40}
               paginationMode="server"
               rowCount={total}
               paginationModel={paginationModel}
               onPaginationModelChange={setPaginationModel}
               pageSizeOptions={[10, 25, 50]}
               pagination
+              getRowClassName={(params) =>
+                params.indexRelativeToCurrentPage % 2 === 1 ? "erp-zebra" : ""
+              }
               columnVisibilityModel={{
                 email: !isMobile,
               }}
+              slots={{ noRowsOverlay: NoRowsOverlay }}
               sx={{
                 border: 0,
+                fontSize: "12.5px",
                 opacity: isPlaceholderData ? 0.6 : 1,
                 transition: "opacity 0.15s ease",
 
+                // purple header — AllLeads grid jaisa
                 "& .MuiDataGrid-columnHeaders": {
-                  backgroundColor: "action.hover",
-                  fontWeight: 700,
+                  backgroundColor: THEME.primary,
+                  color: THEME.headerText,
+                  borderBottom: "none",
+                },
+                "& .MuiDataGrid-columnHeader": {
+                  backgroundColor: THEME.primary,
+                  color: THEME.headerText,
+                  px: 1.5,
+                  "&:focus, &:focus-within": { outline: "none" },
+                },
+                "& .MuiDataGrid-columnHeaderTitle": {
+                  fontWeight: 600,
+                  fontSize: "11.5px",
+                  letterSpacing: "0.5px",
+                },
+                "& .MuiDataGrid-columnSeparator": { display: "none" },
+
+                // SORT ICON FIX — white icon + soft hover circle on purple header
+                "& .MuiDataGrid-iconButtonContainer": {
+                  visibility: "visible",
+                  width: "auto",
+                  marginLeft: "2px",
+                },
+                "& .MuiDataGrid-iconButtonContainer .MuiIconButton-root": {
+                  color: "#fff",
+                  padding: "2px",
+                  backgroundColor: "transparent",
+                  "&:hover": { backgroundColor: "transparent" },
+                  "&:active": { backgroundColor: "transparent" },
+                  "&.Mui-focusVisible": { backgroundColor: "transparent" },
+                  "& .MuiTouchRipple-root": { display: "none" },
+                },
+                "& .MuiDataGrid-sortIcon, & .MuiDataGrid-menuIcon, & .MuiDataGrid-menuIconButton": {
+                  color: "#fff !important",
+                  opacity: 1,
+                  fill: "#fff",
+                },
+                "& .MuiDataGrid-sortIcon svg, & .MuiDataGrid-menuIcon svg": { fill: "#fff" },
+                "& .MuiDataGrid-columnHeader--sorted .MuiDataGrid-sortIcon": {
+                  color: "#fff !important",
+                  opacity: 1,
+                },
+                "& .MuiDataGrid-columnHeader .MuiSvgIcon-root": { color: "#fff" },
+                "& .MuiDataGrid-columnHeaders .MuiCheckbox-root": {
+                  color: "#fff",
+                  "&.Mui-checked, &.MuiCheckbox-indeterminate": { color: "#fff" },
+                  "& .MuiSvgIcon-root": { fontSize: 17 },
                 },
 
-                "& .MuiDataGrid-cell": { borderColor: "divider" },
-                "& .MuiDataGrid-row:hover": { backgroundColor: "action.hover" },
+                "& .MuiDataGrid-cell": {
+                  borderColor: THEME.divider,
+                  px: 1.5,
+                  display: "flex",
+                  alignItems: "center",
+                  "&:focus, &:focus-within": { outline: "none" },
+                },
+                "& .MuiDataGrid-cellCheckbox, & .MuiDataGrid-columnHeaderCheckbox": {
+                  justifyContent: "center",
+                  px: 0,
+                },
+                "& .MuiDataGrid-columnHeaderTitleContainer": { padding: 0 },
+                "& .erp-zebra": { backgroundColor: THEME.zebra },
+                "& .MuiDataGrid-row:hover": { backgroundColor: THEME.primarySoft },
+                "& .MuiDataGrid-row.Mui-selected": {
+                  backgroundColor: THEME.primarySoft,
+                  "&:hover": { backgroundColor: THEME.primarySoftHover },
+                },
+                "& .MuiDataGrid-cell .MuiCheckbox-root": {
+                  color: THEME.muted,
+                  "&.Mui-checked": { color: THEME.primary },
+                  "& .MuiSvgIcon-root": { fontSize: 17 },
+                },
                 "& .MuiDataGrid-footerContainer": {
                   borderTop: "1px solid",
-                  borderColor: "divider",
+                  borderColor: THEME.divider,
+                  minHeight: "44px",
                 },
+                "& .MuiTablePagination-root": { fontSize: "12.5px" },
+                "& .MuiTablePagination-selectLabel, & .MuiTablePagination-displayedRows": {
+                  fontSize: "12.5px",
+                  color: THEME.muted,
+                },
+                "& .MuiDataGrid-overlay": { fontSize: "13px", backgroundColor: "transparent" },
+                "& .MuiTablePagination-select": { fontSize: "12.5px" },
+                "& .MuiTablePagination-actions .MuiIconButton-root": {
+                  color: THEME.muted,
+                  "&:hover": { backgroundColor: THEME.primarySoft, color: THEME.primary },
+                },
+                "& .MuiDataGrid-virtualScroller": { minHeight: users.length ? "auto" : "160px" },
               }}
-              slots={{ toolbar: CustomToolbar }}
-              slotProps={{ toolbar: { total, isFetching } }}
             />
           </Box>
         </Box>
@@ -686,33 +988,45 @@ export default function UsersPage() {
         fullWidth
         maxWidth="sm"
         fullScreen={isMobile}
+        PaperProps={{ sx: { borderRadius: isMobile ? 0 : "8px" } }}
       >
-        <DialogTitle sx={{ pb: 1 }}>
-          <Typography component="span" variant="h6" fontWeight={700} display="block">
+        <DialogTitle sx={{ pb: 1, pt: 2 }}>
+          <Typography
+            component="span"
+            display="block"
+            sx={{ fontSize: "16px", fontWeight: 600, color: "#111" }}
+          >
             Edit User
           </Typography>
 
-          <Typography component="span" variant="body2" color="text.secondary" display="block">
+          <Typography
+            component="span"
+            display="block"
+            sx={{ fontSize: "12.5px", color: THEME.muted }}
+          >
             Update user information and login credentials
           </Typography>
         </DialogTitle>
 
-        <Divider />
+        <Divider sx={{ borderColor: THEME.divider }} />
 
-        <DialogContent sx={{ pt: 3 }}>
-          <Stack spacing={2.2}>
+        <DialogContent sx={{ pt: 2.5 }}>
+          <Stack spacing={2}>
             <TextField
               label="Full Name"
+              size="small"
               value={form.name}
               onChange={(e) => handleFormChange("name", e.target.value)}
               fullWidth
               required
               error={Boolean(formErrors.name)}
               helperText={formErrors.name || " "}
+              sx={FIELD_SX}
             />
 
             <TextField
               label="Email Address"
+              size="small"
               type="email"
               value={form.email}
               onChange={(e) => handleFormChange("email", e.target.value)}
@@ -720,42 +1034,62 @@ export default function UsersPage() {
               required
               error={Boolean(formErrors.email)}
               helperText={formErrors.email || " "}
+              sx={FIELD_SX}
             />
 
             <TextField
               label="Phone Number"
+              size="small"
               value={form.phone}
               onChange={(e) => handleFormChange("phone", e.target.value)}
               fullWidth
               inputProps={{ maxLength: 10 }}
               error={Boolean(formErrors.phone)}
               helperText={formErrors.phone || "Optional — 10-digit mobile number"}
+              sx={FIELD_SX}
             />
 
             <TextField
               label="New Password"
+              size="small"
               type="password"
               value={form.password}
               onChange={(e) => handleFormChange("password", e.target.value)}
               fullWidth
               error={Boolean(formErrors.password)}
               helperText={formErrors.password || "Leave blank if you don't want to change the password"}
+              sx={FIELD_SX}
             />
           </Stack>
         </DialogContent>
 
-        <Divider />
+        <Divider sx={{ borderColor: THEME.divider }} />
 
-        <DialogActions sx={{ px: 3, py: 2 }}>
-          <Button onClick={handleCloseEdit} disabled={updateUser.isPending} sx={{ textTransform: "none" }}>
+        <DialogActions sx={{ px: 2.5, py: 1.5 }}>
+          <Button
+            onClick={handleCloseEdit}
+            disabled={updateUser.isPending}
+            sx={{ ...BTN_SX, color: THEME.muted }}
+          >
             Cancel
           </Button>
 
           <Button
             variant="contained"
+            color="inherit"
             onClick={handleUpdate}
             disabled={updateUser.isPending}
-            sx={{ minWidth: 130, textTransform: "none" }}
+            sx={{
+              ...BTN_SX,
+              minWidth: 120,
+              background: `${THEME.primary} !important`,
+              color: "#fff",
+              "&:hover": { background: `${THEME.primary} !important` },
+              "&.Mui-disabled": {
+                background: `${THEME.disabledBg} !important`,
+                color: THEME.disabledText,
+              },
+            }}
           >
             {updateUser.isPending ? "Saving..." : "Save Changes"}
           </Button>
@@ -769,33 +1103,45 @@ export default function UsersPage() {
         fullWidth
         maxWidth="sm"
         fullScreen={isMobile}
+        PaperProps={{ sx: { borderRadius: isMobile ? 0 : "8px" } }}
       >
-        <DialogTitle sx={{ pb: 1 }}>
-          <Typography component="span" variant="h6" fontWeight={700} display="block">
+        <DialogTitle sx={{ pb: 1, pt: 2 }}>
+          <Typography
+            component="span"
+            display="block"
+            sx={{ fontSize: "16px", fontWeight: 600, color: "#111" }}
+          >
             Create User
           </Typography>
 
-          <Typography component="span" variant="body2" color="text.secondary" display="block">
+          <Typography
+            component="span"
+            display="block"
+            sx={{ fontSize: "12.5px", color: THEME.muted }}
+          >
             Add a new user and assign their role
           </Typography>
         </DialogTitle>
 
-        <Divider />
+        <Divider sx={{ borderColor: THEME.divider }} />
 
-        <DialogContent sx={{ pt: 3 }}>
-          <Stack spacing={2.2}>
+        <DialogContent sx={{ pt: 2.5 }}>
+          <Stack spacing={2}>
             <TextField
               label="Full Name"
+              size="small"
               value={createForm.name}
               onChange={(e) => handleCreateFormChange("name", e.target.value)}
               fullWidth
               required
               error={Boolean(createErrors.name)}
               helperText={createErrors.name || " "}
+              sx={FIELD_SX}
             />
 
             <TextField
               label="Email Address"
+              size="small"
               type="email"
               value={createForm.email}
               onChange={(e) => handleCreateFormChange("email", e.target.value)}
@@ -803,20 +1149,24 @@ export default function UsersPage() {
               required
               error={Boolean(createErrors.email)}
               helperText={createErrors.email || " "}
+              sx={FIELD_SX}
             />
 
             <TextField
               label="Phone Number"
+              size="small"
               value={createForm.phone}
               onChange={(e) => handleCreateFormChange("phone", e.target.value)}
               fullWidth
               inputProps={{ maxLength: 10 }}
               error={Boolean(createErrors.phone)}
               helperText={createErrors.phone || "Optional — 10-digit mobile number"}
+              sx={FIELD_SX}
             />
 
             <TextField
               label="Password"
+              size="small"
               type="password"
               value={createForm.password}
               onChange={(e) => handleCreateFormChange("password", e.target.value)}
@@ -824,10 +1174,11 @@ export default function UsersPage() {
               required
               error={Boolean(createErrors.password)}
               helperText={createErrors.password || "Minimum 6 characters"}
+              sx={FIELD_SX}
             />
 
             <Box>
-              <Typography variant="body2" fontWeight={600} mb={0.5}>
+              <Typography sx={{ fontSize: "12.5px", fontWeight: 600, mb: 0.5, color: "#111" }}>
                 Role
               </Typography>
 
@@ -836,9 +1187,15 @@ export default function UsersPage() {
                 size="small"
                 value={createForm.role}
                 onChange={(e) => handleCreateFormChange("role", e.target.value)}
+                sx={{
+                  fontSize: "13.5px",
+                  "& .MuiOutlinedInput-notchedOutline": { borderColor: THEME.divider },
+                  "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: THEME.primary },
+                  "&.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: THEME.primary },
+                }}
               >
                 {ROLE_OPTIONS.map((r) => (
-                  <MenuItem key={r.value} value={r.value}>
+                  <MenuItem key={r.value} value={r.value} sx={{ fontSize: "13px" }}>
                     {r.label}
                   </MenuItem>
                 ))}
@@ -847,18 +1204,33 @@ export default function UsersPage() {
           </Stack>
         </DialogContent>
 
-        <Divider />
+        <Divider sx={{ borderColor: THEME.divider }} />
 
-        <DialogActions sx={{ px: 3, py: 2 }}>
-          <Button onClick={handleCloseCreate} disabled={createUser.isPending} sx={{ textTransform: "none" }}>
+        <DialogActions sx={{ px: 2.5, py: 1.5 }}>
+          <Button
+            onClick={handleCloseCreate}
+            disabled={createUser.isPending}
+            sx={{ ...BTN_SX, color: THEME.muted }}
+          >
             Cancel
           </Button>
 
           <Button
             variant="contained"
+            color="inherit"
             onClick={handleCreateSubmit}
             disabled={createUser.isPending}
-            sx={{ minWidth: 130, textTransform: "none" }}
+            sx={{
+              ...BTN_SX,
+              minWidth: 120,
+              background: `${THEME.primary} !important`,
+              color: "#fff",
+              "&:hover": { background: `${THEME.primary} !important` },
+              "&.Mui-disabled": {
+                background: `${THEME.disabledBg} !important`,
+                color: THEME.disabledText,
+              },
+            }}
           >
             {createUser.isPending ? "Creating..." : "Create User"}
           </Button>
@@ -866,17 +1238,29 @@ export default function UsersPage() {
       </Dialog>
 
       {/* BULK DELETE CONFIRM DIALOG */}
-      <Dialog open={bulkDeleteOpen} onClose={() => setBulkDeleteOpen(false)} fullWidth maxWidth="xs">
-        <DialogTitle>Delete {selectedCount} user(s)?</DialogTitle>
+      <Dialog
+        open={bulkDeleteOpen}
+        onClose={() => setBulkDeleteOpen(false)}
+        fullWidth
+        maxWidth="xs"
+        PaperProps={{ sx: { borderRadius: "8px" } }}
+      >
+        <DialogTitle sx={{ fontSize: "16px", fontWeight: 600, color: "#111", pb: 1 }}>
+          Delete {selectedCount} user(s)?
+        </DialogTitle>
 
         <DialogContent>
-          <Typography variant="body2" color="text.secondary">
+          <Typography sx={{ fontSize: "12.5px", color: THEME.muted }}>
             This action cannot be undone. Super Admin accounts, if any got selected, will be skipped automatically.
           </Typography>
         </DialogContent>
 
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setBulkDeleteOpen(false)} disabled={bulkDelete.isPending} sx={{ textTransform: "none" }}>
+        <DialogActions sx={{ px: 2.5, pb: 2 }}>
+          <Button
+            onClick={() => setBulkDeleteOpen(false)}
+            disabled={bulkDelete.isPending}
+            sx={{ ...BTN_SX, color: THEME.muted }}
+          >
             Cancel
           </Button>
 
@@ -885,7 +1269,7 @@ export default function UsersPage() {
             color="error"
             onClick={handleBulkDeleteConfirm}
             disabled={bulkDelete.isPending}
-            sx={{ textTransform: "none" }}
+            sx={{ ...BTN_SX, "&:hover": { backgroundColor: THEME.errorHover } }}
           >
             {bulkDelete.isPending ? "Deleting..." : "Delete"}
           </Button>

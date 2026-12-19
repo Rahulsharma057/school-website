@@ -1,3 +1,4 @@
+
 "use client";
 
 import Link from "next/link";
@@ -20,7 +21,6 @@ import {
 import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 
-// Icons
 import HomeIcon from "@mui/icons-material/Home";
 import CollectionsIcon from "@mui/icons-material/Collections";
 import NewspaperIcon from "@mui/icons-material/Newspaper";
@@ -55,14 +55,22 @@ import ViewListIcon from "@mui/icons-material/ViewList";
 
 import { useAuth } from "@/context/AuthContext";
 
+// =====================================================
+// CONSTANTS
+// =====================================================
+
 const DRAWER_WIDTH = 192;
 const DRAWER_WIDTH_COLLAPSED = 68;
 
-const MOBILE_HEADER_HEIGHT = 48;
-const TABLET_HEADER_HEIGHT = 51;
-const DESKTOP_HEADER_HEIGHT = 56;
+const MOBILE_HEADER_HEIGHT = 44;
+const TABLET_HEADER_HEIGHT = 46;
+const DESKTOP_HEADER_HEIGHT = 48;
 
-const STAFF_ALL = ["SUPER_ADMIN", "ADMIN", "PRINCIPAL"];
+const STAFF_ALL = [
+  "SUPER_ADMIN",
+  "ADMIN",
+  "PRINCIPAL",
+];
 
 const STAFF_WITH_ACCOUNTANT = [
   "SUPER_ADMIN",
@@ -71,459 +79,365 @@ const STAFF_WITH_ACCOUNTANT = [
   "ACCOUNTANT",
 ];
 
-/* =====================================================
-   WEBSITE CONTENT
-===================================================== */
+// =====================================================
+// MENU ITEM HELPER
+// =====================================================
 
-const contentMenu = [
+const menuItem = (title, path, icon, roles = STAFF_ALL) => ({
+  title,
+  path,
+  icon,
+  roles,
+});
+
+// =====================================================
+// SIDEBAR GROUPS
+// =====================================================
+
+const menuGroups = [
   {
-    title: "Home-slider",
-    path: "/admin/home-slider",
-    icon: <HomeIcon />,
-    roles: STAFF_ALL,
-  },
-  {
-    title: "Custom-pages",
-    path: "/admin/custom-pages",
-    icon: <CollectionsIcon />,
-    roles: STAFF_ALL,
+    title: "ACADEMIC SETUP",
+    items: [
+      menuItem("Users", "/admin/users", <PeopleIcon />, ["SUPER_ADMIN"]),
+      menuItem("School", "/admin/school", <SchoolIcon />),
+      menuItem("Academic Sessions", "/admin/academic-sessions", <CalendarTodayIcon />),
+      menuItem("Classes", "/admin/classes", <ClassIcon />),
+      menuItem("Sections", "/admin/sections", <ViewListIcon />),
+      menuItem("Student Enrollments", "/admin/student-enrollments", <AccountTreeIcon />),
+    ],
   },
 
   {
-    title: "Navbar",
-    path: "/admin/navbar",
-    icon: <DashboardIcon />,
-    roles: STAFF_ALL,
+    title: "PEOPLE MANAGEMENT",
+    items: [
+      menuItem("Students", "/admin/students", <PersonIcon />),
+      menuItem("Teachers", "/admin/teachers", <PeopleIcon />),
+      menuItem("Subjects", "/admin/subjects", <ClassIcon />),
+    ],
   },
+
   {
-    title: "Forms",
-    path: "/admin/forms",
-    icon: <AssignmentIcon />,
-    roles: STAFF_ALL,
+    title: "EXAMINATION",
+    items: [
+      menuItem("Exams", "/admin/exams", <QuizIcon />),
+      menuItem("Results", "/admin/results", <GradeIcon />),
+      menuItem("Final Results", "/admin/final-results", <PeopleIcon />),
+      menuItem("Final Results Download", "/admin/final-results/download", <GradeIcon />),
+    ],
   },
+
   {
-    title: "Syllabus",
-    path: "/admin/syllabus",
-    icon: <SchoolIcon />,
-    roles: STAFF_ALL,
+    title: "ATTENDANCE & LEAVE",
+    items: [
+      menuItem("Attendance", "/admin/attendance", <FactCheckIcon />),
+      menuItem("Teacher Attendance", "/admin/teacher-attendance", <FactCheckIcon />, STAFF_WITH_ACCOUNTANT),
+      menuItem("Holidays", "/admin/holidays", <EventAvailableIcon />, STAFF_WITH_ACCOUNTANT),
+      menuItem("Leave Requests", "/admin/leave-requests", <EventBusyIcon />),
+    ],
   },
+
   {
-    title: "Quotes",
-    path: "/admin/quotes",
-    icon: <GradeIcon />,
-    roles: STAFF_ALL,
+    title: "TIMETABLE",
+    items: [
+      menuItem("Period Slots", "/admin/period-slots", <ScheduleOutlinedIcon />),
+      menuItem("Timetable", "/admin/timetable", <CalendarMonthOutlinedIcon />),
+      menuItem("Assign Teachers to Classes", "/admin/teacher-assignments", <AssignmentIndIcon />),
+    ],
   },
+
   {
-    title: "News",
-    path: "/admin/news",
-    icon: <NewspaperIcon />,
-    roles: STAFF_ALL,
+    title: "FEE MANAGEMENT",
+    items: [
+      menuItem("Fee Dashboard", "/admin/fees/dashboard", <AccountBalanceWalletIcon />, STAFF_WITH_ACCOUNTANT),
+      menuItem("Fees", "/admin/fees", <ReceiptLongIcon />, STAFF_WITH_ACCOUNTANT),
+      menuItem("Fee Structures", "/admin/fees/structures", <AssignmentIcon />, STAFF_WITH_ACCOUNTANT),
+      menuItem("Assign Fees", "/admin/fees/assign", <PaymentsIcon />, STAFF_WITH_ACCOUNTANT),
+      menuItem("Collect Fee", "/admin/fees/collect", <MonetizationOnIcon />, STAFF_WITH_ACCOUNTANT),
+      menuItem("Fee Payments", "/admin/fees/payments", <PaymentsIcon />, STAFF_WITH_ACCOUNTANT),
+      menuItem("Due Fees", "/admin/fees/due-list", <WarningAmberIcon />, STAFF_WITH_ACCOUNTANT),
+    ],
   },
+
   {
-    title: "Contact-pages",
-    path: "/admin/contact-pages",
-    icon: <PeopleIcon />,
-    roles: STAFF_ALL,
+    title: "STAFF MANAGEMENT",
+    items: [
+      menuItem("Salary", "/admin/salary", <PaidOutlinedIcon />, STAFF_WITH_ACCOUNTANT),
+    ],
   },
+
   {
-    title: "Announcements",
-    path: "/admin/announcements",
-    icon: <EventIcon />,
-    roles: STAFF_ALL,
+    title: "COMMUNICATION",
+    items: [
+      menuItem("Tasks", "/admin/tasks", <AssignmentOutlinedIcon />),
+      menuItem("Chat", "/admin/chat", <ChatOutlinedIcon />),
+    ],
   },
+
   {
-    title: "All Form Entries",
-    path: "/admin/entries",
-    icon: <FactCheckIcon />,
-    roles: STAFF_ALL,
-  },
-  {
-    title: "Footer",
-    path: "/admin/footer",
-    icon: <SettingsIcon />,
-    roles: STAFF_ALL,
-  },
-  {
-    title: "Gallery",
-    path: "/admin/gallery",
-    icon: <CollectionsIcon />,
-    roles: STAFF_ALL,
+    title: "WEBSITE MANAGEMENT",
+    items: [
+      menuItem("Home-slider", "/admin/home-slider", <HomeIcon />),
+      menuItem("Custom-pages", "/admin/custom-pages", <CollectionsIcon />),
+      menuItem("Navbar", "/admin/navbar", <DashboardIcon />),
+      menuItem("Forms", "/admin/forms", <AssignmentIcon />),
+      menuItem("Syllabus", "/admin/syllabus", <SchoolIcon />),
+      menuItem("Quotes", "/admin/quotes", <GradeIcon />),
+      menuItem("News", "/admin/news", <NewspaperIcon />),
+      menuItem("Contact-pages", "/admin/contact-pages", <PeopleIcon />),
+      menuItem("Announcements", "/admin/announcements", <EventIcon />),
+      menuItem("All Form Entries", "/admin/entries", <FactCheckIcon />),
+      menuItem("Footer", "/admin/footer", <SettingsIcon />),
+      menuItem("Gallery", "/admin/gallery", <CollectionsIcon />),
+    ],
   },
 ];
 
-/* =====================================================
-   SCHOOL MANAGEMENT
-===================================================== */
+// =====================================================
+// ROLE FILTER
+// =====================================================
 
-const schoolMenu = [
-  /* -----------------------------------------------------
-     NEW ACADEMIC SETUP
-  ----------------------------------------------------- */
-  {
-    title: "Users",
-    path: "/admin/users",
-    icon: <PeopleIcon />,
-    roles: ["SUPER_ADMIN"],
-  },
-  {
-    title: "School",
-    path: "/admin/school",
-    icon: <SchoolIcon />,
-    roles: STAFF_ALL,
-  },
-
-  {
-    title: "Academic Sessions",
-    path: "/admin/academic-sessions",
-    icon: <CalendarTodayIcon />,
-    roles: STAFF_ALL,
-  },
-
-  {
-    title: "Classes",
-    path: "/admin/classes",
-    icon: <ClassIcon />,
-    roles: STAFF_ALL,
-  },
-
-  {
-    title: "Sections",
-    path: "/admin/sections",
-    icon: <ViewListIcon />,
-    roles: STAFF_ALL,
-  },
-
-  {
-    title: "Student Enrollments",
-    path: "/admin/student-enrollments",
-    icon: <AccountTreeIcon />,
-    roles: STAFF_ALL,
-  },
-
-  /* -----------------------------------------------------
-     STUDENTS / TEACHERS
-  ----------------------------------------------------- */
-
-  {
-    title: "Students",
-    path: "/admin/students",
-    icon: <PersonIcon />,
-    roles: STAFF_ALL,
-  },
-
-  {
-    title: "Teachers",
-    path: "/admin/teachers",
-    icon: <PeopleIcon />,
-    roles: STAFF_ALL,
-  },
-
-  {
-    title: "Subjects",
-    path: "/admin/subjects",
-    icon: <ClassIcon />,
-    roles: STAFF_ALL,
-  },
-
-  {
-    title: "Holidays",
-    path: "/admin/holidays",
-    icon: <EventAvailableIcon />,
-    roles: STAFF_WITH_ACCOUNTANT,
-  },
-
-  /* -----------------------------------------------------
-     EXAM / RESULT
-  ----------------------------------------------------- */
-
-  {
-    title: "Exams",
-    path: "/admin/exams",
-    icon: <QuizIcon />,
-    roles: STAFF_ALL,
-  },
-
-  {
-    title: "Results",
-    path: "/admin/results",
-    icon: <GradeIcon />,
-    roles: STAFF_ALL,
-  },
-
-  {
-    title: "Final-results",
-    path: "/admin/final-results",
-    icon: <PeopleIcon />,
-    roles: STAFF_ALL,
-  },
-
-  {
-    title: "Final-results Download",
-    path: "/admin/final-results/download",
-    icon: <PeopleIcon />,
-    roles: STAFF_ALL,
-  },
-
-  /* -----------------------------------------------------
-     ATTENDANCE / PROMOTION
-  ----------------------------------------------------- */
-
-  {
-    title: "Attendance",
-    path: "/admin/attendance",
-    icon: <FactCheckIcon />,
-    roles: STAFF_ALL,
-  },
-
-  {
-    title: "Promotions",
-    path: "/admin/promotions",
-    icon: <TrendingUpIcon />,
-    roles: STAFF_ALL,
-  },
-
-  /* -----------------------------------------------------
-     STAFF
-  ----------------------------------------------------- */
-
-  {
-    title: "Salary",
-    path: "/admin/salary",
-    icon: <PaidOutlinedIcon />,
-    roles: STAFF_WITH_ACCOUNTANT,
-  },
-
-  {
-    title: "Period Slots",
-    path: "/admin/period-slots",
-    icon: <ScheduleOutlinedIcon />,
-    roles: STAFF_ALL,
-  },
-
-  {
-    title: "Timetable",
-    path: "/admin/timetable",
-    icon: <CalendarMonthOutlinedIcon />,
-    roles: STAFF_ALL,
-  },
-
-  {
-    title: "Assign Teachers to Classes ",
-    path: "/admin/teacher-assignments",
-    icon: <AssignmentIndIcon />,
-    roles: STAFF_ALL,
-  },
-
-  {
-    title: "Teacher Attendance",
-    path: "/admin/teacher-attendance",
-    icon: <FactCheckIcon />,
-    roles: STAFF_WITH_ACCOUNTANT,
-  },
-
-  {
-    title: "Leave Requests",
-    path: "/admin/leave-requests",
-    icon: <EventBusyIcon />,
-    roles: STAFF_ALL,
-  },
-
-  /* -----------------------------------------------------
-     FEES
-  ----------------------------------------------------- */
-
-  {
-    title: "Fee Dashboard",
-    path: "/admin/fees/dashboard",
-    icon: <AccountBalanceWalletIcon />,
-    roles: STAFF_WITH_ACCOUNTANT,
-  },
-
-  {
-    title: "Fees",
-    path: "/admin/fees",
-    icon: <ReceiptLongIcon />,
-    roles: STAFF_WITH_ACCOUNTANT,
-  },
-
-  {
-    title: "Fee Structures",
-    path: "/admin/fees/structures",
-    icon: <AssignmentIcon />,
-    roles: STAFF_WITH_ACCOUNTANT,
-  },
-
-  {
-    title: "Assign Fees",
-    path: "/admin/fees/assign",
-    icon: <PaymentsIcon />,
-    roles: STAFF_WITH_ACCOUNTANT,
-  },
-
-  {
-    title: "Collect Fee",
-    path: "/admin/fees/collect",
-    icon: <MonetizationOnIcon />,
-    roles: STAFF_WITH_ACCOUNTANT,
-  },
-
-  {
-    title: "Fee Payments",
-    path: "/admin/fees/payments",
-    icon: <PaymentsIcon />,
-    roles: STAFF_WITH_ACCOUNTANT,
-  },
-
-  {
-    title: "Due Fees",
-    path: "/admin/fees/due-list",
-    icon: <WarningAmberIcon />,
-    roles: STAFF_WITH_ACCOUNTANT,
-  },
-
-  /* -----------------------------------------------------
-     TASKS / CHAT
-  ----------------------------------------------------- */
-
-  {
-    title: "Tasks",
-    path: "/admin/tasks",
-    icon: <AssignmentOutlinedIcon />,
-    roles: STAFF_ALL,
-  },
-
-  {
-    title: "Chat",
-    path: "/admin/chat",
-    icon: <ChatOutlinedIcon />,
-    roles: STAFF_ALL,
-  },
-];
-
-/* =====================================================
-   ROLE FILTER
-===================================================== */
-
-const filterByRole = (items, role) => {
+const getVisibleGroups = (groups, role) => {
   if (!role) return [];
 
-  return items.filter(
-    (item) => !item.roles || item.roles.includes(role)
-  );
+  return groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter(
+        (item) => !item.roles || item.roles.includes(role)
+      ),
+    }))
+    .filter((group) => group.items.length > 0);
 };
 
-/* =====================================================
-   MENU SECTION
-===================================================== */
+// =====================================================
+// SCROLLBAR STYLE
+// =====================================================
 
-function MenuSection({
-  items,
+const scrollAreaSx = {
+  flex: 1,
+  minHeight: 0,
+  overflowY: "auto",
+  overflowX: "hidden",
+  overscrollBehavior: "contain",
+  WebkitOverflowScrolling: "touch",
+
+  scrollbarWidth: "thin",
+  scrollbarColor: "#cbd5e1 transparent",
+
+  "&::-webkit-scrollbar": {
+    width: "4px",
+  },
+
+  "&::-webkit-scrollbar-thumb": {
+    backgroundColor: "#cbd5e1",
+    borderRadius: "10px",
+  },
+
+  "&::-webkit-scrollbar-thumb:hover": {
+    backgroundColor: "#94a3b8",
+  },
+
+  "&::-webkit-scrollbar-track": {
+    backgroundColor: "transparent",
+  },
+};
+
+// =====================================================
+// MENU ITEM
+// =====================================================
+
+function MenuItem({
+  item,
   pathname,
-  handleDrawerToggle,
-  isMobile,
   collapsed,
+  isMobile,
+  handleDrawerToggle,
 }) {
-  if (!items.length) return null;
+  const isActive =
+    pathname === item.path ||
+    (item.path === "/admin/fees"
+      ? pathname.startsWith("/admin/fees")
+      : pathname.startsWith(`${item.path}/`));
+
+  const button = (
+    <ListItemButton
+      component={Link}
+      href={item.path}
+      onClick={isMobile ? handleDrawerToggle : undefined}
+      selected={isActive}
+      sx={{
+        minHeight: 32,
+        borderRadius: "7px",
+        px: collapsed ? 0 : 1.2,
+        py: 0.25,
+
+        justifyContent: collapsed ? "center" : "flex-start",
+
+        color: isActive ? "#2563eb" : "#64748b",
+
+        backgroundColor: isActive ? "#eff6ff" : "transparent",
+
+        transition: "all 0.15s ease",
+
+        "&:hover": {
+          backgroundColor: isActive ? "#eff6ff" : "#f8fafc",
+          color: isActive ? "#2563eb" : "#334155",
+        },
+
+        "&.Mui-selected": {
+          backgroundColor: "#eff6ff",
+          color: "#2563eb",
+        },
+
+        "&.Mui-selected:hover": {
+          backgroundColor: "#eff6ff",
+        },
+
+        "&.Mui-selected::before": {
+          content: '""',
+          position: "absolute",
+          left: 0,
+          top: "7px",
+          bottom: "7px",
+          width: "3px",
+          borderRadius: "0 4px 4px 0",
+          backgroundColor: "#2563eb",
+        },
+      }}
+    >
+      <ListItemIcon
+        sx={{
+          minWidth: collapsed ? "auto" : 29,
+          color: "inherit",
+          justifyContent: "center",
+
+          "& .MuiSvgIcon-root": {
+            fontSize: 17,
+          },
+        }}
+      >
+        {item.icon}
+      </ListItemIcon>
+
+      {!collapsed && (
+        <ListItemText
+          primary={item.title}
+          primaryTypographyProps={{
+            fontSize: "0.78rem",
+            fontWeight: isActive ? 650 : 500,
+            noWrap: true,
+            lineHeight: 1.3,
+            letterSpacing: "-0.1px",
+          }}
+          sx={{
+            my: 0,
+            minWidth: 0,
+          }}
+        />
+      )}
+    </ListItemButton>
+  );
 
   return (
-    <List disablePadding>
-      {items.map((item) => {
-        const isActive =
-          pathname === item.path ||
-          (item.path === "/admin/fees"
-            ? pathname.startsWith("/admin/fees")
-            : pathname.startsWith(`${item.path}/`));
-
-        const button = (
-          <ListItemButton
-            component={Link}
-            href={item.path}
-            onClick={
-              isMobile ? handleDrawerToggle : undefined
-            }
-            selected={isActive}
-            sx={{
-              minHeight: 35,
-              borderRadius: "10px",
-              px: 1.5,
-
-              justifyContent: collapsed ? "center" : "flex-start",
-
-              color: isActive
-                ? "#2563eb"
-                : "#64748b",
-
-              backgroundColor: isActive
-                ? "#eff6ff"
-                : "transparent",
-
-              "&:hover": {
-                backgroundColor: isActive
-                  ? "#eff6ff"
-                  : "#f1f5f9",
-
-                color: isActive
-                  ? "#2563eb"
-                  : "#1e293b",
-              },
-
-              "&.Mui-selected": {
-                backgroundColor: "#eff6ff",
-                color: "#2563eb",
-              },
-
-              "&.Mui-selected:hover": {
-                backgroundColor: "#eff6ff",
-              },
-            }}
-          >
-            <ListItemIcon
-              sx={{
-                minWidth: collapsed ? "auto" : 32,
-                color: "inherit",
-              }}
-            >
-              {item.icon}
-            </ListItemIcon>
-
-            {!collapsed && (
-              <ListItemText
-                primary={item.title}
-                primaryTypographyProps={{
-                  fontSize: "0.9rem",
-                  fontWeight: isActive ? 600 : 500,
-                  noWrap: true,
-                }}
-              />
-            )}
-          </ListItemButton>
-        );
-
-        return (
-          <ListItem
-            key={item.path}
-            disablePadding
-            sx={{
-              mb: 0.5,
-            }}
-          >
-            {collapsed ? (
-              <Tooltip title={item.title} placement="right">
-                {button}
-              </Tooltip>
-            ) : (
-              button
-            )}
-          </ListItem>
-        );
-      })}
-    </List>
+    <ListItem
+      disablePadding
+      sx={{
+        mb: 0.25,
+      }}
+    >
+      {collapsed ? (
+        <Tooltip title={item.title} placement="right" arrow>
+          {button}
+        </Tooltip>
+      ) : (
+        button
+      )}
+    </ListItem>
   );
 }
 
-/* =====================================================
-   SIDEBAR
-===================================================== */
+// =====================================================
+// GROUPED MENU
+// =====================================================
+
+function GroupedMenu({
+  groups,
+  pathname,
+  collapsed,
+  isMobile,
+  handleDrawerToggle,
+}) {
+  return (
+    <Box>
+      {groups.map((group, index) => (
+        <Box
+          key={group.title}
+          sx={{
+            px: collapsed ? 0.75 : 1,
+            pt: index === 0 ? 0.6 : 0.9,
+            pb: 0.6,
+          }}
+        >
+          {/* GROUP HEADING */}
+
+          {!collapsed && (
+            <Box
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                px: 1,
+                mb: 0.55,
+                mt: 0.2,
+                minHeight: 17,
+              }}
+            >
+              <Typography
+                sx={{
+                  fontSize: 9,
+                  fontWeight: 750,
+                  color: "#94a3b8",
+                  letterSpacing: "0.65px",
+                  lineHeight: 1.3,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {group.title}
+              </Typography>
+
+              <Box
+                sx={{
+                  flex: 1,
+                  height: "1px",
+                  ml: 0.8,
+                  bgcolor: "#f1f5f9",
+                }}
+              />
+            </Box>
+          )}
+
+          {/* GROUP ITEMS */}
+
+          <List disablePadding>
+            {group.items.map((item) => (
+              <MenuItem
+                key={item.path}
+                item={item}
+                pathname={pathname}
+                collapsed={collapsed}
+                isMobile={isMobile}
+                handleDrawerToggle={handleDrawerToggle}
+              />
+            ))}
+          </List>
+        </Box>
+      ))}
+    </Box>
+  );
+}
+
+// =====================================================
+// SIDEBAR
+// =====================================================
 
 export default function Sidebar({
   mobileOpen,
@@ -534,25 +448,18 @@ export default function Sidebar({
   const pathname = usePathname();
   const { user } = useAuth();
 
-  const role = user?.role;
-
-  const visibleSchoolMenu = filterByRole(
-    schoolMenu,
-    role
-  );
-
-  const visibleContentMenu = filterByRole(
-    contentMenu,
-    role
+  const visibleGroups = getVisibleGroups(
+    menuGroups,
+    user?.role
   );
 
   const desktopDrawerWidth = collapsed
     ? DRAWER_WIDTH_COLLAPSED
     : DRAWER_WIDTH;
 
-  /* =====================================================
-     DRAWER CONTENT (mobile — never collapsed, it's an overlay)
-  ===================================================== */
+  // =====================================================
+  // DRAWER CONTENT
+  // =====================================================
 
   const drawerContent = (
     <Box
@@ -562,103 +469,19 @@ export default function Sidebar({
         display: "flex",
         flexDirection: "column",
         overflow: "hidden",
-        bgcolor: "#fff",
+        bgcolor: "#ffffff",
       }}
     >
-      <Box
-        sx={{
-          flex: 1,
-          minHeight: 0,
+      <Box sx={scrollAreaSx}>
+        <GroupedMenu
+          groups={visibleGroups}
+          pathname={pathname}
+          collapsed={false}
+          isMobile={true}
+          handleDrawerToggle={handleDrawerToggle}
+        />
 
-          overflowY: "auto",
-          overflowX: "hidden",
-
-          overscrollBehavior: "contain",
-
-          WebkitOverflowScrolling: "touch",
-
-          scrollbarWidth: "thin",
-          scrollbarColor:
-            "#cbd5e1 transparent",
-
-          "&::-webkit-scrollbar": {
-            width: "6px",
-          },
-
-          "&::-webkit-scrollbar-thumb": {
-            backgroundColor: "#cbd5e1",
-            borderRadius: "10px",
-          },
-
-          "&::-webkit-scrollbar-track": {
-            backgroundColor: "transparent",
-          },
-        }}
-      >
-        {/* =================================================
-            SCHOOL MANAGEMENT
-        ================================================= */}
-
-        {visibleSchoolMenu.length > 0 && (
-          <Box sx={{ p: 1 }}>
-            {/* <Typography
-              variant="caption"
-              sx={{
-                pl: 1,
-                color: "#94a3b8",
-                fontWeight: 700,
-                letterSpacing: 0.5,
-              }}
-            >
-              SCHOOL MANAGEMENT
-            </Typography>
- */}
-            <MenuSection
-              items={visibleSchoolMenu}
-              pathname={pathname}
-              handleDrawerToggle={
-                handleDrawerToggle
-              }
-              isMobile={true}
-            />
-          </Box>
-        )}
-
-        {visibleSchoolMenu.length > 0 &&
-          visibleContentMenu.length > 0 && (
-            <Divider sx={{ mx: 2 }} />
-          )}
-
-        {/* =================================================
-            WEBSITE CONTENT
-        ================================================= */}
-
-        {visibleContentMenu.length > 0 && (
-          <Box sx={{ p: 2 }}>
-            <Typography
-              variant="caption"
-              sx={{
-                pl: 1,
-                color: "#94a3b8",
-                fontWeight: 700,
-                letterSpacing: 0.5,
-              }}
-            >
-              WEBSITE CONTENT
-            </Typography>
-
-            <MenuSection
-              items={visibleContentMenu}
-              pathname={pathname}
-              handleDrawerToggle={
-                handleDrawerToggle
-              }
-              isMobile={true}
-            />
-          </Box>
-        )}
-
-        <Box sx={{ height: 30 }} />
+        <Box sx={{ height: 15 }} />
       </Box>
     </Box>
   );
@@ -666,7 +489,7 @@ export default function Sidebar({
   return (
     <>
       {/* =================================================
-          MOBILE / TABLET
+          MOBILE / TABLET DRAWER
       ================================================= */}
 
       <Drawer
@@ -697,11 +520,10 @@ export default function Sidebar({
             },
 
             boxSizing: "border-box",
-
-            borderRight:
-              "1px solid #e2e8f0",
-
+            borderRight: "1px solid #e8edf3",
             overflow: "hidden",
+            bgcolor: "#ffffff",
+            boxShadow: "4px 0 18px rgba(15,23,42,0.05)",
           },
         }}
       >
@@ -709,7 +531,7 @@ export default function Sidebar({
       </Drawer>
 
       {/* =================================================
-          DESKTOP
+          DESKTOP DRAWER
       ================================================= */}
 
       <Drawer
@@ -721,9 +543,7 @@ export default function Sidebar({
           },
 
           width: desktopDrawerWidth,
-
           flexShrink: 0,
-
           transition: "width 0.2s ease",
 
           "& .MuiDrawer-paper": {
@@ -734,14 +554,13 @@ export default function Sidebar({
             height: `calc(100dvh - ${DESKTOP_HEADER_HEIGHT}px)`,
 
             boxSizing: "border-box",
-
-            borderRight:
-              "1px solid #e2e8f0",
-
+            borderRight: "1px solid #e8edf3",
             overflow: "hidden",
 
             display: "flex",
             flexDirection: "column",
+
+            bgcolor: "#ffffff",
 
             transition: "width 0.2s ease",
           },
@@ -754,124 +573,60 @@ export default function Sidebar({
             display: "flex",
             flexDirection: "column",
             overflow: "hidden",
-            bgcolor: "#fff",
+            bgcolor: "#ffffff",
           }}
         >
-          <Box
-            sx={{
-              flex: 1,
-              minHeight: 0,
+          {/* SCROLLABLE GROUPS */}
 
-              overflowY: "auto",
-              overflowX: "hidden",
+          <Box sx={scrollAreaSx}>
+            <GroupedMenu
+              groups={visibleGroups}
+              pathname={pathname}
+              collapsed={collapsed}
+              isMobile={false}
+              handleDrawerToggle={handleDrawerToggle}
+            />
 
-              overscrollBehavior: "contain",
-
-              scrollbarWidth: "thin",
-              scrollbarColor:
-                "#cbd5e1 transparent",
-
-              "&::-webkit-scrollbar": {
-                width: "6px",
-              },
-
-              "&::-webkit-scrollbar-thumb": {
-                backgroundColor: "#cbd5e1",
-                borderRadius: "10px",
-              },
-
-              "&::-webkit-scrollbar-track": {
-                backgroundColor: "transparent",
-              },
-            }}
-          >
-            {visibleSchoolMenu.length > 0 && (
-              <Box sx={{ p: collapsed ? 1 : 2 }}>
-             {/*    <Typography
-                  variant="caption"
-                  sx={{
-                    pl: 1,
-                    color: "#94a3b8",
-                    fontWeight: 700,
-                    letterSpacing: 0.5,
-                  }}
-                >
-                  SCHOOL MANAGEMENT
-                </Typography> */}
-
-                <MenuSection
-                  items={visibleSchoolMenu}
-                  pathname={pathname}
-                  handleDrawerToggle={
-                    handleDrawerToggle
-                  }
-                  isMobile={false}
-                  collapsed={collapsed}
-                />
-              </Box>
-            )}
-
-            {visibleSchoolMenu.length > 0 &&
-              visibleContentMenu.length > 0 && (
-                <Divider sx={{ mx: collapsed ? 1 : 2 }} />
-              )}
-
-            {visibleContentMenu.length > 0 && (
-              <Box sx={{ p: collapsed ? 1 : 2 }}>
-                {!collapsed && (
-                  <Typography
-                    variant="caption"
-                    sx={{
-                      pl: 1,
-                      color: "#94a3b8",
-                      fontWeight: 700,
-                      letterSpacing: 0.5,
-                    }}
-                  >
-                    WEBSITE CONTENT
-                  </Typography>
-                )}
-
-                <MenuSection
-                  items={visibleContentMenu}
-                  pathname={pathname}
-                  handleDrawerToggle={
-                    handleDrawerToggle
-                  }
-                  isMobile={false}
-                  collapsed={collapsed}
-                />
-              </Box>
-            )}
-
-            <Box sx={{ height: 30 }} />
+            <Box sx={{ height: 12 }} />
           </Box>
 
-          {/* =============================================
-              COLLAPSE / EXPAND TOGGLE
-          ============================================= */}
+          {/* COLLAPSE / EXPAND */}
 
           <Box
             sx={{
-              borderTop: "1px solid #e2e8f0",
+              borderTop: "1px solid #edf0f4",
               display: "flex",
               justifyContent: collapsed ? "center" : "flex-end",
-              p: 1,
+              alignItems: "center",
+              px: 1,
+              py: 0.65,
+              bgcolor: "#ffffff",
             }}
           >
-            <Tooltip title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
+            <Tooltip
+              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              placement="right"
+              arrow
+            >
               <IconButton
                 size="small"
                 onClick={onToggleCollapse}
                 sx={{
+                  width: 28,
+                  height: 28,
+                  borderRadius: "7px",
                   color: "#64748b",
-                  "&:hover": { bgcolor: "#f1f5f9" },
+
+                  "&:hover": {
+                    bgcolor: "#f1f5f9",
+                    color: "#2563eb",
+                  },
                 }}
               >
                 {collapsed ? (
-                  <ChevronRightIcon fontSize="small" />
+                  <ChevronRightIcon sx={{ fontSize: 18 }} />
                 ) : (
-                  <ChevronLeftIcon fontSize="small" />
+                  <ChevronLeftIcon sx={{ fontSize: 18 }} />
                 )}
               </IconButton>
             </Tooltip>

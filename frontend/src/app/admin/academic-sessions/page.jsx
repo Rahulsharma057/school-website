@@ -1,14 +1,47 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+
 import {
-  Box, Typography, Paper, TextField, Button, Table, TableHead,
-  TableBody, TableRow, TableCell, Chip, Stack, Avatar, MenuItem, Select,
-  ToggleButtonGroup, ToggleButton, Dialog, DialogTitle, DialogContent,
+  Box,
+  Typography,
+  Paper,
+  TextField,
+  Button,
+  Table,
+  TableHead,
+  TableBody,
+  TableRow,
+  TableCell,
+  Stack,
+  MenuItem,
+  Select,
+  ToggleButtonGroup,
+  ToggleButton,
+  TablePagination,
+  Dialog,
+  DialogTitle,
+  DialogContent,
   DialogActions,
+  Divider,
+  IconButton,
+  Tooltip,
+  useMediaQuery,
+  useTheme,
 } from "@mui/material";
-import { CalendarMonth, CheckCircleOutline, Archive, Unarchive, Edit } from "@mui/icons-material";
+
+import {
+  CheckCircleOutline,
+  Archive,
+  Unarchive,
+  Edit,
+  Delete,
+  AddOutlined,
+  EventBusy,
+} from "@mui/icons-material";
+
 import { useSchool } from "@/hooks/useSchool";
+
 import {
   useAcademicSessions,
   useCreateAcademicSession,
@@ -19,7 +52,76 @@ import {
   useDeleteAcademicSession,
 } from "@/hooks/useAcademicSessions";
 
-const statusColor = { DRAFT: "default", ACTIVE: "success", CLOSED: "warning", ARCHIVED: "error" };
+// =====================================================
+// THEME — UsersPage / AllLeads wali same color theme
+// =====================================================
+
+const THEME = {
+  primary: "#6B12B7",
+  primarySoft: "rgba(107, 18, 183, 0.08)",
+  primarySoftHover: "rgba(107, 18, 183, 0.14)",
+  errorHover: "#e63e39",
+  disabledBg: "#b0b3b8",
+  disabledText: "#e0e0e0",
+  divider: "#e5e7eb",
+  zebra: "#fafafa",
+  headerText: "#fff",
+  muted: "#6b7280",
+};
+
+// status -> { bg, text } — ERP style soft tags
+const STATUS_STYLE = {
+  DRAFT: { bg: "#f1f2f4", text: "#4b5563" },
+  ACTIVE: { bg: "#e1f5ee", text: "#085041" },
+  CLOSED: { bg: "#faeeda", text: "#633806" },
+  ARCHIVED: { bg: "#fcebeb", text: "#791f1f" },
+};
+
+const CONTROL_H = 32;
+
+const BTN_SX = {
+  height: `${CONTROL_H}px`,
+  minHeight: `${CONTROL_H}px`,
+  px: 1.5,
+  fontWeight: 500,
+  fontSize: "12.5px",
+  textTransform: "none",
+  boxShadow: "none",
+  borderRadius: "6px",
+  whiteSpace: "nowrap",
+};
+
+const ICON_SX = { fontSize: "16px", marginRight: "5px" };
+
+const FIELD_SX = {
+  "& .MuiInputBase-input": { fontSize: "13.5px" },
+  "& .MuiInputLabel-root": { fontSize: "13.5px" },
+  "& .MuiFormHelperText-root": { fontSize: "11.5px", marginLeft: "2px" },
+  "& label.Mui-focused": { color: THEME.primary },
+  "& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline": {
+    borderColor: THEME.primary,
+  },
+};
+
+// table cell presets
+const TH_SX = {
+  backgroundColor: THEME.primary,
+  color: THEME.headerText,
+  fontWeight: 600,
+  fontSize: "11.5px",
+  letterSpacing: "0.5px",
+  borderBottom: "none",
+  py: 1.25,
+  px: 1.75,
+  whiteSpace: "nowrap",
+};
+
+const TD_SX = {
+  fontSize: "12.5px",
+  borderColor: THEME.divider,
+  py: 1,
+  px: 1.75,
+};
 
 // "YYYY-MM-DDTHH:mm:ss..." -> "YYYY-MM-DD" for <input type="date">
 const toDateInput = (value) => (value ? String(value).slice(0, 10) : "");
@@ -33,7 +135,48 @@ const emptyForm = {
   endDate: "",
 };
 
+const SESSION_TYPES = [
+  { value: "ACADEMIC_YEAR", label: "Academic Year" },
+  { value: "SEMESTER", label: "Semester" },
+  { value: "TERM", label: "Term" },
+];
+
+// =====================================================
+// STATUS TAG
+// =====================================================
+
+function StatusTag({ status }) {
+  const style = STATUS_STYLE[status] || STATUS_STYLE.DRAFT;
+
+  return (
+    <Box
+      component="span"
+      sx={{
+        display: "inline-flex",
+        alignItems: "center",
+        height: "20px",
+        px: 1,
+        borderRadius: "10px",
+        bgcolor: style.bg,
+        color: style.text,
+        fontSize: "11px",
+        fontWeight: 600,
+        letterSpacing: "0.3px",
+      }}
+    >
+      {status}
+    </Box>
+  );
+}
+
+// =====================================================
+// PAGE
+// =====================================================
+
 export default function AcademicSessionsPage() {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+
   const { data: school } = useSchool();
 
   // status filter — backend already supports ?status=..., this was
@@ -53,17 +196,54 @@ export default function AcademicSessionsPage() {
   const { mutate: unarchiveSession, isPending: unarchiving } = useUnarchiveAcademicSession();
   const { mutate: deleteSession } = useDeleteAcademicSession();
 
+  // ---- PAGINATION (client-side, hook pura list deta hai) ----
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
+
+  const totalRows = sessions.length;
+
+  const pagedSessions = sessions.slice(
+    page * rowsPerPage,
+    page * rowsPerPage + rowsPerPage
+  );
+
+  // filter badalte hi pehle page pe wapas
+  useEffect(() => {
+    setPage(0);
+  }, [statusFilter, totalRows]);
+
   const [form, setForm] = useState(emptyForm);
 
-  // NEW — edit dialog state. Holds the session being edited (null = closed).
+  // create ab dialog me — inline form bar hata diya, ERP jaisa compact header
+  const [createOpen, setCreateOpen] = useState(false);
+
+  // edit dialog state. Holds the session being edited (null = closed).
   const [editDialog, setEditDialog] = useState(null);
   const [editForm, setEditForm] = useState(emptyForm);
+
+  const createDisabled =
+    creating || !school?._id || !form.code || !form.startDate || !form.endDate;
+
+  const handleOpenCreate = () => {
+    setForm(emptyForm);
+    setCreateOpen(true);
+  };
+
+  const handleCloseCreate = () => {
+    if (creating) return;
+    setCreateOpen(false);
+  };
 
   const handleCreate = () => {
     if (!school?._id || !form.code || !form.startDate || !form.endDate) return;
     createSession(
       { ...form, school: school._id },
-      { onSuccess: () => setForm(emptyForm) }
+      {
+        onSuccess: () => {
+          setForm(emptyForm);
+          setCreateOpen(false);
+        },
+      }
     );
   };
 
@@ -71,7 +251,7 @@ export default function AcademicSessionsPage() {
     if (confirm("Delete this draft session?")) deleteSession(id);
   };
 
-  // NEW — open edit dialog prefilled with the session's current values.
+  // open edit dialog prefilled with the session's current values.
   // Note: backend blocks editing ARCHIVED sessions (they must be
   // Unarchived first), so the Edit button is hidden for those rows.
   const openEdit = (session) => {
@@ -94,235 +274,553 @@ export default function AcademicSessionsPage() {
     );
   };
 
-  return (
-    <Box sx={{ p: { xs: 2, md: 4 }, backgroundColor: "#f8fafc", minHeight: "100vh" }}>
-      <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mb: 3 }}>
-        <Avatar sx={{ bgcolor: "#dbeafe", color: "#1d4ed8", width: 44, height: 44 }}>
-          <CalendarMonth />
-        </Avatar>
-        <Box>
-          <Typography variant="h5" sx={{ fontWeight: 700, color: "#1e293b" }}>
-            Academic Sessions
-          </Typography>
-          <Typography variant="body2" sx={{ color: "#64748b" }}>
-            Manage academic years/terms — only one can be active at a time
-          </Typography>
-        </Box>
+  // shared form body — create aur edit dono me same layout
+  const renderFormFields = (values, setValues) => (
+    <Stack spacing={2}>
+      <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+        <TextField
+          label="Code"
+          placeholder="2026-27"
+          size="small"
+          fullWidth
+          required
+          value={values.code}
+          onChange={(e) => setValues({ ...values, code: e.target.value })}
+          sx={FIELD_SX}
+        />
+
+        <TextField
+          label="Display Name"
+          size="small"
+          fullWidth
+          value={values.displayName}
+          onChange={(e) => setValues({ ...values, displayName: e.target.value })}
+          sx={FIELD_SX}
+        />
       </Stack>
 
-      {!school?._id && (
-        <Paper elevation={0} sx={{ p: 3, mb: 3, border: "1px solid #fde68a", borderRadius: 3, backgroundColor: "#fffbeb" }}>
-          <Typography variant="body2" sx={{ color: "#92400e" }}>
-            School configuration isn't set up yet — set it up in School
-            Settings first before creating academic sessions.
-          </Typography>
-        </Paper>
-      )}
+      <Box>
+        <Typography sx={{ fontSize: "12.5px", fontWeight: 600, mb: 0.5, color: "#111" }}>
+          Session Type
+        </Typography>
 
-      {/* status filter, mirrors LeaveRequestsPage's toggle pattern */}
-      <Paper elevation={0} sx={{ p: 2, mb: 2, border: "1px solid #e2e8f0", borderRadius: 3 }}>
-        <ToggleButtonGroup
-          value={statusFilter}
-          exclusive
+        <Select
+          fullWidth
           size="small"
-          onChange={(e, val) => val !== null && setStatusFilter(val)}
+          value={values.sessionType}
+          onChange={(e) => setValues({ ...values, sessionType: e.target.value })}
+          sx={{
+            fontSize: "13.5px",
+            "& .MuiOutlinedInput-notchedOutline": { borderColor: THEME.divider },
+            "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: THEME.primary },
+            "&.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: THEME.primary },
+          }}
         >
-          <ToggleButton value="" sx={{ textTransform: "none", px: 2 }}>All</ToggleButton>
-          <ToggleButton value="DRAFT" sx={{ textTransform: "none", px: 2 }}>Draft</ToggleButton>
-          <ToggleButton value="ACTIVE" sx={{ textTransform: "none", px: 2 }}>Active</ToggleButton>
-          <ToggleButton value="CLOSED" sx={{ textTransform: "none", px: 2 }}>Closed</ToggleButton>
-          <ToggleButton value="ARCHIVED" sx={{ textTransform: "none", px: 2 }}>Archived</ToggleButton>
-        </ToggleButtonGroup>
+          {SESSION_TYPES.map((t) => (
+            <MenuItem key={t.value} value={t.value} sx={{ fontSize: "13px" }}>
+              {t.label}
+            </MenuItem>
+          ))}
+        </Select>
+      </Box>
+
+      <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+        <TextField
+          type="date"
+          label="Start Date"
+          size="small"
+          fullWidth
+          required
+          InputLabelProps={{ shrink: true }}
+          value={values.startDate}
+          onChange={(e) => setValues({ ...values, startDate: e.target.value })}
+          sx={FIELD_SX}
+        />
+
+        <TextField
+          type="date"
+          label="End Date"
+          size="small"
+          fullWidth
+          required
+          InputLabelProps={{ shrink: true }}
+          value={values.endDate}
+          onChange={(e) => setValues({ ...values, endDate: e.target.value })}
+          sx={FIELD_SX}
+        />
+      </Stack>
+    </Stack>
+  );
+
+  return (
+    <Box sx={{ px: { xs: 1.5, sm: 2, md: 2.5 }, py: 0 }}>
+      {/* ONE BOX — header + filter + actions + table */}
+      <Paper
+        elevation={0}
+        sx={{
+          width: "100%",
+          border: "1px solid",
+          borderColor: THEME.divider,
+          borderRadius: "8px",
+          overflow: "hidden",
+          bgcolor: "#fff",
+        }}
+      >
+        {/* HEADER STRIP */}
+        <Stack
+          direction={{ xs: "column", md: "row" }}
+          justifyContent="space-between"
+          alignItems={{ xs: "stretch", md: "center" }}
+          spacing={1.25}
+          sx={{
+            px: 2,
+            py: 1.25,
+            borderBottom: "1px solid",
+            borderColor: THEME.divider,
+            bgcolor: "#fcfcfd",
+          }}
+        >
+          <Box sx={{ minWidth: 0 }}>
+            <Typography sx={{ fontSize: "15px", fontWeight: 600, color: "#111", lineHeight: 1.3 }}>
+              Academic Sessions
+            </Typography>
+
+            <Stack direction="row" alignItems="center" spacing={0.75} sx={{ mt: 0.25 }}>
+              <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
+                {totalRows} records
+              </Typography>
+
+              <Box sx={{ width: 3, height: 3, borderRadius: "50%", bgcolor: THEME.muted }} />
+
+              <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
+                only one can be active at a time
+              </Typography>
+            </Stack>
+          </Box>
+
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" rowGap={1}>
+            <ToggleButtonGroup
+              value={statusFilter}
+              exclusive
+              size="small"
+              onChange={(e, val) => val !== null && setStatusFilter(val)}
+              sx={{
+                height: `${CONTROL_H}px`,
+                bgcolor: "#fff",
+                "& .MuiToggleButton-root": {
+                  textTransform: "none",
+                  fontSize: "12px",
+                  fontWeight: 500,
+                  px: 1.25,
+                  py: 0,
+                  color: THEME.muted,
+                  borderColor: THEME.divider,
+                  "&:hover": { bgcolor: THEME.primarySoft },
+                  "&.Mui-selected": {
+                    color: THEME.primary,
+                    bgcolor: THEME.primarySoft,
+                    borderColor: THEME.primary,
+                    "&:hover": { bgcolor: THEME.primarySoftHover },
+                  },
+                },
+              }}
+            >
+              <ToggleButton value="">All</ToggleButton>
+              <ToggleButton value="DRAFT">Draft</ToggleButton>
+              <ToggleButton value="ACTIVE">Active</ToggleButton>
+              <ToggleButton value="CLOSED">Closed</ToggleButton>
+              <ToggleButton value="ARCHIVED">Archived</ToggleButton>
+            </ToggleButtonGroup>
+
+            <Button
+              variant="contained"
+              color="inherit"
+              size="small"
+              onClick={handleOpenCreate}
+              disabled={!school?._id}
+              sx={{
+                ...BTN_SX,
+                background: `${THEME.primary} !important`,
+                color: "#fff",
+                "&:hover": { background: `${THEME.primary} !important` },
+                "&.Mui-disabled": {
+                  background: `${THEME.disabledBg} !important`,
+                  color: THEME.disabledText,
+                },
+              }}
+            >
+              <AddOutlined sx={ICON_SX} />
+              Create Session
+            </Button>
+          </Stack>
+        </Stack>
+
+        {/* SCHOOL NOT CONFIGURED WARNING */}
+        {!school?._id && (
+          <Box
+            sx={{
+              px: 2,
+              py: 1.25,
+              borderBottom: "1px solid",
+              borderColor: THEME.divider,
+              bgcolor: "#fffbeb",
+            }}
+          >
+            <Typography sx={{ fontSize: "12.5px", color: "#92400e" }}>
+              School configuration isn&apos;t set up yet — set it up in School Settings first
+              before creating academic sessions.
+            </Typography>
+          </Box>
+        )}
+
+        {/* TABLE */}
+        <Box sx={{ width: "100%", overflowX: "auto" }}>
+          <Table sx={{ minWidth: 880 }}>
+            <TableHead>
+              <TableRow>
+                <TableCell sx={{ ...TH_SX, width: 120 }}>CODE</TableCell>
+                <TableCell sx={TH_SX}>NAME</TableCell>
+                <TableCell sx={{ ...TH_SX, width: 210 }}>DATES</TableCell>
+                <TableCell sx={{ ...TH_SX, width: 190 }}>STATUS</TableCell>
+                <TableCell align="center" sx={{ ...TH_SX, width: 200 }}>
+                  ACTION
+                </TableCell>
+              </TableRow>
+            </TableHead>
+
+            <TableBody>
+              {pagedSessions.map((s, index) => (
+                <TableRow
+                  key={s._id}
+                  sx={{
+                    bgcolor: index % 2 === 1 ? THEME.zebra : "#fff",
+                    "&:hover": { bgcolor: THEME.primarySoft },
+                  }}
+                >
+                  <TableCell sx={{ ...TD_SX, fontWeight: 600, fontSize: "13px" }}>
+                    {s.code}
+                  </TableCell>
+
+                  <TableCell sx={{ ...TD_SX, color: THEME.muted }}>
+                    {s.displayName || s.name || "--"}
+                  </TableCell>
+
+                  <TableCell sx={{ ...TD_SX, color: THEME.muted, whiteSpace: "nowrap" }}>
+                    {new Date(s.startDate).toLocaleDateString("en-IN")}
+                    {" — "}
+                    {new Date(s.endDate).toLocaleDateString("en-IN")}
+                  </TableCell>
+
+                  <TableCell sx={TD_SX}>
+                    <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
+                      <StatusTag status={s.status} />
+
+                      {s.isActive && (
+                        <Box
+                          component="span"
+                          sx={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            height: "20px",
+                            px: 1,
+                            borderRadius: "10px",
+                            bgcolor: THEME.primarySoft,
+                            color: THEME.primary,
+                            fontSize: "11px",
+                            fontWeight: 600,
+                            letterSpacing: "0.3px",
+                          }}
+                        >
+                          ACTIVE NOW
+                        </Box>
+                      )}
+                    </Stack>
+                  </TableCell>
+
+                  <TableCell align="center" sx={TD_SX}>
+                    <Stack direction="row" spacing={0.5} justifyContent="center" alignItems="center">
+                      {/* Edit — ARCHIVED pe disabled: backend archived
+                          sessions ka edit block karta hai, pehle unarchive. */}
+                      <Tooltip
+                        title={
+                          s.status === "ARCHIVED"
+                            ? "Unarchive first to edit"
+                            : "Edit"
+                        }
+                      >
+                        <span>
+                          <IconButton
+                            size="small"
+                            disabled={s.status === "ARCHIVED"}
+                            onClick={() => openEdit(s)}
+                            sx={{ color: THEME.primary, "&:hover": { bgcolor: THEME.primarySoft } }}
+                          >
+                            <Edit sx={{ fontSize: "17px" }} />
+                          </IconButton>
+                        </span>
+                      </Tooltip>
+
+                      <Tooltip
+                        title={
+                          s.isActive
+                            ? "Already active"
+                            : s.status === "ARCHIVED"
+                              ? "Unarchive first to activate"
+                              : "Activate"
+                        }
+                      >
+                        <span>
+                          <IconButton
+                            size="small"
+                            disabled={activating || s.isActive || s.status === "ARCHIVED"}
+                            onClick={() => activateSession(s._id)}
+                            sx={{ color: "#1d9e75", "&:hover": { bgcolor: "rgba(29,158,117,0.08)" } }}
+                          >
+                            <CheckCircleOutline sx={{ fontSize: "17px" }} />
+                          </IconButton>
+                        </span>
+                      </Tooltip>
+
+                      <Tooltip
+                        title={
+                          s.isActive
+                            ? "Active session can't be archived"
+                            : s.status === "ARCHIVED"
+                              ? "Already archived"
+                              : "Archive"
+                        }
+                      >
+                        <span>
+                          <IconButton
+                            size="small"
+                            disabled={s.isActive || s.status === "ARCHIVED"}
+                            onClick={() => archiveSession(s._id)}
+                            sx={{ color: THEME.muted, "&:hover": { bgcolor: "rgba(0,0,0,0.05)" } }}
+                          >
+                            <Archive sx={{ fontSize: "17px" }} />
+                          </IconButton>
+                        </span>
+                      </Tooltip>
+
+                      {/* Unarchive — sirf ARCHIVED pe enabled; session wapas
+                          CLOSED ho jata hai to editable/activatable bane. */}
+                      <Tooltip
+                        title={
+                          s.status === "ARCHIVED" ? "Unarchive" : "Only for archived sessions"
+                        }
+                      >
+                        <span>
+                          <IconButton
+                            size="small"
+                            disabled={unarchiving || s.status !== "ARCHIVED"}
+                            onClick={() => unarchiveSession(s._id)}
+                            sx={{ color: "#185fa5", "&:hover": { bgcolor: "rgba(24,95,165,0.08)" } }}
+                          >
+                            <Unarchive sx={{ fontSize: "17px" }} />
+                          </IconButton>
+                        </span>
+                      </Tooltip>
+
+                      <Tooltip
+                        title={
+                          s.status === "DRAFT" ? "Delete draft" : "Only draft sessions can be deleted"
+                        }
+                      >
+                        <span>
+                          <IconButton
+                            size="small"
+                            disabled={s.status !== "DRAFT"}
+                            onClick={() => handleDelete(s._id)}
+                            sx={{ color: "error.main", "&:hover": { bgcolor: "rgba(230,62,57,0.08)" } }}
+                          >
+                            <Delete sx={{ fontSize: "17px" }} />
+                          </IconButton>
+                        </span>
+                      </Tooltip>
+
+                    </Stack>
+                  </TableCell>
+                </TableRow>
+              ))}
+
+              {totalRows === 0 && (
+                <TableRow>
+                  <TableCell colSpan={5} sx={{ ...TD_SX, borderBottom: "none", py: 4 }}>
+                    <Stack alignItems="center" spacing={0.75}>
+                      <EventBusy sx={{ fontSize: "30px", color: THEME.divider }} />
+
+                      <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "#111" }}>
+                        {statusFilter
+                          ? `No ${statusFilter.toLowerCase()} sessions`
+                          : "No academic sessions yet"}
+                      </Typography>
+
+                      <Typography sx={{ fontSize: "11.5px", color: THEME.muted }}>
+                        {statusFilter
+                          ? "Try another status filter"
+                          : "Create your first academic session to get started"}
+                      </Typography>
+                    </Stack>
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </Box>
+
+        {/* PAGINATION */}
+        <TablePagination
+          component="div"
+          count={totalRows}
+          page={page}
+          onPageChange={(e, newPage) => setPage(newPage)}
+          rowsPerPage={rowsPerPage}
+          onRowsPerPageChange={(e) => {
+            setRowsPerPage(parseInt(e.target.value, 10));
+            setPage(0);
+          }}
+          rowsPerPageOptions={[10, 25, 50]}
+          sx={{
+            borderTop: "1px solid",
+            borderColor: THEME.divider,
+            minHeight: "44px",
+            "& .MuiTablePagination-toolbar": { minHeight: "44px", px: 1.75 },
+            "& .MuiTablePagination-selectLabel, & .MuiTablePagination-displayedRows": {
+              fontSize: "12.5px",
+              color: THEME.muted,
+            },
+            "& .MuiTablePagination-select": { fontSize: "12.5px" },
+            "& .MuiTablePagination-actions .MuiIconButton-root": {
+              color: THEME.muted,
+              "&:hover": { backgroundColor: THEME.primarySoft, color: THEME.primary },
+              "&.Mui-disabled": { color: THEME.disabledBg },
+            },
+          }}
+        />
       </Paper>
 
-      <Paper elevation={0} sx={{ p: 3, mb: 3, border: "1px solid #e2e8f0", borderRadius: 3 }}>
-        <Typography variant="subtitle2" sx={{ fontWeight: 700, color: "#334155", mb: 2 }}>
-          Create Session
-        </Typography>
-        <Stack direction={{ xs: "column", md: "row" }} spacing={2} alignItems={{ md: "center" }} flexWrap="wrap" useFlexGap>
-          <TextField
-            label="Code (e.g. 2026-27)" size="small"
-            value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })}
-            sx={{ minWidth: 160 }}
-          />
-          <TextField
-            label="Display Name" size="small"
-            value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })}
-            sx={{ minWidth: 180 }}
-          />
-          <Select
-            size="small" value={form.sessionType}
-            onChange={(e) => setForm({ ...form, sessionType: e.target.value })}
-            sx={{ minWidth: 160 }}
+      {/* CREATE DIALOG */}
+      <Dialog
+        open={createOpen}
+        onClose={handleCloseCreate}
+        fullWidth
+        maxWidth="sm"
+        fullScreen={isMobile}
+        PaperProps={{ sx: { borderRadius: isMobile ? 0 : "8px" } }}
+      >
+        <DialogTitle sx={{ pb: 1, pt: 2 }}>
+          <Typography
+            component="span"
+            display="block"
+            sx={{ fontSize: "16px", fontWeight: 600, color: "#111" }}
           >
-            <MenuItem value="ACADEMIC_YEAR">Academic Year</MenuItem>
-            <MenuItem value="SEMESTER">Semester</MenuItem>
-            <MenuItem value="TERM">Term</MenuItem>
-          </Select>
-          <TextField
-            type="date" label="Start Date" size="small" InputLabelProps={{ shrink: true }}
-            value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })}
-          />
-          <TextField
-            type="date" label="End Date" size="small" InputLabelProps={{ shrink: true }}
-            value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })}
-          />
+            Create Session
+          </Typography>
+
+          <Typography
+            component="span"
+            display="block"
+            sx={{ fontSize: "12.5px", color: THEME.muted }}
+          >
+            Add a new academic year or term
+          </Typography>
+        </DialogTitle>
+
+        <Divider sx={{ borderColor: THEME.divider }} />
+
+        <DialogContent sx={{ pt: 2.5 }}>{renderFormFields(form, setForm)}</DialogContent>
+
+        <Divider sx={{ borderColor: THEME.divider }} />
+
+        <DialogActions sx={{ px: 2.5, py: 1.5 }}>
           <Button
-            variant="contained" onClick={handleCreate}
-            disabled={creating || !school?._id || !form.code || !form.startDate || !form.endDate}
-            sx={{ textTransform: "none", fontWeight: 600, borderRadius: 2 }}
+            onClick={handleCloseCreate}
+            disabled={creating}
+            sx={{ ...BTN_SX, color: THEME.muted }}
+          >
+            Cancel
+          </Button>
+
+          <Button
+            variant="contained"
+            color="inherit"
+            onClick={handleCreate}
+            disabled={createDisabled}
+            sx={{
+              ...BTN_SX,
+              minWidth: 130,
+              background: `${THEME.primary} !important`,
+              color: "#fff",
+              "&:hover": { background: `${THEME.primary} !important` },
+              "&.Mui-disabled": {
+                background: `${THEME.disabledBg} !important`,
+                color: THEME.disabledText,
+              },
+            }}
           >
             {creating ? "Creating..." : "Create Session"}
           </Button>
-        </Stack>
-      </Paper>
+        </DialogActions>
+      </Dialog>
 
-      <Paper elevation={0} sx={{ border: "1px solid #e2e8f0", borderRadius: 3, overflow: "hidden" }}>
-        <Table>
-          <TableHead>
-            <TableRow sx={{ backgroundColor: "#f8fafc" }}>
-              <TableCell sx={{ fontWeight: 700, color: "#475569" }}>Code</TableCell>
-              <TableCell sx={{ fontWeight: 700, color: "#475569" }}>Name</TableCell>
-              <TableCell sx={{ fontWeight: 700, color: "#475569" }}>Dates</TableCell>
-              <TableCell sx={{ fontWeight: 700, color: "#475569" }}>Status</TableCell>
-              <TableCell align="right" sx={{ fontWeight: 700, color: "#475569" }}>Action</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {sessions.map((s) => (
-              <TableRow key={s._id} hover>
-                <TableCell sx={{ fontWeight: 700 }}>{s.code}</TableCell>
-                <TableCell>{s.displayName || s.name || "—"}</TableCell>
-                <TableCell>
-                  {new Date(s.startDate).toLocaleDateString("en-IN")} - {new Date(s.endDate).toLocaleDateString("en-IN")}
-                </TableCell>
-                <TableCell>
-                  <Chip label={s.status} size="small" color={statusColor[s.status] || "default"} />
-                  {s.isActive && <Chip label="ACTIVE NOW" size="small" color="primary" sx={{ ml: 0.5 }} />}
-                </TableCell>
-                <TableCell align="right">
-                  <Stack direction="row" spacing={1} justifyContent="flex-end" flexWrap="wrap" useFlexGap>
-                    {/* NEW — Edit. Hidden for ARCHIVED: backend blocks
-                        editing archived sessions, so unarchive first. */}
-                    {s.status !== "ARCHIVED" && (
-                      <Button
-                        size="small" variant="outlined"
-                        startIcon={<Edit />}
-                        onClick={() => openEdit(s)}
-                        sx={{ textTransform: "none" }}
-                      >
-                        Edit
-                      </Button>
-                    )}
-
-                    {!s.isActive && s.status !== "ARCHIVED" && (
-                      <Button
-                        size="small" variant="outlined" color="success"
-                        startIcon={<CheckCircleOutline />}
-                        disabled={activating}
-                        onClick={() => activateSession(s._id)}
-                        sx={{ textTransform: "none" }}
-                      >
-                        Activate
-                      </Button>
-                    )}
-
-                    {!s.isActive && s.status !== "ARCHIVED" && (
-                      <Button
-                        size="small" variant="outlined"
-                        startIcon={<Archive />}
-                        onClick={() => archiveSession(s._id)}
-                        sx={{ textTransform: "none" }}
-                      >
-                        Archive
-                      </Button>
-                    )}
-
-                    {/* NEW — Unarchive. Only shown for ARCHIVED rows;
-                        moves the session back to CLOSED so it becomes
-                        editable/activatable again. */}
-                    {s.status === "ARCHIVED" && (
-                      <Button
-                        size="small" variant="outlined" color="info"
-                        startIcon={<Unarchive />}
-                        disabled={unarchiving}
-                        onClick={() => unarchiveSession(s._id)}
-                        sx={{ textTransform: "none" }}
-                      >
-                        Unarchive
-                      </Button>
-                    )}
-
-                    {s.status === "DRAFT" && (
-                      <Button
-                        size="small" variant="text" color="error"
-                        onClick={() => handleDelete(s._id)}
-                        sx={{ textTransform: "none" }}
-                      >
-                        Delete
-                      </Button>
-                    )}
-                  </Stack>
-                </TableCell>
-              </TableRow>
-            ))}
-            {sessions.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={5} align="center" sx={{ py: 4, color: "#94a3b8" }}>
-                  {statusFilter ? `No ${statusFilter.toLowerCase()} sessions` : "No academic sessions yet"}
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </Paper>
-
-      {/* NEW — Edit Dialog */}
+      {/* EDIT DIALOG */}
       <Dialog
         open={!!editDialog}
         onClose={() => setEditDialog(null)}
-        PaperProps={{ sx: { borderRadius: 3, minWidth: 380 } }}
+        fullWidth
+        maxWidth="sm"
+        fullScreen={isMobile}
+        PaperProps={{ sx: { borderRadius: isMobile ? 0 : "8px" } }}
       >
-        <DialogTitle sx={{ fontWeight: 700 }}>Edit Academic Session</DialogTitle>
-        <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2, pt: 1 }}>
-          <TextField
-            label="Code" size="small"
-            value={editForm.code}
-            onChange={(e) => setEditForm({ ...editForm, code: e.target.value })}
-          />
-          <TextField
-            label="Display Name" size="small"
-            value={editForm.displayName}
-            onChange={(e) => setEditForm({ ...editForm, displayName: e.target.value })}
-          />
-          <Select
-            size="small" value={editForm.sessionType}
-            onChange={(e) => setEditForm({ ...editForm, sessionType: e.target.value })}
+        <DialogTitle sx={{ pb: 1, pt: 2 }}>
+          <Typography
+            component="span"
+            display="block"
+            sx={{ fontSize: "16px", fontWeight: 600, color: "#111" }}
           >
-            <MenuItem value="ACADEMIC_YEAR">Academic Year</MenuItem>
-            <MenuItem value="SEMESTER">Semester</MenuItem>
-            <MenuItem value="TERM">Term</MenuItem>
-          </Select>
-          <TextField
-            type="date" label="Start Date" size="small" InputLabelProps={{ shrink: true }}
-            value={editForm.startDate}
-            onChange={(e) => setEditForm({ ...editForm, startDate: e.target.value })}
-          />
-          <TextField
-            type="date" label="End Date" size="small" InputLabelProps={{ shrink: true }}
-            value={editForm.endDate}
-            onChange={(e) => setEditForm({ ...editForm, endDate: e.target.value })}
-          />
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2.5 }}>
-          <Button onClick={() => setEditDialog(null)} sx={{ textTransform: "none" }}>
+            Edit Academic Session
+          </Typography>
+
+          <Typography
+            component="span"
+            display="block"
+            sx={{ fontSize: "12.5px", color: THEME.muted }}
+          >
+            Update session code, name and date range
+          </Typography>
+        </DialogTitle>
+
+        <Divider sx={{ borderColor: THEME.divider }} />
+
+        <DialogContent sx={{ pt: 2.5 }}>{renderFormFields(editForm, setEditForm)}</DialogContent>
+
+        <Divider sx={{ borderColor: THEME.divider }} />
+
+        <DialogActions sx={{ px: 2.5, py: 1.5 }}>
+          <Button
+            onClick={() => setEditDialog(null)}
+            disabled={updating}
+            sx={{ ...BTN_SX, color: THEME.muted }}
+          >
             Cancel
           </Button>
+
           <Button
             variant="contained"
+            color="inherit"
             onClick={handleUpdate}
             disabled={updating || !editForm.code || !editForm.startDate || !editForm.endDate}
-            sx={{ textTransform: "none", fontWeight: 600, borderRadius: 2 }}
+            sx={{
+              ...BTN_SX,
+              minWidth: 120,
+              background: `${THEME.primary} !important`,
+              color: "#fff",
+              "&:hover": { background: `${THEME.primary} !important` },
+              "&.Mui-disabled": {
+                background: `${THEME.disabledBg} !important`,
+                color: THEME.disabledText,
+              },
+            }}
           >
             {updating ? "Saving..." : "Save Changes"}
           </Button>

@@ -53,7 +53,6 @@ import LocationCityIcon from "@mui/icons-material/LocationCity";
 import CakeIcon from "@mui/icons-material/Cake";
 import CalendarMonthOutlinedIcon from "@mui/icons-material/CalendarMonthOutlined";
 import ClassIcon from "@mui/icons-material/Class";
-import GroupsIcon from "@mui/icons-material/Groups";
 import SchoolIcon from "@mui/icons-material/School";
 import PhoneIcon from "@mui/icons-material/Phone";
 import FamilyRestroomIcon from "@mui/icons-material/FamilyRestroom";
@@ -115,16 +114,9 @@ import ProfileViewDialog from "@/components/admin/profile/ProfileViewDialog";
 // ============================================================
 // DESIGN TOKENS
 // ------------------------------------------------------------
-// Enterprise dashboard direction: neutral structure (white
-// surfaces, hairline borders, muted slate text) carries the
-// layout, and color is reserved for signals only — status
-// chips, the active tab indicator, primary actions. A single
-// purple identity now runs through avatars, tab indicators and
-// primary buttons across the whole institution; School and
-// College are told apart by a lighter/deeper shade of the same
-// hue rather than two different brand colors, so the product
-// reads as one unified platform instead of two skins glued
-// together.
+// Neutral structure (white surfaces, hairline borders, muted
+// slate text) carries the layout; color is reserved for signals
+// — status chips, the active tab indicator, primary actions.
 // ============================================================
 
 const BRAND = {
@@ -150,6 +142,94 @@ const INK = {
   canvas: "#f6f7fb",
   subtle: "#fafbfc",
 };
+
+// ============================================================
+// LIST-PAGE STYLE TOKENS (AllLeads jaisa look)
+// ============================================================
+
+const TABLE_BRAND = "#6B12B7";
+const TABLE_LINE = "#e0e0e0";
+
+const pageCardSx = {
+  mt: 0,
+  borderRadius: 2,
+  boxShadow: "0 1px 4px rgba(0,0,0,0.10)",
+};
+
+// toolbar fields: 35px height, 13px font
+const toolbarFieldSx = {
+  "& .MuiOutlinedInput-root": {
+    height: "35px",
+    fontSize: "13px",
+    bgcolor: "#fff",
+    "& input": {
+      fontSize: "13px",
+      height: "100%",
+      padding: "8px 12px",
+      boxSizing: "border-box",
+    },
+  },
+  "& .MuiOutlinedInput-root.Mui-focused fieldset": { borderColor: TABLE_BRAND },
+  "& .MuiSelect-select": { fontSize: "13px", py: "8px !important" },
+  mb: { md: 0, xs: 1 },
+};
+
+const toolbarBtnSx = {
+  height: "35px",
+  minHeight: "35px",
+  padding: "8px",
+  fontWeight: 400,
+  fontSize: "12px",
+  textTransform: "none",
+  boxShadow: "none",
+  mb: { md: 0, xs: 1 },
+  mr: { md: 0, xs: 1 },
+};
+
+const toolbarOutlinedBtnSx = {
+  ...toolbarBtnSx,
+  color: TABLE_BRAND,
+  borderColor: TABLE_BRAND,
+  "&:hover": { borderColor: TABLE_BRAND, bgcolor: "#f6f0fc" },
+};
+
+const toolbarPrimaryBtnSx = {
+  ...toolbarBtnSx,
+  background: `${TABLE_BRAND} !important`,
+  color: "#fff",
+  "&:hover": { background: `${TABLE_BRAND} !important` },
+};
+
+const toolbarTitleSx = {
+  fontSize: "18px",
+  fontWeight: 600,
+  color: "black",
+  px: 1,
+  mb: { md: 0, xs: 1.5 },
+};
+
+const tableHeadCellSx = {
+  bgcolor: TABLE_BRAND,
+  color: "#fff",
+  fontWeight: 600,
+  fontSize: 12,
+  letterSpacing: 0.4,
+  textTransform: "uppercase",
+  whiteSpace: "nowrap",
+  py: 1,
+  px: 1.5,
+  borderBottom: "none",
+};
+
+const tableBodyCellSx = {
+  fontSize: 13,
+  color: "#222",
+  py: 0.75,
+  px: 1.5,
+  borderBottom: `1px solid ${TABLE_LINE}`,
+};
+
+const tableChipSx = { height: 22, fontSize: 11, fontWeight: 600, borderRadius: 1 };
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_REGEX = /^[6-9]\d{9}$/;
@@ -2402,145 +2482,157 @@ function StudentMobileCard({ student, onView, onEdit, onDelete, onMarkLeft, onRe
 }
 
 // ============================================================
-// DESKTOP TABLE
-// ------------------------------------------------------------
-// Header is neutral (no solid brand block) so color stays a
-// signal on the chips inside each row rather than a decoration
-// on the frame — the accent bar under the section title is
-// enough to place this table in "School" or "College" territory.
+// DESKTOP TABLE (AllLeads-style: purple header, S.No., 13px body)
 // ============================================================
 
-function StudentDesktopTable({ students, loading, onView, onEdit, onDelete, onMarkLeft, onReactivate }) {
+function StudentDesktopTable({
+  students,
+  loading,
+  startIndex = 0,
+  onView,
+  onEdit,
+  onDelete,
+  onMarkLeft,
+  onReactivate,
+}) {
+  const columns = [
+    { label: "S.No.", width: 60, align: "center" },
+    { label: "Roll No", width: 100 },
+    { label: "Student", width: "24%" },
+    { label: "Contact", width: "24%" },
+    { label: "Aadhar", width: 110 },
+    { label: "Verification", width: 120 },
+    { label: "Status", width: 100 },
+    { label: "Action", width: 80, align: "center" },
+  ];
+
   return (
-    <Table sx={{ minWidth: 850 }}>
-      <TableHead>
-        <TableRow
-          sx={{
-            backgroundColor: INK.subtle,
-            "& th": { py: 1.35, borderBottom: `1px solid ${INK.border}`, whiteSpace: "nowrap" },
-          }}
-        >
-          {["Roll No", "Student", "Contact",/*  "Blood Group", */ "Aadhar", "Verification", "Status", "Action"].map((heading, index) => (
-            <TableCell
-              key={heading}
-              align={index === 7 ? "right" : "left"}
-              sx={{
-                fontSize: 10.5,
-                fontWeight: 800,
-                color: INK[500],
-                textTransform: "uppercase",
-                letterSpacing: ".06em",
-                borderBottom: `1px solid ${INK.border}`,
-              }}
-            >
-              {heading}
-            </TableCell>
-          ))}
-        </TableRow>
-      </TableHead>
-
-      <TableBody>
-        {loading &&
-          Array.from({ length: 5 }).map((_, index) => (
-            <TableRow key={index}>
-              <TableCell colSpan={8}>
-                <Box
-                  sx={{
-                    height: 48,
-                    bgcolor: INK.subtle,
-                    borderRadius: 1.5,
-                    animation: "pulse 1.5s infinite",
-                    "@keyframes pulse": { "0%": { opacity: 0.5 }, "50%": { opacity: 1 }, "100%": { opacity: 0.5 } },
-                  }}
-                />
+    <Box
+      sx={{
+        width: "100%",
+        overflowX: "auto",
+        border: `1px solid ${TABLE_LINE}`,
+        borderRadius: 1,
+      }}
+    >
+      <Table size="small" sx={{ minWidth: 860, tableLayout: "fixed" }}>
+        <TableHead>
+          <TableRow>
+            {columns.map((col) => (
+              <TableCell
+                key={col.label}
+                align={col.align || "left"}
+                sx={{ ...tableHeadCellSx, width: col.width }}
+              >
+                {col.label}
               </TableCell>
-            </TableRow>
-          ))}
+            ))}
+          </TableRow>
+        </TableHead>
 
-        {!loading &&
-          students.map((student) => {
-            const aadharComplete = !!student.aadharFrontUrl && !!student.aadharBackUrl;
-            const aadharPartial = (!!student.aadharFrontUrl || !!student.aadharBackUrl) && !aadharComplete;
-            const statusMeta = PROFILE_STATUS_META(student.profileStatus);
-
-            return (
-              <TableRow key={student._id} hover sx={{ "& td": { borderBottom: "1px solid #f1f3f7", py: 1.4 }, transition: "background .15s" }}>
-                <TableCell>
-                  <Chip label={student.rollNumber ?? "—"} size="small" sx={{ bgcolor: "#f1f5f9", color: INK[700], fontWeight: 800, fontSize: 11, borderRadius: 1.5 }} />
-                </TableCell>
-
-                <TableCell>
-                  <Stack direction="row" alignItems="center" spacing={1}>
-                    <Avatar src={student.profilePhoto || undefined} sx={{ width: 38, height: 38, fontSize: 12, fontWeight: 800, bgcolor: avatarColor(student.user?.name) }}>
-                      {getInitials(student.user?.name)}
-                    </Avatar>
-                    <Box minWidth={0}>
-                      <Typography noWrap sx={{ fontSize: 13, fontWeight: 800, color: INK[900] }}>
-                        {student.user?.name || "—"}
-                      </Typography>
-                      <Typography noWrap sx={{ fontSize: 10.5, color: INK[400] }}>
-                        {student.admissionNumber ? `Adm. ${student.admissionNumber}` : "Student"}
-                      </Typography>
-                    </Box>
-                  </Stack>
-                </TableCell>
-
-                <TableCell>
-                  <Typography noWrap sx={{ maxWidth: 220, fontSize: 12, color: INK[700] }}>
-                    {student.user?.email || "—"}
-                  </Typography>
-                  {student.phone && (
-                    <Typography sx={{ fontSize: 10.5, color: INK[400], mt: 0.25 }}>{student.phone}</Typography>
-                  )}
-                </TableCell>
-{/* 
-                <TableCell>
-                  {student.bloodGroup ? (
-                    <Chip
-                      icon={<DropletIcon sx={{ fontSize: "13px !important" }} />}
-                      label={student.bloodGroup}
-                      size="small"
-                      variant="outlined"
-                      sx={{ fontWeight: 700, fontSize: 10.5, borderRadius: 1.5, color: "#be123c", borderColor: "#fecdd3", "& .MuiChip-icon": { color: "#be123c" } }}
-                    />
-                  ) : (
-                    <Typography color="text.disabled">—</Typography>
-                  )}
-                </TableCell> */}
-
-                <TableCell>
-                  {aadharComplete ? (
-                    <Chip icon={<CheckCircleOutlinedIcon />} label="Complete" size="small" color="success" sx={{ fontWeight: 700, fontSize: 10.5 }} />
-                  ) : aadharPartial ? (
-                    <Chip label="Partial" size="small" color="warning" sx={{ fontWeight: 700, fontSize: 10.5 }} />
-                  ) : (
-                    <Chip label="Missing" size="small" color="warning" variant="outlined" sx={{ fontWeight: 700, fontSize: 10.5 }} />
-                  )}
-                </TableCell>
-
-                <TableCell>
-                  <Chip label={statusMeta.label} size="small" color={statusMeta.color} sx={{ fontWeight: 700, fontSize: 10.5 }} />
-                </TableCell>
-
-                <TableCell>
-                  <Chip label={student.status || "ACTIVE"} size="small" color={student.status === "ACTIVE" ? "success" : "default"} sx={{ fontWeight: 700, fontSize: 10.5 }} />
-                </TableCell>
-
-                <TableCell align="right">
-                  <RowActionsMenu
-                    student={student}
-                    onView={onView}
-                    onEdit={onEdit}
-                    onDelete={onDelete}
-                    onMarkLeft={onMarkLeft}
-                    onReactivate={onReactivate}
+        <TableBody>
+          {loading &&
+            Array.from({ length: 5 }).map((_, index) => (
+              <TableRow key={index}>
+                <TableCell colSpan={8} sx={{ borderBottom: `1px solid ${TABLE_LINE}` }}>
+                  <Box
+                    sx={{
+                      height: 32,
+                      bgcolor: INK.subtle,
+                      borderRadius: 1,
+                      animation: "pulse 1.5s infinite",
+                      "@keyframes pulse": {
+                        "0%": { opacity: 0.5 },
+                        "50%": { opacity: 1 },
+                        "100%": { opacity: 0.5 },
+                      },
+                    }}
                   />
                 </TableCell>
               </TableRow>
-            );
-          })}
-      </TableBody>
-    </Table>
+            ))}
+
+          {!loading &&
+            students.map((student, index) => {
+              const aadharComplete = !!student.aadharFrontUrl && !!student.aadharBackUrl;
+              const aadharPartial =
+                (!!student.aadharFrontUrl || !!student.aadharBackUrl) && !aadharComplete;
+              const statusMeta = PROFILE_STATUS_META(student.profileStatus);
+
+              return (
+                <TableRow
+                  key={student._id}
+                  hover
+                  sx={{
+                    "&:hover": { bgcolor: "#f9f5fd" },
+                    "&:last-child td": { borderBottom: 0 },
+                  }}
+                >
+                  <TableCell align="center" sx={tableBodyCellSx}>
+                    {startIndex + index + 1}
+                  </TableCell>
+
+                  <TableCell sx={tableBodyCellSx}>{student.rollNumber ?? "--"}</TableCell>
+
+                  <TableCell sx={tableBodyCellSx}>
+                    <Typography noWrap sx={{ fontSize: 13, fontWeight: 600 }}>
+                      {student.user?.name || "--"}
+                    </Typography>
+                    <Typography noWrap sx={{ fontSize: 12, color: INK[500] }}>
+                      {student.admissionNumber ? `Adm. ${student.admissionNumber}` : "--"}
+                    </Typography>
+                  </TableCell>
+
+                  <TableCell sx={tableBodyCellSx}>
+                    <Typography noWrap sx={{ fontSize: 13 }}>
+                      {student.user?.email || "--"}
+                    </Typography>
+                    {student.phone && (
+                      <Typography noWrap sx={{ fontSize: 12, color: INK[500] }}>
+                        {student.phone}
+                      </Typography>
+                    )}
+                  </TableCell>
+
+                  <TableCell sx={tableBodyCellSx}>
+                    {aadharComplete ? (
+                      <Chip label="Complete" size="small" color="success" sx={tableChipSx} />
+                    ) : aadharPartial ? (
+                      <Chip label="Partial" size="small" color="warning" sx={tableChipSx} />
+                    ) : (
+                      <Chip label="Missing" size="small" color="warning" variant="outlined" sx={tableChipSx} />
+                    )}
+                  </TableCell>
+
+                  <TableCell sx={tableBodyCellSx}>
+                    <Chip label={statusMeta.label} size="small" color={statusMeta.color} sx={tableChipSx} />
+                  </TableCell>
+
+                  <TableCell sx={tableBodyCellSx}>
+                    <Chip
+                      label={student.status || "ACTIVE"}
+                      size="small"
+                      color={student.status === "ACTIVE" ? "success" : "default"}
+                      sx={tableChipSx}
+                    />
+                  </TableCell>
+
+                  <TableCell align="center" sx={tableBodyCellSx}>
+                    <RowActionsMenu
+                      student={student}
+                      onView={onView}
+                      onEdit={onEdit}
+                      onDelete={onDelete}
+                      onMarkLeft={onMarkLeft}
+                      onReactivate={onReactivate}
+                    />
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+        </TableBody>
+      </Table>
+    </Box>
   );
 }
 
@@ -2601,63 +2693,9 @@ function EmptyState({ type = "class", search, onClear, onAdd }) {
 // STATS OVERVIEW
 // ------------------------------------------------------------
 // Pulled from the real /students/statistics endpoint (whole
-// institution, not the current page). Each card carries a thin
-// top accent bar in its signal color instead of a colored icon
-// tile alone — a small, consistent enterprise-dashboard tell
-// (Stripe/Linear-style) that reads at a glance without shouting.
+// institution, not the current page). Compact strip instead of
+// five separate cards.
 // ============================================================
-
-function StatCard({ title, value, icon, color, loading }) {
-  return (
-    <Paper
-      elevation={0}
-      sx={{
-        position: "relative",
-        overflow: "hidden",
-        p: { xs: 1.5, sm: 1.85 },
-        borderRadius: 2.5,
-        border: `1px solid ${INK.border}`,
-        height: "100%",
-        bgcolor: "#fff",
-        transition: "box-shadow .2s ease, transform .2s ease",
-        "&:hover": {
-          boxShadow: "0 10px 24px rgba(15,23,42,.06)",
-          transform: "translateY(-1px)",
-        },
-      }}
-    >
-      <Box sx={{ position: "absolute", top: 0, left: 0, width: "100%", height: 3, bgcolor: color }} />
-
-      <Stack direction="row" alignItems="flex-start" justifyContent="space-between">
-        <Box minWidth={0}>
-          <Typography noWrap sx={{ fontSize: 10.5, color: INK[400], fontWeight: 700, textTransform: "uppercase", letterSpacing: ".05em" }}>
-            {title}
-          </Typography>
-          <Typography sx={{ fontSize: { xs: 20, sm: 24 }, fontWeight: 800, color: INK[900], lineHeight: 1.25, mt: 0.5 }}>
-            {loading ? "—" : value}
-          </Typography>
-        </Box>
-
-        <Box
-          sx={{
-            width: 34,
-            height: 34,
-            borderRadius: 1.75,
-            bgcolor: `${color}14`,
-            color,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            flexShrink: 0,
-            "& svg": { fontSize: 18 },
-          }}
-        >
-          {icon}
-        </Box>
-      </Stack>
-    </Paper>
-  );
-}
 
 function StatsOverview() {
   const { data, isLoading } = useStudentStatistics();
@@ -2665,22 +2703,45 @@ function StatsOverview() {
   const overview = data?.overview || {};
   const aadhar = data?.aadhar || {};
 
-  const cards = [
-    { title: "Total Students", value: overview.totalStudents ?? 0, icon: <GroupsIcon />, color: "#6d28d9" },
-    { title: "Active Students", value: overview.activeStudents ?? 0, icon: <PersonOutlineOutlinedIcon />, color: "#059669" },
-    { title: "Verified Profiles", value: overview.verifiedProfiles ?? 0, icon: <VerifiedOutlinedIcon />, color: "#5b21b6" },
-    { title: "Aadhar Complete", value: aadhar.complete ?? 0, icon: <BadgeOutlinedIcon />, color: "#7c3aed" },
-    { title: "Aadhar Missing", value: aadhar.missing ?? 0, icon: <WarningAmberOutlinedIcon />, color: "#d97706" },
+  const items = [
+    { label: "Total Students", value: overview.totalStudents ?? 0, color: "#6B12B7" },
+    { label: "Active Students", value: overview.activeStudents ?? 0, color: "#059669" },
+    { label: "Verified Profiles", value: overview.verifiedProfiles ?? 0, color: "#5b21b6" },
+    { label: "Aadhar Complete", value: aadhar.complete ?? 0, color: "#7c3aed" },
+    { label: "Aadhar Missing", value: aadhar.missing ?? 0, color: "#d97706" },
   ];
 
   return (
-    <Grid container spacing={{ xs: 1, sm: 1.5 }} sx={{ mb: 1.5 }}>
-      {cards.map((item) => (
-        <Grid item xs={6} sm={4} md={2.4} key={item.title}>
-          <StatCard {...item} loading={isLoading} />
-        </Grid>
+    <Box
+      sx={{
+        display: "grid",
+        gridTemplateColumns: { xs: "repeat(2, 1fr)", sm: "repeat(5, 1fr)" },
+        gap: "1px",
+        bgcolor: TABLE_LINE,
+        border: `1px solid ${TABLE_LINE}`,
+        borderRadius: 1,
+        overflow: "hidden",
+      }}
+    >
+      {items.map((item, i) => (
+        <Box
+          key={item.label}
+          sx={{
+            bgcolor: "#fff",
+            px: 2,
+            py: 1,
+            gridColumn: { xs: i === items.length - 1 ? "span 2" : "auto", sm: "auto" },
+          }}
+        >
+          <Typography noWrap sx={{ fontSize: 12, color: INK[500], fontWeight: 600 }}>
+            {item.label}
+          </Typography>
+          <Typography sx={{ fontSize: 20, fontWeight: 700, color: item.color, lineHeight: 1.3 }}>
+            {isLoading ? "--" : item.value}
+          </Typography>
+        </Box>
       ))}
-    </Grid>
+    </Box>
   );
 }
 
@@ -2715,62 +2776,78 @@ function SchoolDirectory({ classes, onView, onEdit, onDelete, onMarkLeft, onReac
   };
 
   return (
-    <Paper elevation={0} sx={{ borderRadius: { xs: 2.5, md: 3 }, border: `1px solid ${INK.border}`, overflow: "hidden", boxShadow: "0 1px 2px rgba(15,23,42,.04)" }}>
-      <Box sx={{ p: { xs: 1.5, sm: 2, md: 2.25 }, borderBottom: `1px solid ${INK.border}`, bgcolor: "#fff" }}>
-        <Stack direction={{ xs: "column", lg: "row" }} justifyContent="space-between" spacing={1.5}>
-          <Box>
-            <Stack direction="row" alignItems="center" spacing={1}>
-              <Box sx={{ width: 34, height: 34, borderRadius: 1.5, bgcolor: BRAND.school.soft, color: BRAND.school.main, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                <GroupsIcon fontSize="small" />
-              </Box>
-              <Box>
-                <Typography sx={{ fontWeight: 850, fontSize: 15, color: INK[900] }}>Student Directory</Typography>
-                {selectedClass && (
-                  <Typography sx={{ fontSize: 10.5, color: INK[400], mt: 0.1 }}>
-                    {selectedClass.className}
-                  </Typography>
-                )}
-              </Box>
-            </Stack>
+    <Card sx={pageCardSx}>
+      <CardContent>
+        {/* TOOLBAR */}
+        <Box
+          sx={{
+            display: { md: "flex", xs: "block" },
+            justifyContent: "space-between",
+            alignItems: "center",
+            mb: 2,
+          }}
+        >
+          <Box sx={{ px: 1, mb: { md: 0, xs: 1.5 } }}>
+            <Typography sx={{ fontSize: "18px", fontWeight: 600, color: "black" }}>
+              Student Directory
+            </Typography>
+            {selectedClass && (
+              <Typography sx={{ fontSize: 12, color: INK[500] }}>{selectedClass.className}</Typography>
+            )}
           </Box>
 
-          <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ width: { xs: "100%", lg: "auto" } }}>
-            <FormControl size="small" sx={{ minWidth: { xs: "100%", sm: 220 }, ...inputSx }}>
-              <InputLabel>Select Class</InputLabel>
-              <Select
-                value={viewClassId}
-                label="Select Class"
-                onChange={(e) => { setViewClassId(e.target.value); setSearch(""); setPage(1); }}
-                startAdornment={
-                  <InputAdornment position="start">
-                    <ClassIcon fontSize="small" color="action" />
-                  </InputAdornment>
-                }
-              >
-                <MenuItem value="">All Classes</MenuItem>
-                {classes.map((c) => (
-                  <MenuItem key={c._id} value={c._id}>{c.className}</MenuItem>
-                ))}
-              </Select>
-            </FormControl>
+          <Box sx={{ display: { md: "flex", xs: "block" }, gap: 0.5, alignItems: "center", flexWrap: "wrap" }}>
+            <TextField
+              select
+              size="small"
+              value={viewClassId}
+              onChange={(e) => {
+                setViewClassId(e.target.value);
+                setSearch("");
+                setPage(1);
+              }}
+              SelectProps={{
+                displayEmpty: true,
+                renderValue: (v) => (v ? classes.find((c) => c._id === v)?.className : "Select Class"),
+              }}
+              sx={{ ...toolbarFieldSx, minWidth: { md: "190px", xs: "100%" } }}
+            >
+              <MenuItem value="" sx={{ fontSize: 13 }}>
+                Select Class
+              </MenuItem>
+              {classes.map((c) => (
+                <MenuItem key={c._id} value={c._id} sx={{ fontSize: 13 }}>
+                  {c.className}
+                </MenuItem>
+              ))}
+            </TextField>
 
             <TextField
               size="small"
               value={search}
               disabled={!viewClassId}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               placeholder={isMobile ? "Search..." : "Search name, email or roll..."}
-              sx={{ width: { xs: "100%", sm: 260 }, ...inputSx }}
+              sx={{ ...toolbarFieldSx, minWidth: { md: "300px", xs: "100%" } }}
               InputProps={{
                 startAdornment: (
                   <InputAdornment position="start">
-                    <SearchIcon fontSize="small" color="action" />
+                    <SearchIcon sx={{ fontSize: 18, color: "#9ca3af" }} />
                   </InputAdornment>
                 ),
                 endAdornment: search ? (
                   <InputAdornment position="end">
-                    <IconButton size="small" onClick={() => { setSearch(""); setPage(1); }}>
-                      <CloseIcon fontSize="small" />
+                    <IconButton
+                      size="small"
+                      onClick={() => {
+                        setSearch("");
+                        setPage(1);
+                      }}
+                    >
+                      <CloseIcon sx={{ fontSize: 16 }} />
                     </IconButton>
                   </InputAdornment>
                 ) : null,
@@ -2778,87 +2855,117 @@ function SchoolDirectory({ classes, onView, onEdit, onDelete, onMarkLeft, onReac
             />
 
             {(search || viewClassId) && (
-              <Button variant="outlined" onClick={clearFilters} startIcon={<FilterAltOutlinedIcon />} sx={{ textTransform: "none", borderRadius: 2, minWidth: { xs: "100%", sm: "auto" } }}>
+              <Button variant="outlined" onClick={clearFilters} sx={toolbarOutlinedBtnSx}>
+                <FilterAltOutlinedIcon sx={{ fontSize: "16px", marginRight: "3px" }} />
                 Clear
               </Button>
             )}
-          </Stack>
-        </Stack>
-      </Box>
-
-      {viewClassId && search && (
-        <Box sx={{ px: { xs: 1.5, sm: 2.25 }, py: 1, bgcolor: INK.subtle, borderBottom: `1px solid ${INK.border}` }}>
-          <Chip size="small" label={`Search: "${search}"`} onDelete={() => { setSearch(""); setPage(1); }} sx={{ fontSize: 10.5 }} />
+          </Box>
         </Box>
-      )}
 
-      {isMobile ? (
-        <Box sx={{ p: { xs: 1, sm: 1.5 }, bgcolor: INK.canvas }}>
-          {!viewClassId ? (
-            <Paper elevation={0} sx={{ borderRadius: 2, bgcolor: "#fff", border: `1px solid ${INK.border}` }}>
+        {/* CONTENT */}
+        {isMobile ? (
+          <Box>
+            {!viewClassId ? (
               <EmptyState />
-            </Paper>
-          ) : studentsLoading ? (
-            <Stack spacing={1}>
-              {Array.from({ length: 5 }).map((_, index) => (
-                <Box key={index} sx={{ height: 125, borderRadius: 2, bgcolor: "#eef0f4", animation: "studentPulse 1.5s ease-in-out infinite", "@keyframes studentPulse": { "0%": { opacity: 0.55 }, "50%": { opacity: 1 }, "100%": { opacity: 0.55 } } }} />
-              ))}
-            </Stack>
-          ) : students.length === 0 ? (
-            <Paper elevation={0} sx={{ borderRadius: 2, bgcolor: "#fff", border: `1px solid ${INK.border}` }}>
-              <EmptyState type="search" search={search} onClear={() => { setSearch(""); setPage(1); }} onAdd={onAdd} />
-            </Paper>
-          ) : (
-            <Stack spacing={1}>
-              {students.map((student) => (
-                <StudentMobileCard
-                  key={student._id}
-                  student={student}
-                  onView={() => onView(student)}
-                  onEdit={() => onEdit(student)}
-                  onDelete={() => onDelete(student)}
-                  onMarkLeft={() => onMarkLeft(student)}
-                  onReactivate={() => onReactivate(student)}
-                />
-              ))}
-            </Stack>
-          )}
-        </Box>
-      ) : (
-        <Box sx={{ width: "100%", overflowX: "auto", bgcolor: "#fff" }}>
-          {!viewClassId ? (
-            <EmptyState />
-          ) : studentsLoading ? (
-            <StudentDesktopTable students={[]} loading onView={() => {}} onEdit={() => {}} onDelete={() => {}} onMarkLeft={() => {}} onReactivate={() => {}} />
-          ) : students.length === 0 ? (
-            <EmptyState type="search" search={search} onClear={() => { setSearch(""); setPage(1); }} onAdd={onAdd} />
-          ) : (
-            <StudentDesktopTable
-              students={students}
-              loading={studentsLoading}
-              onView={onView}
-              onEdit={onEdit}
-              onDelete={onDelete}
-              onMarkLeft={onMarkLeft}
-              onReactivate={onReactivate}
-            />
-          )}
-        </Box>
-      )}
+            ) : studentsLoading ? (
+              <Stack spacing={1}>
+                {Array.from({ length: 5 }).map((_, index) => (
+                  <Box
+                    key={index}
+                    sx={{
+                      height: 125,
+                      borderRadius: 2,
+                      bgcolor: "#eef0f4",
+                      animation: "studentPulse 1.5s ease-in-out infinite",
+                      "@keyframes studentPulse": {
+                        "0%": { opacity: 0.55 },
+                        "50%": { opacity: 1 },
+                        "100%": { opacity: 0.55 },
+                      },
+                    }}
+                  />
+                ))}
+              </Stack>
+            ) : students.length === 0 ? (
+              <EmptyState
+                type="search"
+                search={search}
+                onClear={() => {
+                  setSearch("");
+                  setPage(1);
+                }}
+                onAdd={onAdd}
+              />
+            ) : (
+              <Stack spacing={1}>
+                {students.map((student) => (
+                  <StudentMobileCard
+                    key={student._id}
+                    student={student}
+                    onView={() => onView(student)}
+                    onEdit={() => onEdit(student)}
+                    onDelete={() => onDelete(student)}
+                    onMarkLeft={() => onMarkLeft(student)}
+                    onReactivate={() => onReactivate(student)}
+                  />
+                ))}
+              </Stack>
+            )}
+          </Box>
+        ) : (
+          <Box>
+            {!viewClassId ? (
+              <EmptyState />
+            ) : studentsLoading ? (
+              <StudentDesktopTable
+                students={[]}
+                loading
+                onView={() => {}}
+                onEdit={() => {}}
+                onDelete={() => {}}
+                onMarkLeft={() => {}}
+                onReactivate={() => {}}
+              />
+            ) : students.length === 0 ? (
+              <EmptyState
+                type="search"
+                search={search}
+                onClear={() => {
+                  setSearch("");
+                  setPage(1);
+                }}
+                onAdd={onAdd}
+              />
+            ) : (
+              <StudentDesktopTable
+                students={students}
+                loading={studentsLoading}
+                startIndex={(page - 1) * rowsPerPage}
+                onView={onView}
+                onEdit={onEdit}
+                onDelete={onDelete}
+                onMarkLeft={onMarkLeft}
+                onReactivate={onReactivate}
+              />
+            )}
+          </Box>
+        )}
 
-      {viewClassId && totalStudents > 0 && (
-        <PaginationBar
-          page={page}
-          setPage={setPage}
-          rowsPerPage={rowsPerPage}
-          setRowsPerPage={setRowsPerPage}
-          totalPages={totalPages}
-          totalStudents={totalStudents}
-          fetching={studentsFetching}
-          label={selectedClass ? selectedClass.className : "Student Directory"}
-        />
-      )}
-    </Paper>
+        {viewClassId && totalStudents > 0 && (
+          <PaginationBar
+            page={page}
+            setPage={setPage}
+            rowsPerPage={rowsPerPage}
+            setRowsPerPage={setRowsPerPage}
+            totalPages={totalPages}
+            totalStudents={totalStudents}
+            fetching={studentsFetching}
+            label={selectedClass ? selectedClass.className : "Student Directory"}
+          />
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -2905,54 +3012,79 @@ function CollegeDirectory({ programs, onView, onEdit, onDelete, onMarkLeft, onRe
   };
 
   return (
-    <Paper elevation={0} sx={{ borderRadius: { xs: 2.5, md: 3 }, border: `1px solid ${INK.border}`, overflow: "hidden", boxShadow: "0 1px 2px rgba(15,23,42,.04)" }}>
-      <Box sx={{ p: { xs: 1.5, sm: 2, md: 2.25 }, borderBottom: `1px solid ${INK.border}`, bgcolor: "#fff" }}>
-        <Stack direction={{ xs: "column", lg: "row" }} justifyContent="space-between" spacing={1.5}>
-          <Box>
-            <Stack direction="row" alignItems="center" spacing={1}>
-              <Box sx={{ width: 34, height: 34, borderRadius: 1.5, bgcolor: BRAND.college.soft, color: BRAND.college.main, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                <AutoStoriesOutlinedIcon fontSize="small" />
-              </Box>
-              <Box>
-                <Typography sx={{ fontWeight: 850, fontSize: 15, color: INK[900] }}>Student Directory</Typography>
-                {selectedProgram && (
-                  <Typography sx={{ fontSize: 10.5, color: INK[400], mt: 0.1 }}>
-                    {selectedProgram.name} ({selectedProgram.code})
-                  </Typography>
-                )}
-              </Box>
-            </Stack>
+    <Card sx={pageCardSx}>
+      <CardContent>
+        {/* TOOLBAR */}
+        <Box
+          sx={{
+            display: { md: "flex", xs: "block" },
+            justifyContent: "space-between",
+            alignItems: "center",
+            mb: 2,
+          }}
+        >
+          <Box sx={{ px: 1, mb: { md: 0, xs: 1.5 } }}>
+            <Typography sx={{ fontSize: "18px", fontWeight: 600, color: "black" }}>
+              Student Directory
+            </Typography>
+            {selectedProgram && (
+              <Typography sx={{ fontSize: 12, color: INK[500] }}>
+                {selectedProgram.name} ({selectedProgram.code})
+              </Typography>
+            )}
           </Box>
 
-          <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ width: { xs: "100%", lg: "auto" } }}>
-            <FormControl size="small" sx={{ minWidth: { xs: "100%", sm: 220 }, ...inputSx }}>
-              <InputLabel>Select Program</InputLabel>
-              <Select
-                value={programId}
-                label="Select Program"
-                onChange={(e) => { setProgramId(e.target.value); setSemester(""); setSearch(""); }}
-                startAdornment={
-                  <InputAdornment position="start">
-                    <AutoStoriesOutlinedIcon fontSize="small" color="action" />
-                  </InputAdornment>
-                }
-              >
-                <MenuItem value="">Select a program</MenuItem>
-                {programs.map((p) => (
-                  <MenuItem key={p._id} value={p._id}>{p.name} ({p.code})</MenuItem>
-                ))}
-              </Select>
-            </FormControl>
+          <Box sx={{ display: { md: "flex", xs: "block" }, gap: 0.5, alignItems: "center", flexWrap: "wrap" }}>
+            <TextField
+              select
+              size="small"
+              value={programId}
+              onChange={(e) => {
+                setProgramId(e.target.value);
+                setSemester("");
+                setSearch("");
+              }}
+              SelectProps={{
+                displayEmpty: true,
+                renderValue: (v) => {
+                  if (!v) return "Select Program";
+                  const p = programs.find((x) => x._id === v);
+                  return p ? `${p.name} (${p.code})` : "Select Program";
+                },
+              }}
+              sx={{ ...toolbarFieldSx, minWidth: { md: "220px", xs: "100%" } }}
+            >
+              <MenuItem value="" sx={{ fontSize: 13 }}>
+                Select a program
+              </MenuItem>
+              {programs.map((p) => (
+                <MenuItem key={p._id} value={p._id} sx={{ fontSize: 13 }}>
+                  {p.name} ({p.code})
+                </MenuItem>
+              ))}
+            </TextField>
 
-            <FormControl size="small" sx={{ minWidth: { xs: "100%", sm: 140 }, ...inputSx }} disabled={!programId}>
-              <InputLabel>Semester</InputLabel>
-              <Select value={semester} label="Semester" onChange={(e) => setSemester(e.target.value)}>
-                <MenuItem value="">All</MenuItem>
-                {Array.from({ length: selectedProgram?.totalSemesters || 8 }, (_, i) => i + 1).map((s) => (
-                  <MenuItem key={s} value={s}>Semester {s}</MenuItem>
-                ))}
-              </Select>
-            </FormControl>
+            <TextField
+              select
+              size="small"
+              value={semester}
+              disabled={!programId}
+              onChange={(e) => setSemester(e.target.value)}
+              SelectProps={{
+                displayEmpty: true,
+                renderValue: (v) => (v ? `Semester ${v}` : "All Semesters"),
+              }}
+              sx={{ ...toolbarFieldSx, minWidth: { md: "150px", xs: "100%" } }}
+            >
+              <MenuItem value="" sx={{ fontSize: 13 }}>
+                All
+              </MenuItem>
+              {Array.from({ length: selectedProgram?.totalSemesters || 8 }, (_, i) => i + 1).map((s) => (
+                <MenuItem key={s} value={s} sx={{ fontSize: 13 }}>
+                  Semester {s}
+                </MenuItem>
+              ))}
+            </TextField>
 
             <TextField
               size="small"
@@ -2960,88 +3092,94 @@ function CollegeDirectory({ programs, onView, onEdit, onDelete, onMarkLeft, onRe
               disabled={!programId}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={isMobile ? "Search..." : "Search name, email or roll..."}
-              sx={{ width: { xs: "100%", sm: 240 }, ...inputSx }}
+              sx={{ ...toolbarFieldSx, minWidth: { md: "300px", xs: "100%" } }}
               InputProps={{
                 startAdornment: (
                   <InputAdornment position="start">
-                    <SearchIcon fontSize="small" color="action" />
+                    <SearchIcon sx={{ fontSize: 18, color: "#9ca3af" }} />
                   </InputAdornment>
                 ),
               }}
             />
 
             {(search || programId || semester) && (
-              <Button variant="outlined" onClick={clearFilters} startIcon={<FilterAltOutlinedIcon />} sx={{ textTransform: "none", borderRadius: 2, minWidth: { xs: "100%", sm: "auto" } }}>
+              <Button variant="outlined" onClick={clearFilters} sx={toolbarOutlinedBtnSx}>
+                <FilterAltOutlinedIcon sx={{ fontSize: "16px", marginRight: "3px" }} />
                 Clear
               </Button>
             )}
-          </Stack>
-        </Stack>
-      </Box>
+          </Box>
+        </Box>
 
-      {isMobile ? (
-        <Box sx={{ p: { xs: 1, sm: 1.5 }, bgcolor: INK.canvas }}>
-          {!programId ? (
-            <Paper elevation={0} sx={{ borderRadius: 2, bgcolor: "#fff", border: `1px solid ${INK.border}` }}>
+        {/* CONTENT */}
+        {isMobile ? (
+          <Box>
+            {!programId ? (
               <EmptyState type="class" />
-            </Paper>
-          ) : isLoading ? (
-            <Stack spacing={1}>
-              {Array.from({ length: 4 }).map((_, index) => (
-                <Box key={index} sx={{ height: 125, borderRadius: 2, bgcolor: "#eef0f4" }} />
-              ))}
-            </Stack>
-          ) : students.length === 0 ? (
-            <Paper elevation={0} sx={{ borderRadius: 2, bgcolor: "#fff", border: `1px solid ${INK.border}` }}>
+            ) : isLoading ? (
+              <Stack spacing={1}>
+                {Array.from({ length: 4 }).map((_, index) => (
+                  <Box key={index} sx={{ height: 125, borderRadius: 2, bgcolor: "#eef0f4" }} />
+                ))}
+              </Stack>
+            ) : students.length === 0 ? (
               <EmptyState type="search" search={search} onClear={() => setSearch("")} onAdd={onAdd} />
-            </Paper>
-          ) : (
-            <Stack spacing={1}>
-              {students.map((student) => (
-                <StudentMobileCard
-                  key={student._id}
-                  student={student}
-                  onView={() => onView(student)}
-                  onEdit={() => onEdit(student)}
-                  onDelete={() => onDelete(student)}
-                  onMarkLeft={() => onMarkLeft(student)}
-                  onReactivate={() => onReactivate(student)}
-                />
-              ))}
-            </Stack>
-          )}
-        </Box>
-      ) : (
-        <Box sx={{ width: "100%", overflowX: "auto", bgcolor: "#fff" }}>
-          {!programId ? (
-            <EmptyState type="class" />
-          ) : isLoading ? (
-            <StudentDesktopTable students={[]} loading onView={() => {}} onEdit={() => {}} onDelete={() => {}} onMarkLeft={() => {}} onReactivate={() => {}} />
-          ) : students.length === 0 ? (
-            <EmptyState type="search" search={search} onClear={() => setSearch("")} onAdd={onAdd} />
-          ) : (
-            <StudentDesktopTable
-              students={students}
-              loading={isLoading}
-              onView={onView}
-              onEdit={onEdit}
-              onDelete={onDelete}
-              onMarkLeft={onMarkLeft}
-              onReactivate={onReactivate}
-            />
-          )}
-        </Box>
-      )}
+            ) : (
+              <Stack spacing={1}>
+                {students.map((student) => (
+                  <StudentMobileCard
+                    key={student._id}
+                    student={student}
+                    onView={() => onView(student)}
+                    onEdit={() => onEdit(student)}
+                    onDelete={() => onDelete(student)}
+                    onMarkLeft={() => onMarkLeft(student)}
+                    onReactivate={() => onReactivate(student)}
+                  />
+                ))}
+              </Stack>
+            )}
+          </Box>
+        ) : (
+          <Box>
+            {!programId ? (
+              <EmptyState type="class" />
+            ) : isLoading ? (
+              <StudentDesktopTable
+                students={[]}
+                loading
+                onView={() => {}}
+                onEdit={() => {}}
+                onDelete={() => {}}
+                onMarkLeft={() => {}}
+                onReactivate={() => {}}
+              />
+            ) : students.length === 0 ? (
+              <EmptyState type="search" search={search} onClear={() => setSearch("")} onAdd={onAdd} />
+            ) : (
+              <StudentDesktopTable
+                students={students}
+                loading={isLoading}
+                onView={onView}
+                onEdit={onEdit}
+                onDelete={onDelete}
+                onMarkLeft={onMarkLeft}
+                onReactivate={onReactivate}
+              />
+            )}
+          </Box>
+        )}
 
-      {programId && students.length > 0 && (
-        <Box sx={{ px: { xs: 1.5, sm: 2 }, py: 1, borderTop: `1px solid ${INK.border}`, bgcolor: INK.subtle }}>
-          <Typography sx={{ fontSize: 11, color: INK[500] }}>
-            Showing {students.length} student{students.length === 1 ? "" : "s"}
-            {semester ? ` in Semester ${semester}` : ""}
-          </Typography>
-        </Box>
-      )}
-    </Paper>
+        {programId && students.length > 0 && (
+          <Box sx={{ p: 1, mt: 2, borderTop: `1px solid ${TABLE_LINE}` }}>
+            <Typography sx={{ fontSize: 12.5, color: INK[500] }}>
+              Showing {students.length} student{students.length === 1 ? "" : "s"}
+              {semester ? ` in Semester ${semester}` : ""}
+            </Typography>
+          </Box>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -3054,48 +3192,65 @@ function PaginationBar({ page, setPage, rowsPerPage, setRowsPerPage, totalPages,
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
 
   return (
-    <Box sx={{ px: { xs: 1, sm: 1.5, md: 2 }, py: { xs: 1, sm: 1.15 }, borderTop: `1px solid ${INK.border}`, bgcolor: INK.subtle }}>
-      <Stack direction={{ xs: "column", md: "row" }} alignItems={{ xs: "stretch", md: "center" }} justifyContent="space-between" spacing={{ xs: 1, md: 1.5 }}>
-        <Box sx={{ minWidth: 0, display: "flex", alignItems: "center", justifyContent: { xs: "center", md: "flex-start" } }}>
-          <Typography sx={{ fontSize: { xs: 10.5, sm: 11.5 }, color: INK[500], lineHeight: 1.3, whiteSpace: { xs: "normal", md: "nowrap" }, textAlign: { xs: "center", md: "left" } }}>
-            <Box component="span" sx={{ fontWeight: 700, color: "#5B21B6" }}>{label}</Box>
-            {" • "}
-            Showing <Box component="strong" sx={{ color: INK[900] }}>{(page - 1) * rowsPerPage + 1}</Box>
-            {" – "}
-            <Box component="strong" sx={{ color: INK[900] }}>{Math.min(page * rowsPerPage, totalStudents)}</Box>
-            {" of "}
-            <Box component="strong" sx={{ color: INK[900] }}>{totalStudents}</Box>
-          </Typography>
+    <Stack
+      direction={{ xs: "column", md: "row" }}
+      alignItems="center"
+      justifyContent="space-between"
+      spacing={1}
+      sx={{ p: 1, mt: 2, borderTop: `1px solid ${TABLE_LINE}` }}
+    >
+      <Typography sx={{ fontSize: 12.5, color: INK[500], textAlign: { xs: "center", md: "left" } }}>
+        <Box component="span" sx={{ fontWeight: 600, color: TABLE_BRAND }}>
+          {label}
         </Box>
+        {" • "}
+        Showing {(page - 1) * rowsPerPage + 1}–{Math.min(page * rowsPerPage, totalStudents)} of {totalStudents}
+      </Typography>
 
-        <Stack direction="row" alignItems="center" justifyContent={{ xs: "center", md: "flex-end" }} spacing={{ xs: 0.75, sm: 1 }} sx={{ flexWrap: "wrap", rowGap: 0.75 }}>
-          <FormControl size="small" sx={{ minWidth: 78 }}>
-            <InputLabel>Rows</InputLabel>
-            <Select value={rowsPerPage} label="Rows" onChange={(e) => { setRowsPerPage(Number(e.target.value)); setPage(1); }} sx={{ bgcolor: "#fff", borderRadius: 1.5 }}>
-              <MenuItem value={10}>10</MenuItem>
-              <MenuItem value={20}>20</MenuItem>
-              <MenuItem value={50}>50</MenuItem>
-              <MenuItem value={100}>100</MenuItem>
-            </Select>
-          </FormControl>
-
-          <Pagination
-            count={totalPages}
-            page={Math.min(page, Math.max(totalPages, 1))}
-            onChange={(_, value) => setPage(value)}
-            disabled={fetching}
-            shape="rounded"
+      <Stack direction="row" alignItems="center" spacing={1.5} sx={{ flexWrap: "wrap", rowGap: 0.75, justifyContent: "center" }}>
+        <Stack direction="row" alignItems="center" spacing={0.75}>
+          <Typography sx={{ fontSize: 12.5, color: INK[500] }}>Rows</Typography>
+          <TextField
+            select
             size="small"
-            siblingCount={isMobile ? 0 : 1}
-            boundaryCount={1}
-            sx={{
-              "& .MuiPaginationItem-root": { minWidth: 30, height: 30, fontSize: 11.5, borderRadius: 1.5, fontWeight: 600 },
-              "& .Mui-selected": { bgcolor: "#6D28D9 !important", color: "#fff", "&:hover": { bgcolor: "#5B21B6 !important" } },
+            value={rowsPerPage}
+            onChange={(e) => {
+              setRowsPerPage(Number(e.target.value));
+              setPage(1);
             }}
-          />
+            sx={{
+              "& .MuiOutlinedInput-root": { fontSize: 13, height: 30, bgcolor: "#fff" },
+              "& .MuiOutlinedInput-root.Mui-focused fieldset": { borderColor: TABLE_BRAND },
+            }}
+          >
+            {[10, 20, 50, 100].map((n) => (
+              <MenuItem key={n} value={n} sx={{ fontSize: 13 }}>
+                {n}
+              </MenuItem>
+            ))}
+          </TextField>
         </Stack>
+
+        <Pagination
+          count={totalPages}
+          page={Math.min(page, Math.max(totalPages, 1))}
+          onChange={(_, value) => setPage(value)}
+          disabled={fetching}
+          shape="rounded"
+          size="small"
+          siblingCount={isMobile ? 0 : 1}
+          boundaryCount={1}
+          sx={{
+            "& .MuiPaginationItem-root": { fontSize: 12.5 },
+            "& .MuiPaginationItem-root.Mui-selected": {
+              bgcolor: TABLE_BRAND,
+              color: "#fff",
+              "&:hover": { bgcolor: TABLE_BRAND },
+            },
+          }}
+        />
       </Stack>
-    </Box>
+    </Stack>
   );
 }
 
@@ -3464,62 +3619,53 @@ export default function StudentsPage() {
   const handleReactivate = (student) => reactivate(student._id);
 
   return (
-    <Box sx={{ minHeight: "100vh", bgcolor: INK.canvas, px: { xs: 0.75, sm: 1, md: 1.5, lg: 2 }, py: { xs: 0.75, sm: 1, md: 1.5 } }}>
-      <Box sx={{ width: "100%", maxWidth: 1800, mx: "auto" }}>
-        {/* HERO / HEADER */}
-        <Paper
-          elevation={0}
-          sx={{
-            borderRadius: { xs: 2.5, md: 3.5 },
-            p: { xs: 1.25, sm: 1.5, md: 1.75 },
-            mb: 1,
-            border: `1px solid ${INK.border}`,
-            background: "linear-gradient(135deg,#ffffff 0%,#faf7ff 100%)",
-            boxShadow: "0 1px 2px rgba(15,23,42,.04), 0 12px 32px rgba(109,40,217,.06)",
-          }}
-        >
-          <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "flex-start", sm: "center" }} justifyContent="space-between" spacing={1}>
-            <Stack direction="row" alignItems="center" spacing={1} minWidth={0}>
-              <Box
-                sx={{
-                  width: { xs: 44, sm: 50 },
-                  height: { xs: 44, sm: 50 },
-                  flexShrink: 0,
-                  borderRadius: 2.5,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  background: BRAND.school.gradient,
-                  boxShadow: "0 8px 20px rgba(109,40,217,.20)",
-                }}
-              >
-                <SchoolIcon sx={{ color: "#fff", fontSize: { xs: 23, sm: 27 } }} />
-              </Box>
+    <Box
+      sx={{
+        minHeight: "100vh",
+        bgcolor: "#f7f6fb",
+        px: { xs: 1.25, sm: 2, md: 0.5 },
+      }}
+    >
+      <input ref={excelInputRef} type="file" accept=".xlsx,.xls" hidden onChange={handleExcelImport} />
 
-              <Box minWidth={0}>
-                <Typography sx={{ fontSize: { xs: 20, sm: 24, md: 28 }, fontWeight: 850, color: INK[900], lineHeight: 1.1 }}>
-                  Students
-                </Typography>
-                <Typography sx={{ mt: 0.4, color: INK[500], fontSize: { xs: 11.5, sm: 13 } }}>
-                  Manage profiles, verification, documents and records — school and college.
-                </Typography>
-              </Box>
-            </Stack>
+      <Card sx={pageCardSx}>
+        <CardContent>
+          {/* TOOLBAR: title left, import/export/add right */}
+          <Box
+            sx={{
+              display: { md: "flex", xs: "block" },
+              justifyContent: "space-between",
+              alignItems: "center",
+              mb: 2,
+            }}
+          >
+            <Typography sx={toolbarTitleSx}>Students</Typography>
 
-            <input ref={excelInputRef} type="file" accept=".xlsx,.xls" hidden onChange={handleExcelImport} />
-
-            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center">
+            <Box sx={{ display: { md: "flex", xs: "block" }, gap: 0.5, alignItems: "center", flexWrap: "wrap" }}>
               <TextField
                 select
                 size="small"
-                label="Class (for Import/Export)"
                 value={excelClassId}
-                onChange={(e) => { setExcelClassId(e.target.value); setExcelSectionId(""); }}
-                sx={{ minWidth: 180 }}
+                onChange={(e) => {
+                  setExcelClassId(e.target.value);
+                  setExcelSectionId("");
+                }}
+                SelectProps={{
+                  displayEmpty: true,
+                  renderValue: (v) =>
+                    v
+                      ? classes.find((c) => c._id === v)?.className
+                      : "Import/Export: All classes",
+                }}
+                sx={{ ...toolbarFieldSx, minWidth: { md: "210px", xs: "100%" } }}
               >
-                <MenuItem value="">All classes</MenuItem>
+                <MenuItem value="" sx={{ fontSize: 13 }}>
+                  All classes
+                </MenuItem>
                 {classes.map((c) => (
-                  <MenuItem key={c._id} value={c._id}>{c.className}</MenuItem>
+                  <MenuItem key={c._id} value={c._id} sx={{ fontSize: 13 }}>
+                    {c.className}
+                  </MenuItem>
                 ))}
               </TextField>
 
@@ -3527,78 +3673,101 @@ export default function StudentsPage() {
                 <TextField
                   select
                   size="small"
-                  label="Section"
                   value={excelSectionId}
                   onChange={(e) => setExcelSectionId(e.target.value)}
                   disabled={excelSectionsLoading}
-                  sx={{ minWidth: 140 }}
+                  SelectProps={{
+                    displayEmpty: true,
+                    renderValue: (v) =>
+                      v ? excelSections.find((s) => s._id === v)?.name : "All sections",
+                  }}
+                  sx={{ ...toolbarFieldSx, minWidth: { md: "140px", xs: "100%" } }}
                 >
-                  <MenuItem value="">All sections</MenuItem>
+                  <MenuItem value="" sx={{ fontSize: 13 }}>
+                    All sections
+                  </MenuItem>
                   {excelSections.map((s) => (
-                    <MenuItem key={s._id} value={s._id}>{s.name}</MenuItem>
+                    <MenuItem key={s._id} value={s._id} sx={{ fontSize: 13 }}>
+                      {s.name}
+                    </MenuItem>
                   ))}
                 </TextField>
               )}
 
-              <Tooltip title={excelClassId ? "Only this class/section's students will be imported/exported" : "Import/export covers every class — Excel must then include its own Class Name/Section columns"}>
+              <Tooltip
+                title={
+                  excelClassId
+                    ? "Only this class/section's students will be imported/exported"
+                    : "Import/export covers every class — Excel must then include its own Class Name/Section columns"
+                }
+              >
                 <span>
                   <Button
                     variant="outlined"
-                    startIcon={<UploadFileOutlinedIcon />}
                     onClick={() => excelInputRef.current?.click()}
                     disabled={importStudentsMutation.isPending}
-                    sx={{ textTransform: "none", fontWeight: 600, borderRadius: 2 }}
+                    sx={toolbarOutlinedBtnSx}
                   >
+                    <UploadFileOutlinedIcon sx={{ fontSize: "16px", marginRight: "3px" }} />
                     {importStudentsMutation.isPending ? "Importing..." : "Import Excel"}
                   </Button>
                 </span>
               </Tooltip>
 
-              <Tooltip title={excelClassId ? "Exports just this class/section" : "Exports every class, each in its own sheet inside one Excel file"}>
+              <Tooltip
+                title={
+                  excelClassId
+                    ? "Exports just this class/section"
+                    : "Exports every class, each in its own sheet inside one Excel file"
+                }
+              >
                 <span>
                   <Button
                     variant="outlined"
-                    startIcon={<DownloadOutlinedIcon />}
                     onClick={handleExcelExport}
                     disabled={exportStudentsMutation.isPending}
-                    sx={{ textTransform: "none", fontWeight: 600, borderRadius: 2 }}
+                    sx={toolbarOutlinedBtnSx}
                   >
-                    {exportStudentsMutation.isPending ? "Exporting..." : excelClassId ? "Export Excel" : "Export All (per class)"}
+                    <DownloadOutlinedIcon sx={{ fontSize: "16px", marginRight: "3px" }} />
+                    {exportStudentsMutation.isPending
+                      ? "Exporting..."
+                      : excelClassId
+                        ? "Export Excel"
+                        : "Export All (per class)"}
                   </Button>
                 </span>
               </Tooltip>
 
-              <Button
-                variant="contained"
-                size={isMobile ? "medium" : "large"}
-                fullWidth={isMobile}
-                startIcon={<PersonAddIcon />}
-                onClick={() => setCreateOpen(true)}
-                sx={{ ...primaryButtonSx, bgcolor: BRAND.school.main, "&:hover": { ...primaryButtonSx["&:hover"], bgcolor: BRAND.school.main }, px: 2.25, py: 1, minWidth: { sm: 145 } }}
-              >
+              <Button variant="contained" onClick={() => setCreateOpen(true)} sx={toolbarPrimaryBtnSx}>
+                <PersonAddIcon sx={{ fontSize: "16px", marginRight: "3px" }} />
                 Add Student
               </Button>
-            </Stack>
-          </Stack>
-        </Paper>
+            </Box>
+          </Box>
 
-        {/* REAL STATS (whole institution, not just current page) */}
-        <StatsOverview />
+          {/* REAL STATS (whole institution, not just current page) */}
+          <StatsOverview />
 
-        {/* MAIN NAVIGATION */}
-        <Paper elevation={0} sx={{ borderRadius: { xs: 2.5, md: 3 }, border: `1px solid ${INK.border}`, mb: 1, overflow: "hidden", boxShadow: "0 1px 2px rgba(15,23,42,.04)" }}>
+          {/* MAIN NAVIGATION */}
           <Tabs
             value={mainTab}
             onChange={(_, v) => setMainTab(v)}
             variant={isMobile ? "scrollable" : "standard"}
             scrollButtons={isMobile ? "auto" : false}
-            TabIndicatorProps={{ sx: { bgcolor: BRAND.school.main, height: 2.5 } }}
+            TabIndicatorProps={{ sx: { bgcolor: TABLE_BRAND, height: 2.5 } }}
             sx={{
-              px: 1,
-              bgcolor: "#fff",
-              minHeight: 46,
-              "& .MuiTab-root": { minHeight: 46, textTransform: "none", fontSize: 12.5, fontWeight: 700, gap: 0.5, color: INK[500] },
-              "& .Mui-selected": { color: `${BRAND.school.main} !important` },
+              mt: 2,
+              minHeight: 40,
+              borderBottom: `1px solid ${TABLE_LINE}`,
+              "& .MuiTab-root": {
+                minHeight: 40,
+                textTransform: "none",
+                fontSize: 13,
+                fontWeight: 600,
+                gap: 0.5,
+                color: INK[500],
+              },
+              "& .Mui-selected": { color: `${TABLE_BRAND} !important` },
             }}
           >
             <Tab icon={<SchoolIcon fontSize="small" />} iconPosition="start" label="School" />
@@ -3606,36 +3775,44 @@ export default function StudentsPage() {
             <Tab icon={<AssignmentLateOutlinedIcon fontSize="small" />} iconPosition="start" label="Reports" />
             <Tab icon={<LogoutOutlinedIcon fontSize="small" />} iconPosition="start" label="Left Students" />
           </Tabs>
-        </Paper>
+        </CardContent>
+      </Card>
 
-        {mainTab === 0 && (
-          <SchoolDirectory
-            classes={classes}
-            onView={setViewStudent}
-            onEdit={setEditStudent}
-            onDelete={setDeleteCandidate}
-            onMarkLeft={setMarkLeftCandidate}
-            onReactivate={handleReactivate}
-            onAdd={() => setCreateOpen(true)}
-          />
-        )}
+      {mainTab === 0 && (
+        <SchoolDirectory
+          classes={classes}
+          onView={setViewStudent}
+          onEdit={setEditStudent}
+          onDelete={setDeleteCandidate}
+          onMarkLeft={setMarkLeftCandidate}
+          onReactivate={handleReactivate}
+          onAdd={() => setCreateOpen(true)}
+        />
+      )}
 
-        {mainTab === 1 && (
-          <CollegeDirectory
-            programs={programs}
-            onView={setViewStudent}
-            onEdit={setEditStudent}
-            onDelete={setDeleteCandidate}
-            onMarkLeft={setMarkLeftCandidate}
-            onReactivate={handleReactivate}
-            onAdd={() => setCreateOpen(true)}
-          />
-        )}
+      {mainTab === 1 && (
+        <CollegeDirectory
+          programs={programs}
+          onView={setViewStudent}
+          onEdit={setEditStudent}
+          onDelete={setDeleteCandidate}
+          onMarkLeft={setMarkLeftCandidate}
+          onReactivate={handleReactivate}
+          onAdd={() => setCreateOpen(true)}
+        />
+      )}
 
-        {mainTab === 2 && <ReportsPanel classes={classes} />}
+      {mainTab === 2 && (
+        <Box sx={{ mt: 2 }}>
+          <ReportsPanel classes={classes} />
+        </Box>
+      )}
 
-        {mainTab === 3 && <LeftStudentsPanel onView={setViewStudent} />}
-      </Box>
+      {mainTab === 3 && (
+        <Box sx={{ mt: 2 }}>
+          <LeftStudentsPanel onView={setViewStudent} />
+        </Box>
+      )}
 
       <CreateStudentDialog open={createOpen} onClose={() => setCreateOpen(false)} classes={classes} programs={programs} />
 
